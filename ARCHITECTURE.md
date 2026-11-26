@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — November 11, 2026:** Instagram account configuration, credential management, connection verification, Graph API image-publishing service, `InstagramPublisher` adapter, and configurable image URL provider composition are implemented and offline-tested. Branch `feature/instagram-integration`; commit `fd24e47967c60734f2400fe1ed1b28084e093152` (`feat(instagram): integrate configurable image hosting providers`) was pushed to GitHub; local and remote hashes match and the working tree is clean. **3,381 pytest tests passed** in the developer's final run. **No concrete Instagram image-hosting backend is registered, so Instagram image publishing is unavailable by default. No live Instagram publication is verified.** Facebook live verification also remains outstanding. Older dated checkpoints below are historical.
+> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1615,3 +1615,58 @@ publishing are outside this implemented adapter scope.
 **Verification:** developer-reported 3,381 offline tests passed on November 11,
 2026; pushed commit `fd24e47`. Preserve module ownership and test safety
 during Phase 25.7.
+
+---
+
+## 48. Unified Notifications, Verification Safety and AccountsPage Ownership — November 26, 2026
+
+### Shared notification boundary
+
+`application/notifications/notification.py` defines the frozen, slotted model (`severity`, `title`, `message`, `source`, optional `technical_details`). Required text is nonempty. `notification_manager.py` owns bounded history (default 100), RLock-protected metadata, identity-based subscriptions and isolated listener failures. History is an immutable tuple snapshot, oldest first; callbacks execute outside the lock. History is process-local, not a persistent notification inbox.
+
+`ui/main_window.py` owns the manager, `ui/notification_bridge.py` and `ui/notification_widget.py`. AccountsPage and PostsPage emit `notification_requested`; MainWindow connects both to manager.publish. The bridge queues delivery to Qt, retains the exact subscribed callback for unsubscription and ignores delivery after close. The widget shows one notification at a time in the status bar; dismiss clears the display, not manager history. Only title/message and severity styling are rendered; technical details must not carry secrets. MainWindow defers close while verification/publishing runs, then shuts down pages and closes the bridge.
+
+### Account verification and credential safety
+
+`application/credentials/revision_tracking_credential_store.py` wraps `KeyringCredentialStore`; `PendingCleanupGuardedCredentialStore` wraps the tracker for all three provider save services. Reads/deletes use the tracker. The pending-cleanup journal remains authoritative for guarded writes. Each attempted tracked save/delete increments the key revision before backend access, even if it fails or repeats the same value; reads do not increment it. Active mutation counts make `stable_revision(key)` return None until all active mutations finish. Revisions and listener metadata are protected by RLock; no secret copies or hashes are retained. The tracker does not serialize backend operations, persist revisions or detect changes outside this wrapper.
+
+`ui/credential_revision_bridge.py` forwards revision events to the GUI thread. `VerificationCoordinator` checks active account identity, destination/configuration, current repository state and stable credential revision before accepting results. Selection and presentation ownership are separately guarded. `AccountStatus` tracks presentation generation and `VerificationStatusContext` (credential key/revision/presentation identity); newer feedback must not be overwritten by stale callbacks. Revision events reconcile against the current stable revision, not just the event payload. Failed repository/revision reads fail closed. Previously accepted global history remains historical; invalidation clears only the owned inline presentation. Shutdown closes bridges and prevents stale queued feedback.
+
+### AccountsPage ownership
+
+Under `modules/accounts/views/accounts_page/`:
+
+| File | Responsibility |
+|---|---|
+| `__init__.py` | Public AccountsPage re-export |
+| `page.py` | QWidget composition, signals, selection and delegation |
+| `layout.py` | Layout construction and AccountsLayoutWidgets |
+| `operations.py` | AccountOperationsCoordinator: add/update/remove, credentials and outcomes |
+| `verification.py` | VerificationCoordinator: connection lifecycle, acceptance and feedback |
+| `facebook_discovery.py` | FacebookDiscoveryCoordinator: Page discovery lifecycle |
+
+Tests mirror this package under `tests/modules/accounts/views/accounts_page/`, with provider-specific credential/verification tests and shared context, concurrency and presentation tests. Existing feature-first ownership and composition in MainContent remain unchanged. No arbitrary file-length rule or new architectural layer is introduced.
+
+### Publishing and remote operation semantics
+
+PostsPage emits aggregate publishing outcomes from `PublishResult` values, including independent persistence/cleanup warnings. Empty results are an error; all failed is error, mixed results or successful results with warnings are warning, clean success is success. Remote success must not become a retryable failure because local history or cleanup failed. Interrupted publishing advises checking destinations before retrying. Remote WordPress callbacks retain account/lifecycle guards and use fixed user-facing messages. PublishingWorker logs exception type rather than raw exception details/tracebacks at its background failure boundary. Do not expose tokens or passwords in global notifications, inline errors or logs.
+
+### Legacy package cleanup
+
+The developer scanned 608 Python files for 12 obsolete namespaces before cleanup; zero references were found. This was an AST import/literal check, not proof against all dynamic imports. Sixteen directories were removed after content validation and backup: four old application feature folders, three old domain feature folders, three old UI feature folders, three empty application test packages, `tests/domain/connections`, and the two obsolete domain parent packages. Full regression remained 4,616 tests. Empty `__init__.py` files may appear as R100 renames in Git because their contents are identical; this is not a migration of domain logic. Shared application credentials, notifications, time, core, infrastructure, modules and UI remain legitimate. No further cleanup or refactoring is required for this milestone.
+
+### Verification and next boundary
+
+- Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
+- Branch: `feature/instagram-integration`.
+- Code commit: `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b` — `feat: add unified application-wide notification system`.
+- Push advanced `a9c8581` to `fc0c17e`; local and remote hashes matched, working tree clean before documentation edits.
+- Commit: 98 files changed, 19,465 insertions, 4,434 deletions (includes test relocation and restructuring, not solely new implementation).
+- Developer-reported final regression: `QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short` — **4,616 passed in 13.12s**; `git diff --check` and staged whitespace check clean. Desktop launch and manual verification reported successful. No live publishing was required for this check.
+- Documentation review does not constitute a new pytest run or independent live API verification.
+
+1. Resume Instagram integration at the concrete hosting decision (historically Phase 25.7). The provider interface, configuration enum, factory and runtime resolution are already implemented; do not rebuild them.
+2. Inspect `modules/instagram/services/instagram_image_url_provider.py`, `instagram_image_provider_config.py`, `instagram_image_provider_factory.py`, `modules/instagram/adapters/instagram_publisher.py`, `modules/instagram/services/instagram_publishing_service.py` and `ui/main_content.py` under `src/socialflow/`, plus their tests. Confirm the hosting strategy with the developer before implementation.
+3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
+4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
+5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.

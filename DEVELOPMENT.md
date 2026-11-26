@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — November 11, 2026:** Instagram account configuration, credential management, connection verification, Graph API image-publishing service, `InstagramPublisher` adapter, and configurable image URL provider composition are implemented and offline-tested. Branch `feature/instagram-integration`; commit `fd24e47967c60734f2400fe1ed1b28084e093152` (`feat(instagram): integrate configurable image hosting providers`) was pushed to GitHub; local and remote hashes match and the working tree is clean. **3,381 pytest tests passed** in the developer's final run. **No concrete Instagram image-hosting backend is registered, so Instagram image publishing is unavailable by default. No live Instagram publication is verified.** Facebook live verification also remains outstanding. Older dated checkpoints below are historical.
+> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -1321,3 +1321,50 @@ reviewed Git staging before commits. Do not commit/push without explicit
 authorization. Keep credentials and local-only `AGENTS.md` out of public Git.
 Phase 25.7 (concrete hosting or its security/configuration groundwork) has
 **not started**. Live Meta verification is not established by mocked tests.
+
+---
+
+## 40. November 26, 2026 — Notification Milestone and Next Session
+
+- Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
+- Branch: `feature/instagram-integration`.
+- Code commit: `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b` — `feat: add unified application-wide notification system`.
+- Push advanced `a9c8581` to `fc0c17e`; local and remote hashes matched, working tree clean before documentation edits.
+- Commit: 98 files changed, 19,465 insertions, 4,434 deletions (includes test relocation and restructuring, not solely new implementation).
+- Developer-reported final regression: `QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short` — **4,616 passed in 13.12s**; `git diff --check` and staged whitespace check clean. Desktop launch and manual verification reported successful. No live publishing was required for this check.
+- Documentation review does not constitute a new pytest run or independent live API verification.
+
+### Completed development sequence
+
+The AccountsPage restructuring (R1–R10) preceded notification completion (N1–N6). The refactoring preserved the public AccountsPage import and original test collection (3,619 tests at the refactoring baseline). Subsequent work added credential revision tracking, context/presentation ownership and concurrency coverage. N1 completed verification feedback, N2 Facebook discovery errors, N3 account operations, N4 publishing lifecycle, N5 remote WordPress operations and N6 final listener lifecycle/security/regression review. These are closed milestones, not pending steps.
+
+- Shared immutable `Notification` model with INFO, PROGRESS, SUCCESS, WARNING and ERROR severities; bounded in-memory manager, queued Qt bridge and dismissible application-wide status-bar display.
+- Accounts add/update/remove outcomes, credential storage and cleanup failures, WordPress/Facebook/Instagram verification outcomes and Facebook Page discovery errors.
+- Publishing preparation failures, start/progress, aggregate success/partial failure/failure/warnings and interruption; local history persistence and resource cleanup warnings remain distinct from remote publishing success.
+- WordPress category creation, tag retrieval/preparation/creation, remote posts/media/Trash retrieval, remote post update, trash and restore feedback. Inline feedback remains available; errors use fixed non-sensitive wording.
+- Credential mutation revision tracking and verification context ownership prevent stale results from being accepted or displayed after relevant account/credential changes; historical accepted notifications are not retroactively erased.
+- AccountsPage production and tests reorganized by responsibility and provider; existing public import preserved. Legacy empty/cache-only packages removed after dependency scan and backup.
+
+### Cleanup and regression
+
+The developer scanned 608 Python files for 12 obsolete namespaces before cleanup; zero references were found. This was an AST import/literal check, not proof against all dynamic imports. Sixteen directories were removed after content validation and backup: four old application feature folders, three old domain feature folders, three old UI feature folders, three empty application test packages, `tests/domain/connections`, and the two obsolete domain parent packages. Full regression remained 4,616 tests. Empty `__init__.py` files may appear as R100 renames in Git because their contents are identical; this is not a migration of domain logic. Shared application credentials, notifications, time, core, infrastructure, modules and UI remain legitimate. No further cleanup or refactoring is required for this milestone.
+
+### Reproduce the baseline
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short
+git diff --check
+python -m socialflow
+```
+
+Relevant tests: `tests/application/test_notification.py`, `test_notification_manager.py`, `test_revision_tracking_credential_store.py`, `test_credential_revision_listeners.py`, `test_credential_acceptance_ordering.py` (all under tests/application); `tests/ui/test_notification_bridge.py`, `test_notification_widget.py`, `test_credential_revision_bridge.py`, `test_main_window.py`, `test_main_content.py`; `tests/modules/accounts/views/accounts_page/`; `tests/modules/posts/views/test_post_operation_notifications.py` and existing publishing/remote-operation tests.
+
+### Next session
+
+1. Resume Instagram integration at the concrete hosting decision (historically Phase 25.7). The provider interface, configuration enum, factory and runtime resolution are already implemented; do not rebuild them.
+2. Inspect `modules/instagram/services/instagram_image_url_provider.py`, `instagram_image_provider_config.py`, `instagram_image_provider_factory.py`, `modules/instagram/adapters/instagram_publisher.py`, `modules/instagram/services/instagram_publishing_service.py` and `ui/main_content.py` under `src/socialflow/`, plus their tests. Confirm the hosting strategy with the developer before implementation.
+3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
+4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
+5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
+
+Use the latest source, exact paths and unique FIND/REPLACE/INSERT snippets; for larger mechanical changes use complete guarded terminal Python scripts or downloadable scripts when requested. Back up before destructive changes, validate before applying, and wait for actual test results. Group related tests rather than multiplying tiny phases. Keep Markdown updates until the end of the coding day. Stage only reviewed files; AGENTS.md is local-only.

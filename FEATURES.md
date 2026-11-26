@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — November 11, 2026:** Instagram account configuration, credential management, connection verification, Graph API image-publishing service, `InstagramPublisher` adapter, and configurable image URL provider composition are implemented and offline-tested. Branch `feature/instagram-integration`; commit `fd24e47967c60734f2400fe1ed1b28084e093152` (`feat(instagram): integrate configurable image hosting providers`) was pushed to GitHub; local and remote hashes match and the working tree is clean. **3,381 pytest tests passed** in the developer's final run. **No concrete Instagram image-hosting backend is registered, so Instagram image publishing is unavailable by default. No live Instagram publication is verified.** Facebook live verification also remains outstanding. Older dated checkpoints below are historical.
+> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -710,3 +710,32 @@ entirely unimplemented.
 than claiming a usable image URL. Test baseline **3,381 passed**, November 11,
 2026, on `feature/instagram-integration`, pushed commit `fd24e47`.
 Next proposed phase: **25.7** (hosting implementation choice).
+
+---
+
+## 48. Unified Notifications and Account Safety — November 26, 2026
+
+This current checklist supersedes older pending notification and Instagram-foundation entries.
+
+- [x] Shared immutable `Notification` model with INFO, PROGRESS, SUCCESS, WARNING and ERROR severities; bounded in-memory manager, queued Qt bridge and dismissible application-wide status-bar display.
+- [x] Accounts add/update/remove outcomes, credential storage and cleanup failures, WordPress/Facebook/Instagram verification outcomes and Facebook Page discovery errors.
+- [x] Publishing preparation failures, start/progress, aggregate success/partial failure/failure/warnings and interruption; local history persistence and resource cleanup warnings remain distinct from remote publishing success.
+- [x] WordPress category creation, tag retrieval/preparation/creation, remote posts/media/Trash retrieval, remote post update, trash and restore feedback. Inline feedback remains available; errors use fixed non-sensitive wording.
+- [x] Credential mutation revision tracking and verification context ownership prevent stale results from being accepted or displayed after relevant account/credential changes; historical accepted notifications are not retroactively erased.
+- [x] AccountsPage production and tests reorganized by responsibility and provider; existing public import preserved. Legacy empty/cache-only packages removed after dependency scan and backup.
+
+### Remaining scope
+
+- [ ] Select and implement a concrete Instagram hosting backend and its configuration.
+- [ ] Controlled live Instagram and Facebook publishing/permissions verification.
+- [ ] Instagram carousel/video/tag publishing and Facebook tag publishing (not part of this milestone).
+- [ ] Dedicated architectural refinement after Instagram integration.
+- [ ] Distribution and broader production-readiness verification.
+
+- Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
+- Branch: `feature/instagram-integration`.
+- Code commit: `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b` — `feat: add unified application-wide notification system`.
+- Push advanced `a9c8581` to `fc0c17e`; local and remote hashes matched, working tree clean before documentation edits.
+- Commit: 98 files changed, 19,465 insertions, 4,434 deletions (includes test relocation and restructuring, not solely new implementation).
+- Developer-reported final regression: `QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short` — **4,616 passed in 13.12s**; `git diff --check` and staged whitespace check clean. Desktop launch and manual verification reported successful. No live publishing was required for this check.
+- Documentation review does not constitute a new pytest run or independent live API verification.

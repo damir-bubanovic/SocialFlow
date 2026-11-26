@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — November 11, 2026:** Instagram account configuration, credential management, connection verification, Graph API image-publishing service, `InstagramPublisher` adapter, and configurable image URL provider composition are implemented and offline-tested. Branch `feature/instagram-integration`; commit `fd24e47967c60734f2400fe1ed1b28084e093152` (`feat(instagram): integrate configurable image hosting providers`) was pushed to GitHub; local and remote hashes match and the working tree is clean. **3,381 pytest tests passed** in the developer's final run. **No concrete Instagram image-hosting backend is registered, so Instagram image publishing is unavailable by default. No live Instagram publication is verified.** Facebook live verification also remains outstanding. Older dated checkpoints below are historical.
+> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2058,3 +2058,53 @@ Phase 25.6C-2E completed; developer reported **3,381 passed** and clean
 compilation/diff checks. Commit `fd24e47967c60734f2400fe1ed1b28084e093152`
 was pushed to `feature/instagram-integration`; local and remote hashes matched,
 and the working tree was clean. Phase 25.7 has not begun.
+
+---
+
+## ADR-087 — Centralize Application Notifications Without Coupling Features to Qt Delivery
+
+**Status:** Accepted and implemented — November 26, 2026.
+
+**Decision:** Use an immutable provider-independent notification model and bounded in-process manager, with a Qt bridge and one dismissible MainWindow display. Feature pages emit structured outcomes; inline context feedback remains. Listener failures are isolated and bridge shutdown removes the original callback identity. No persistent inbox is implied.
+
+**Consequence:** Accounts and Posts share consistent severities and lifecycle feedback without requiring provider services to depend on widgets.
+
+## ADR-088 — Invalidate Verification Feedback on Credential Mutation
+
+**Status:** Accepted and implemented — November 26, 2026.
+
+**Decision:** Wrap keyring storage with per-key revision tracking and retain the pending-cleanup guard for saves. Invalidate before attempted mutations, reject unstable revisions, and reconcile account/configuration/revision and presentation ownership before accepting asynchronous feedback. Track metadata only, not secrets. Preserve already accepted historical notifications.
+
+**Consequence:** Stale verification results cannot legitimately represent a changed credential. External keyring edits and backend serialization are outside this mechanism.
+
+## ADR-089 — Preserve Feature Ownership and Decompose AccountsPage by Responsibility
+
+**Status:** Accepted and implemented — November 26, 2026.
+
+**Decision:** Preserve the AccountsPage public import while separating page composition, layout, operations, verification and Facebook discovery. Mirror responsibilities in provider-oriented tests. Remove validated obsolete layer-first placeholders. Retain ADR-024/025 and ADR-077–079; avoid arbitrary size limits or empty hierarchy.
+
+**Consequence:** Discoverability improves without a new architecture migration. Further refinement is deferred until Instagram integration is complete.
+
+## ADR-090 — Present Safe Aggregate Publishing Outcomes
+
+**Status:** Accepted and implemented — November 26, 2026.
+
+**Decision:** Aggregate publishing results without raw exception messages; distinguish remote success, partial failure, persistence and cleanup warnings. Preserve existing retry semantics and use fixed user-facing remote-operation errors. Background publishing failure logging uses exception type. Do not expose credentials in notifications or inline errors.
+
+**Consequence:** Users receive actionable outcomes without misclassifying remote success or leaking sensitive details. This extends, rather than replaces, ADR-082.
+
+## November 26, 2026 — Verified Decision Handoff
+
+- Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
+- Branch: `feature/instagram-integration`.
+- Code commit: `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b` — `feat: add unified application-wide notification system`.
+- Push advanced `a9c8581` to `fc0c17e`; local and remote hashes matched, working tree clean before documentation edits.
+- Commit: 98 files changed, 19,465 insertions, 4,434 deletions (includes test relocation and restructuring, not solely new implementation).
+- Developer-reported final regression: `QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short` — **4,616 passed in 13.12s**; `git diff --check` and staged whitespace check clean. Desktop launch and manual verification reported successful. No live publishing was required for this check.
+- Documentation review does not constitute a new pytest run or independent live API verification.
+
+1. Resume Instagram integration at the concrete hosting decision (historically Phase 25.7). The provider interface, configuration enum, factory and runtime resolution are already implemented; do not rebuild them.
+2. Inspect `modules/instagram/services/instagram_image_url_provider.py`, `instagram_image_provider_config.py`, `instagram_image_provider_factory.py`, `modules/instagram/adapters/instagram_publisher.py`, `modules/instagram/services/instagram_publishing_service.py` and `ui/main_content.py` under `src/socialflow/`, plus their tests. Confirm the hosting strategy with the developer before implementation.
+3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
+4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
+5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
