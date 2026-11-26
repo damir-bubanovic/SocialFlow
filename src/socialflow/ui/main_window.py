@@ -6,7 +6,12 @@ from socialflow.constants import (
     DEFAULT_WINDOW_HEIGHT,
     DEFAULT_WINDOW_WIDTH,
 )
+from socialflow.application.notifications.notification_manager import (
+    NotificationManager,
+)
 from socialflow.ui.main_content import MainContent
+from socialflow.ui.notification_bridge import NotificationBridge
+from socialflow.ui.notification_widget import NotificationWidget
 
 
 class MainWindow(QMainWindow):
@@ -20,6 +25,28 @@ class MainWindow(QMainWindow):
 
         self.main_content = MainContent(self)
         self.setCentralWidget(self.main_content)
+
+        # Shared notification infrastructure for all application features.
+        self.notification_manager = NotificationManager()
+        self.notification_bridge = NotificationBridge(
+            self.notification_manager,
+            parent=self,
+        )
+        self.notification_widget = NotificationWidget(self)
+
+        self.statusBar().addWidget(self.notification_widget, 1)
+
+        self.notification_bridge.notification_received.connect(
+            self.notification_widget.show_notification
+        )
+
+        self.main_content.accounts_page.notification_requested.connect(
+            self.notification_manager.publish
+        )
+
+        self.main_content.posts_page.notification_requested.connect(
+            self.notification_manager.publish
+        )
 
         self._close_pending = False
 
@@ -57,6 +84,9 @@ class MainWindow(QMainWindow):
         self._close_pending = False
         accounts_page.shutdown()
         posts_page.shutdown()
+
+        self.notification_bridge.close()
+
         super().closeEvent(event)
 
     def _finish_pending_close(self) -> None:

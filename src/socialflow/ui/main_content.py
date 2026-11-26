@@ -72,6 +72,12 @@ from socialflow.modules.accounts.repositories.json_account_repository import (
 from socialflow.infrastructure.credentials.keyring_credential_store import (
     KeyringCredentialStore,
 )
+from socialflow.application.credentials.revision_tracking_credential_store import (
+    RevisionTrackingCredentialStore,
+)
+from socialflow.ui.credential_revision_bridge import (
+    CredentialRevisionBridge,
+)
 from socialflow.modules.posts.repositories.json_publication_repository import (
     JsonPublicationRepository,
 )
@@ -232,8 +238,10 @@ class MainContent(QWidget):
             paths.pending_credential_cleanup_file,
         )
 
-        # Shared secure credential storage.
-        credential_store = KeyringCredentialStore()
+        # Shared secure credential storage with mutation tracking.
+        credential_store = RevisionTrackingCredentialStore(
+            credential_store=KeyringCredentialStore(),
+        )
 
         guarded_credential_store = PendingCleanupGuardedCredentialStore(
             credential_store=credential_store,
@@ -543,32 +551,42 @@ class MainContent(QWidget):
         )
 
         # Accounts page with WordPress and Facebook credential management.
-        self.accounts_page = AccountsPage(
-            add_account=add_account,
-            list_accounts=list_accounts,
-            remove_account=remove_account,
-            update_account=update_account,
-            remove_account_with_credential_cleanup=(
-                remove_account_with_credential_cleanup
-            ),
-            parent=self,
-            wordpress_connection_verifier=self.wordpress_connection_verifier,
-            facebook_connection_verifier=self.facebook_connection_verifier,
-            instagram_connection_verifier=self.instagram_connection_verifier,
-            save_wordpress_credentials=save_wordpress_credentials,
-            delete_wordpress_credentials=delete_wordpress_credentials,
-            get_wordpress_credentials=get_wordpress_credentials,
-            save_facebook_credentials=save_facebook_credentials,
-            get_facebook_credentials=get_facebook_credentials,
-            delete_facebook_credentials=delete_facebook_credentials,
-            save_instagram_credentials=save_instagram_credentials,
-            get_instagram_credentials=get_instagram_credentials,
-            delete_instagram_credentials=delete_instagram_credentials,
-            update_account_with_instagram_cleanup=(
-                update_account_with_instagram_cleanup
-            ),
-            facebook_page_discovery_service=facebook_page_discovery_service,
+        credential_revision_bridge = CredentialRevisionBridge(
+            credential_store=credential_store,
         )
+
+        try:
+            self.accounts_page = AccountsPage(
+                add_account=add_account,
+                list_accounts=list_accounts,
+                remove_account=remove_account,
+                update_account=update_account,
+                remove_account_with_credential_cleanup=(
+                    remove_account_with_credential_cleanup
+                ),
+                parent=self,
+                wordpress_connection_verifier=self.wordpress_connection_verifier,
+                facebook_connection_verifier=self.facebook_connection_verifier,
+                instagram_connection_verifier=self.instagram_connection_verifier,
+                save_wordpress_credentials=save_wordpress_credentials,
+                delete_wordpress_credentials=delete_wordpress_credentials,
+                get_wordpress_credentials=get_wordpress_credentials,
+                save_facebook_credentials=save_facebook_credentials,
+                get_facebook_credentials=get_facebook_credentials,
+                delete_facebook_credentials=delete_facebook_credentials,
+                save_instagram_credentials=save_instagram_credentials,
+                get_instagram_credentials=get_instagram_credentials,
+                delete_instagram_credentials=delete_instagram_credentials,
+                update_account_with_instagram_cleanup=(
+                    update_account_with_instagram_cleanup
+                ),
+                facebook_page_discovery_service=facebook_page_discovery_service,
+                credential_revision_provider=credential_store.stable_revision,
+                credential_revision_bridge=credential_revision_bridge,
+            )
+        except BaseException:
+            credential_revision_bridge.close()
+            raise
 
         self.accounts_page.accounts_changed.connect(
             self.posts_page.refresh_accounts

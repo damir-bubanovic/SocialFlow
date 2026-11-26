@@ -220,7 +220,7 @@ def test_restore_failure_does_not_refresh_lists():
     )
     PostsPage._on_remote_post_restore_finished(page)
 
-    assert "Permission denied" in (
+    assert "The WordPress post could not be restored." == (
         page.remote_trashed_posts_panel.status_label.setText.call_args.args[0]
     )
     page._refresh_trashed_posts.assert_not_called()
@@ -294,7 +294,7 @@ def test_trash_loading_error_preserves_active_restore_state():
     assert page._loaded_trashed_posts_account is None
 
     page.remote_trashed_posts_panel.show_error.assert_called_once_with(
-        "Connection failed"
+        "Trashed WordPress posts could not be retrieved."
     )
     page.remote_trashed_posts_panel.set_restoring.assert_called_once_with(
         True
@@ -314,6 +314,6 @@ def test_trash_loading_error_does_not_lock_panel_without_restore():
     PostsPage._on_trashed_posts_error(page, "Connection failed")
 
     page.remote_trashed_posts_panel.show_error.assert_called_once_with(
-        "Connection failed"
+        "Trashed WordPress posts could not be retrieved."
     )
     page.remote_trashed_posts_panel.set_restoring.assert_not_called()

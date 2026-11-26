@@ -54,7 +54,7 @@ def test_remote_post_update_error_restores_editing():
     )
 
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
-        "Unable to update WordPress post: HTTP 403"
+        "The WordPress post could not be updated."
     )
     page.remote_posts_panel.restore_editing.assert_called_once_with()
 

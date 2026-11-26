@@ -147,7 +147,7 @@ def test_worker_preserves_progress_before_unexpected_failure(qtbot) -> None:
     service.execute.assert_called_once()
 
 
-def test_worker_logs_unexpected_exception_traceback(
+def test_worker_logs_unexpected_exception_safely(
     qtbot,
     caplog,
 ) -> None:
@@ -155,7 +155,7 @@ def test_worker_logs_unexpected_exception_traceback(
     request = PublishRequest(post=Mock(), accounts=())
 
     service.execute.side_effect = RuntimeError(
-        "Unexpected publishing failure"
+        "Unexpected publishing failure: secret-token"
     )
 
     worker = PublishingWorker(service, request)
@@ -174,8 +174,9 @@ def test_worker_logs_unexpected_exception_traceback(
 
     record = matching_records[0]
 
-    assert record.exc_info is not None
-    assert record.exc_info[0] is RuntimeError
+    assert record.exc_info is None
+    assert "secret-token" not in caplog.text
+    assert "Unexpected publishing failure" not in caplog.text
     assert "RuntimeError" in record.message
 
 def test_worker_does_not_expose_internal_error_details(qtbot) -> None:

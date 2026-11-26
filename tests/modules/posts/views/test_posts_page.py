@@ -1,3 +1,8 @@
+from socialflow.application.notifications.notification import (
+    Notification,
+    NotificationSeverity,
+)
+
 import pytest
 from datetime import datetime
 from uuid import UUID
@@ -374,6 +379,9 @@ def test_posts_page_shows_status_after_publish(qtbot) -> None:
     page = create_posts_page()
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     page.post_editor.text_editor.setPlainText(
         "Hello from SocialFlow"
     )
@@ -388,6 +396,16 @@ def test_posts_page_shows_status_after_publish(qtbot) -> None:
 
     assert page.publish_status.text() == "Main Facebook — Published"
     assert page.publish_status.property("status") == "success"
+
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.SUCCESS, 'Publishing completed'),
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
 
 
 def test_posts_page_shows_error_when_publish_fails(qtbot) -> None:
@@ -420,6 +438,9 @@ def test_posts_page_shows_error_when_publish_fails(qtbot) -> None:
     )
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     page.post_editor.text_editor.setPlainText(
         "Hello from SocialFlow"
     )
@@ -436,6 +457,16 @@ def test_posts_page_shows_error_when_publish_fails(qtbot) -> None:
         "Main Facebook — Failed: Publishing failed. Please check the details."
     )
     assert page.publish_status.property("status") == "error"
+
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.ERROR, 'Publishing failed'),
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
 
 
 def test_posts_page_shows_result_for_each_destination_when_one_fails(
@@ -1096,6 +1127,9 @@ def test_retry_failed_publishes_only_failed_accounts(qtbot) -> None:
     )
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     page.post_editor.text_editor.setPlainText(
         "Selective retry integration test"
     )
@@ -1126,6 +1160,18 @@ def test_retry_failed_publishes_only_failed_accounts(qtbot) -> None:
 
     assert page.retry_failed_button.isEnabled()
     assert not page.publishing_is_running
+
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.WARNING, 'Publishing partially completed'),
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.ERROR, 'Publishing failed'),
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
 
 def test_retry_success_disables_retry_button(qtbot) -> None:
     """A successful retry must not leave failed accounts to retry."""
@@ -1159,6 +1205,9 @@ def test_retry_success_disables_retry_button(qtbot) -> None:
     )
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     page.post_editor.text_editor.setPlainText(
         "Retry recovery test"
     )
@@ -1183,6 +1232,18 @@ def test_retry_success_disables_retry_button(qtbot) -> None:
     assert not page.retry_failed_button.isEnabled()
     assert page._build_failed_retry_request() is None
     assert not page.publishing_is_running
+
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.ERROR, 'Publishing failed'),
+        (NotificationSeverity.PROGRESS, 'Publishing started'),
+        (NotificationSeverity.SUCCESS, 'Publishing completed'),
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
 
 def test_selective_retry_recovers_failed_account_without_republishing_successful_account(
     qtbot,
@@ -2420,7 +2481,7 @@ def test_posts_page_shows_remote_post_retrieval_error(qtbot):
 
         qtbot.waitUntil(
             lambda: (
-                "WordPress server unavailable"
+                "WordPress posts could not be retrieved."
                 in page.remote_posts_panel.status_label.text()
             ),
             timeout=5000,
@@ -2752,7 +2813,7 @@ def test_posts_page_stores_remote_tag_loading_error(
         qtbot.waitUntil(
             lambda: (
                 page._remote_tags_error
-                == "WordPress tags unavailable"
+                == "WordPress tags could not be retrieved."
             ),
             timeout=5000,
         )
@@ -3056,7 +3117,7 @@ def test_posts_page_preserves_featured_media_after_update_error(qtbot):
         assert panel.save_button.isEnabled()
 
         assert (
-            "WordPress update failed"
+            "The WordPress post could not be updated."
             in panel.status_label.text()
         )
 
@@ -3185,7 +3246,7 @@ def test_media_loading_error_preserves_featured_image(qtbot):
         page._on_remote_media_error("HTTP 403")
 
         assert (
-            "HTTP 403"
+            "WordPress media could not be retrieved."
             in dialog.status_label.text()
         )
         assert dialog.media_list.count() == 0
@@ -3283,7 +3344,7 @@ def test_posts_page_preserves_status_after_update_error(qtbot):
         assert panel.post_status_selector.isEnabled()
         assert panel.post_status_selector.currentData() == "draft"
         assert panel.save_button.isEnabled()
-        assert "WordPress update failed" in panel.status_label.text()
+        assert "The WordPress post could not be updated." in panel.status_label.text()
 
         update_remote_post.execute.assert_called_once_with(
             account=account,
@@ -3319,6 +3380,9 @@ def test_shutdown_ignores_late_remote_post_update_error(qtbot):
         _create_featured_media_test_page(qtbot)
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._remote_post_updating_account = account
 
@@ -3337,6 +3401,8 @@ def test_shutdown_ignores_late_remote_post_update_error(qtbot):
         assert page._remote_post_updating_shutting_down
     finally:
         page.shutdown()
+
+    assert received == []
 
 def test_remote_post_update_error_ignores_previous_account(qtbot):
     page, account, update_remote_post = (
@@ -3488,6 +3554,9 @@ def test_remote_post_update_error_ignores_reselected_same_account(
         lambda: restore_calls.append(True),
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
@@ -3520,6 +3589,8 @@ def test_remote_post_update_error_ignores_reselected_same_account(
     finally:
         page.shutdown()
 
+    assert received == []
+
 
 def test_remote_post_update_success_accepts_current_generation(
     qtbot,
@@ -3533,6 +3604,9 @@ def test_remote_post_update_success_accepts_current_generation(
         "_refresh_remote_posts",
         lambda: refresh_calls.append(True),
     )
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
 
     try:
         page._remote_post_updating_account = account
@@ -3553,6 +3627,14 @@ def test_remote_post_update_success_accepts_current_generation(
     finally:
         page.shutdown()
 
+    assert len(received) == 1
+    notification = received[0]
+    assert notification.severity == NotificationSeverity.SUCCESS
+    assert notification.title == 'Post updated'
+    assert notification.source == "posts"
+    assert notification.technical_details is None
+    assert notification.message
+
 
 def test_remote_post_update_error_accepts_current_generation(
     qtbot,
@@ -3567,6 +3649,9 @@ def test_remote_post_update_error_accepts_current_generation(
         lambda: restore_calls.append(True),
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
@@ -3578,12 +3663,19 @@ def test_remote_post_update_error_accepts_current_generation(
         )
 
         assert page.remote_posts_panel.status_label.text() == (
-            "Unable to update WordPress post: "
-            "WordPress permission denied"
+            "The WordPress post could not be updated."
         )
         assert restore_calls == [True]
     finally:
         page.shutdown()
+
+    assert len(received) == 1
+    notification = received[0]
+    assert notification.severity == NotificationSeverity.ERROR
+    assert notification.title == 'Post update failed'
+    assert notification.source == "posts"
+    assert notification.technical_details is None
+    assert notification.message
 
 
 def test_remote_post_update_failure_accepts_current_generation(
@@ -3715,6 +3807,9 @@ def test_remote_posts_loading_error_accepts_current_generation(
         lambda message: errors.append(message),
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._remote_post_loading_account = account
         page._remote_post_loading_generation = (
@@ -3724,9 +3819,17 @@ def test_remote_posts_loading_error_accepts_current_generation(
 
         page._on_remote_posts_error("WordPress request failed")
 
-        assert errors == ["WordPress request failed"]
+        assert errors == ["WordPress posts could not be retrieved."]
     finally:
         page.shutdown()
+
+    assert len(received) == 1
+    notification = received[0]
+    assert notification.severity == NotificationSeverity.ERROR
+    assert notification.title == 'Post retrieval failed'
+    assert notification.source == "posts"
+    assert notification.technical_details is None
+    assert notification.message
 
 
 def test_remote_posts_loading_finished_clears_generation(
@@ -3875,6 +3978,9 @@ def test_remote_tags_loading_error_accepts_current_generation(
     )
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._remote_tag_loading_account = account
         page._remote_tag_loading_generation = (
@@ -3890,11 +3996,19 @@ def test_remote_tags_loading_error_accepts_current_generation(
 
         page._on_remote_tags_error("WordPress tag request failed")
 
-        assert page._remote_tags_error == "WordPress tag request failed"
+        assert page._remote_tags_error == "WordPress tags could not be retrieved."
         assert page._loaded_remote_tags == ()
         assert page._loaded_remote_tags_account is None
     finally:
         page.shutdown()
+
+    assert len(received) == 1
+    notification = received[0]
+    assert notification.severity == NotificationSeverity.ERROR
+    assert notification.title == 'Tag retrieval failed'
+    assert notification.source == "posts"
+    assert notification.technical_details is None
+    assert notification.message
 
 
 def test_remote_tags_loading_finished_clears_generation(
@@ -3999,6 +4113,9 @@ def test_remote_media_error_accepts_current_generation(qtbot):
     page, account, _ = _create_featured_media_test_page(qtbot)
     dialog = _open_test_media_dialog(page, account)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         assert page._remote_media_loading_generation == (
             page._remote_posts_generation
@@ -4007,11 +4124,19 @@ def test_remote_media_error_accepts_current_generation(qtbot):
         page._on_remote_media_error("WordPress media request failed")
 
         assert (
-            "WordPress media request failed"
+            "WordPress media could not be retrieved."
             in dialog.status_label.text()
         )
     finally:
         page.shutdown()
+
+    assert len(received) == 1
+    notification = received[0]
+    assert notification.severity == NotificationSeverity.ERROR
+    assert notification.title == 'Media retrieval failed'
+    assert notification.source == "posts"
+    assert notification.technical_details is None
+    assert notification.message
 
 def test_remote_media_dialog_finished_clears_generation(qtbot):
     """Closing the picker must discard its request generation."""
@@ -4119,6 +4244,9 @@ def test_remote_media_error_ignored_after_shutdown(
         lambda message: displayed_errors.append(message),
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page.shutdown()
 
@@ -4129,6 +4257,8 @@ def test_remote_media_error_ignored_after_shutdown(
         assert page._remote_media_loading_shutting_down is True
     finally:
         page.shutdown()
+
+    assert received == []
 
 def test_remote_media_picker_cannot_reopen_while_loading(
     qtbot,
@@ -4236,6 +4366,9 @@ def test_remote_media_errors_ignored_after_dialog_closes(
         lambda message: displayed_errors.append(message),
     )
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page._on_remote_media_dialog_finished(0)
         page._on_remote_media_error("Delayed media error")
@@ -4244,6 +4377,8 @@ def test_remote_media_errors_ignored_after_dialog_closes(
         assert page._remote_media_dialog is None
     finally:
         page.shutdown()
+
+    assert received == []
 
 def test_general_tags_ignore_reselected_account_session(qtbot):
     """An old A request must not populate tags after A -> off -> A."""
@@ -4486,7 +4621,7 @@ def test_wordpress_tag_creation_error_handled_during_active_workflow(qtbot):
 
         page._on_wordpress_tag_creation_error("HTTP 403")
 
-        assert "HTTP 403" in page.publish_status.text()
+        assert page.publish_status.text() == "WordPress tags could not be created."
         assert page._pending_publish_request is None
         assert page._preparing_wordpress_account is None
     finally:
@@ -4629,6 +4764,9 @@ def test_publish_progress_ignored_after_shutdown(qtbot):
     page = create_posts_page()
     qtbot.addWidget(page)
 
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
     try:
         page.shutdown()
 
@@ -4645,11 +4783,22 @@ def test_publish_progress_ignored_after_shutdown(qtbot):
     finally:
         page.shutdown()
 
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
+
 
 def test_publish_results_ignored_after_shutdown(qtbot):
     """Late results must not change publishing state."""
     page = create_posts_page()
     qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
 
     try:
         page.shutdown()
@@ -4664,11 +4813,22 @@ def test_publish_results_ignored_after_shutdown(qtbot):
     finally:
         page.shutdown()
 
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
+
 
 def test_publish_error_ignored_after_shutdown(qtbot):
     """Late errors must not clear publishing state."""
     page = create_posts_page()
     qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
 
     try:
         page.shutdown()
@@ -4684,6 +4844,14 @@ def test_publish_error_ignored_after_shutdown(qtbot):
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
+
+    assert [
+        (item.severity, item.title)
+        for item in received
+    ] == [
+    ]
+    assert all(item.source == "publishing" for item in received)
+    assert all(item.technical_details is None for item in received)
 
 
 def test_publishing_finished_ignored_after_shutdown(qtbot):
@@ -5603,8 +5771,14 @@ def test_category_creation_error_preserves_selection(qtbot, monkeypatch):
     )
 
     assert len(warnings) == 1
-    assert "Authentication failed" in warnings[0][2]
+    assert warnings[0][2] == "The WordPress category could not be created."
     assert selector.selected_ids() == (10, 20)
+
+    page._notify_post_operation.assert_called_once_with(
+        NotificationSeverity.ERROR,
+        'Category creation failed',
+        'The WordPress category could not be created.',
+    )
 
 
 def test_category_creation_old_account_result_is_ignored(qtbot):
@@ -5640,6 +5814,8 @@ def test_category_creation_old_account_result_is_ignored(qtbot):
 
     assert selector.selected_ids() == (10,)
     page._refresh_remote_categories.assert_not_called()
+
+    page._notify_post_operation.assert_not_called()
 
 
 
@@ -6173,6 +6349,12 @@ def test_wordpress_category_loading_failure_revokes_editing():
         False
     )
 
+    page._notify_post_operation.assert_called_once_with(
+        NotificationSeverity.ERROR,
+        'Category retrieval failed',
+        'WordPress categories could not be retrieved.',
+    )
+
 
 def test_stale_wordpress_category_result_is_ignored():
     from unittest.mock import Mock
@@ -6228,12 +6410,12 @@ def test_remote_post_loading_error_revokes_category_editing():
 
     assert page._loaded_remote_posts == ()
     assert page._loaded_remote_posts_account is None
-    assert page._remote_posts_error == "WordPress connection failed"
+    assert page._remote_posts_error == "WordPress posts could not be retrieved."
     page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
     page.remote_posts_panel.show_error.assert_called_once_with(
-        "WordPress connection failed"
+        'WordPress posts could not be retrieved.'
     )
 
 
@@ -6318,3 +6500,214 @@ def test_category_refresh_during_save_keeps_editing_disabled():
     page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
+
+
+@pytest.mark.parametrize(
+    "outcome, expected_severity, expected_title",
+    [
+        (
+            "history",
+            NotificationSeverity.WARNING,
+            "Publishing completed with warnings",
+        ),
+        (
+            "cleanup",
+            NotificationSeverity.WARNING,
+            "Publishing completed with warnings",
+        ),
+        (
+            "empty",
+            NotificationSeverity.ERROR,
+            "Publishing outcome unavailable",
+        ),
+    ],
+)
+def test_publishing_notification_warning_outcomes(
+    qtbot,
+    outcome,
+    expected_severity,
+    expected_title,
+):
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    account = page.post_editor.destination_selector._accounts[0]
+    sensitive_error = RuntimeError("Sensitive error: secret-token")
+
+    if outcome == "empty":
+        results = ()
+    else:
+        results = (
+            PublishResult(
+                account=account,
+                succeeded=True,
+                persistence_error=(
+                    sensitive_error if outcome == "history" else None
+                ),
+                cleanup_error=(
+                    sensitive_error if outcome == "cleanup" else None
+                ),
+            ),
+        )
+
+    try:
+        page._on_publish_results(results)
+
+        assert len(received) == 1
+        notification = received[0]
+
+        assert notification.severity == expected_severity
+        assert notification.title == expected_title
+        assert notification.source == "publishing"
+        assert notification.technical_details is None
+        assert "secret-token" not in notification.message
+        assert account.name not in notification.message
+        assert not page.retry_failed_button.isEnabled()
+
+        if outcome == "history":
+            assert "Local publication history" in notification.message
+        elif outcome == "cleanup":
+            assert "Resource cleanup is incomplete" in notification.message
+    finally:
+        page.shutdown()
+
+
+def test_publishing_worker_error_notification_is_safe(qtbot):
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    try:
+        page._on_publish_error("Sensitive worker error: secret-token")
+
+        assert len(received) == 1
+        notification = received[0]
+
+        assert notification.severity == NotificationSeverity.ERROR
+        assert notification.title == "Publishing interrupted"
+        assert notification.source == "publishing"
+        assert notification.technical_details is None
+        assert "secret-token" not in notification.message
+        assert "secret-token" not in page.publish_status.text()
+    finally:
+        page.shutdown()
+
+
+@pytest.mark.parametrize(
+    "stage",
+    ["preparation", "creation"],
+)
+def test_wordpress_preparation_failure_notification_is_safe(
+    qtbot,
+    stage,
+):
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    account = Account(
+        name="Main Website",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    page._pending_publish_request = PublishRequest(
+        post=Post(
+            text="Publishing preparation test",
+            language=Language.ENGLISH,
+        ),
+        accounts=(account,),
+    )
+
+    page._preparing_wordpress_account = account
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    try:
+        if stage == "preparation":
+            page._on_wordpress_tag_preparation_error(
+                "Sensitive preparation error: secret-token"
+            )
+        else:
+            page._on_wordpress_tag_creation_error(
+                "Sensitive creation error: secret-token"
+            )
+
+        assert len(received) == 1
+        notification = received[0]
+
+        assert notification.severity == NotificationSeverity.ERROR
+        assert notification.title == "Publishing preparation failed"
+        assert notification.source == "publishing"
+        assert notification.technical_details is None
+        assert "secret-token" not in notification.message
+        assert "secret-token" not in page.publish_status.text()
+        assert page.publish_status.text() in (
+            "WordPress tags could not be prepared.",
+            "WordPress tags could not be created.",
+        )
+        assert page._pending_publish_request is None
+        assert page.post_editor.publish_button.isEnabled()
+    finally:
+        page.shutdown()
+
+
+def test_category_creation_emits_success_notification():
+    from socialflow.modules.posts.models.remote_category import (
+        RemoteCategory,
+    )
+
+    page = Mock()
+    page._is_current_category_creation.return_value = True
+    page.post_editor.category_selector.selected_ids.return_value = (10,)
+
+    PostsPage._on_wordpress_category_created(
+        page,
+        RemoteCategory(30, "New category"),
+    )
+
+    page._notify_post_operation.assert_called_once_with(
+        NotificationSeverity.SUCCESS,
+        "Category created",
+        "The WordPress category was created successfully.",
+    )
+
+
+def test_post_operation_notification_is_credential_safe(qtbot):
+    page, account, _ = _create_featured_media_test_page(qtbot)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    try:
+        page._remote_post_updating_account = account
+        page._remote_post_updating_generation = (
+            page._remote_posts_generation
+        )
+
+        page._on_remote_post_update_error(
+            "Sensitive remote error: secret-token"
+        )
+
+        assert len(received) == 1
+        notification = received[0]
+
+        assert notification.severity == NotificationSeverity.ERROR
+        assert notification.title == "Post update failed"
+        assert notification.message == (
+            "The WordPress post could not be updated."
+        )
+        assert notification.source == "posts"
+        assert notification.technical_details is None
+        assert "secret-token" not in notification.message
+        assert "secret-token" not in page.remote_posts_panel.status_label.text()
+        assert page.remote_posts_panel.status_label.text() == (
+            "The WordPress post could not be updated."
+        )
+        assert account.name not in notification.message
+    finally:
+        page.shutdown()

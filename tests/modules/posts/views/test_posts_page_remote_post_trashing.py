@@ -185,7 +185,7 @@ def test_failed_trash_restores_editing_without_refresh():
     PostsPage._on_remote_post_trash_finished(page)
 
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
-        "Unable to move WordPress post to Trash: HTTP 403"
+        "The WordPress post could not be moved to Trash."
     )
     page.remote_posts_panel.restore_editing.assert_called_once_with()
     page._refresh_remote_posts.assert_not_called()

@@ -1,4 +1,9 @@
 from PySide6.QtCore import Qt, Signal
+
+from socialflow.application.notifications.notification import (
+    Notification,
+    NotificationSeverity,
+)
 from PySide6.QtWidgets import (
     QPushButton,
     QTabWidget,
@@ -117,6 +122,7 @@ from socialflow.modules.posts.controllers.wordpress_category_creation_controller
 class PostsPage(QWidget):
     """Page for composing and publishing posts."""
     publishing_finished = Signal()
+    notification_requested = Signal(object)
 
     def __init__(
         self,
@@ -915,6 +921,11 @@ class PostsPage(QWidget):
         self.remote_posts_panel.set_available_remote_categories(())
 
         self.post_editor.add_category_button.setEnabled(False)
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Category retrieval failed',
+            'WordPress categories could not be retrieved.',
+        )
 
     def _on_remote_category_loading_finished(self) -> None:
         """Start any newer queued request after thread cleanup."""
@@ -1000,10 +1011,15 @@ class PostsPage(QWidget):
 
         self._pending_created_category_id = category.remote_id
         self._pending_category_selection_ids = selected_ids
+        self._notify_post_operation(
+            NotificationSeverity.SUCCESS,
+            'Category created',
+            'The WordPress category was created successfully.',
+        )
 
     def _on_wordpress_category_creation_error(
         self,
-        message: str,
+        _message: str,
     ) -> None:
         """Report failures only for the current WordPress account."""
         if not self._is_current_category_creation():
@@ -1012,7 +1028,12 @@ class PostsPage(QWidget):
         QMessageBox.warning(
             self,
             "WordPress category creation failed",
-            message,
+            "The WordPress category could not be created.",
+        )
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Category creation failed',
+            'The WordPress category could not be created.',
         )
 
     def _on_wordpress_category_creation_finished(self) -> None:
@@ -1112,16 +1133,21 @@ class PostsPage(QWidget):
 
 
 
-    def _on_remote_tags_error(self, message: str) -> None:
+    def _on_remote_tags_error(self, _message: str) -> None:
         """Keep existing tag IDs available when name retrieval fails."""
         if not self._is_current_remote_tag_account():
             return
 
         self._loaded_remote_tags = ()
         self._loaded_remote_tags_account = None
-        self._remote_tags_error = message
+        self._remote_tags_error = "WordPress tags could not be retrieved."
 
         self.remote_posts_panel.set_available_remote_tags(())
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Tag retrieval failed',
+            'WordPress tags could not be retrieved.',
+        )
 
     def _on_remote_tag_loading_finished(self) -> None:
         """Start the latest queued request after thread cleanup."""
@@ -1214,16 +1240,21 @@ class PostsPage(QWidget):
         self.remote_posts_panel.show_posts(posts)
         self._sync_remote_category_editing()
 
-    def _on_remote_posts_error(self, message: str) -> None:
+    def _on_remote_posts_error(self, _message: str) -> None:
         """Display remote retrieval errors."""
         if not self._is_current_remote_post_account():
             return
 
         self._loaded_remote_posts = ()
         self._loaded_remote_posts_account = None
-        self._remote_posts_error = message
+        self._remote_posts_error = "WordPress posts could not be retrieved."
         self.remote_posts_panel.set_remote_categories_editable(False)
-        self.remote_posts_panel.show_error(message)
+        self.remote_posts_panel.show_error(self._remote_posts_error)
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Post retrieval failed',
+            'WordPress posts could not be retrieved.',
+        )
 
 
     def _on_remote_post_loading_finished(self) -> None:
@@ -1323,14 +1354,16 @@ class PostsPage(QWidget):
         ):
             self.remote_trashed_posts_panel.set_restoring(True)
 
-    def _on_trashed_posts_error(self, message: str) -> None:
+    def _on_trashed_posts_error(self, _message: str) -> None:
         """Display a Trash retrieval error for the current account."""
         if not self._is_current_trashed_post_account():
             return
 
         self._loaded_trashed_posts = ()
         self._loaded_trashed_posts_account = None
-        self.remote_trashed_posts_panel.show_error(message)
+        self.remote_trashed_posts_panel.show_error(
+            "Trashed WordPress posts could not be retrieved."
+        )
 
         restore_controller = self._remote_post_restoring_controller
 
@@ -1339,6 +1372,12 @@ class PostsPage(QWidget):
                 and restore_controller.is_running
         ):
             self.remote_trashed_posts_panel.set_restoring(True)
+
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            "Trash retrieval failed",
+            "Trashed WordPress posts could not be retrieved.",
+        )
 
     def _on_trashed_post_loading_finished(self) -> None:
         """Continue with the latest queued request after cleanup."""
@@ -1450,7 +1489,7 @@ class PostsPage(QWidget):
         if not self._remote_post_restoring_shutting_down:
             self._remote_post_restoring_succeeded = True
 
-    def _on_remote_post_restore_error(self, message: str) -> None:
+    def _on_remote_post_restore_error(self, _message: str) -> None:
         """Report Restore failure for the current account."""
         if self._remote_post_restoring_shutting_down:
             return
@@ -1464,7 +1503,12 @@ class PostsPage(QWidget):
             return
 
         self.remote_trashed_posts_panel.status_label.setText(
-            f"Unable to restore WordPress post: {message}"
+            "The WordPress post could not be restored."
+        )
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Post restoration failed',
+            'The WordPress post could not be restored.',
         )
 
     def _on_remote_post_restore_finished(self) -> None:
@@ -1492,6 +1536,11 @@ class PostsPage(QWidget):
         if succeeded:
             self._refresh_trashed_posts()
             self._refresh_remote_posts()
+            self._notify_post_operation(
+                NotificationSeverity.SUCCESS,
+                'Post restored',
+                'The WordPress post was restored successfully.',
+            )
         else:
             self.remote_trashed_posts_panel.set_restoring(False)
 
@@ -1560,14 +1609,21 @@ class PostsPage(QWidget):
         if dialog is not None:
             dialog.show_media(media)
 
-    def _on_remote_media_error(self, message: str) -> None:
+    def _on_remote_media_error(self, _message: str) -> None:
         """Display a media retrieval error in the picker."""
         if not self._is_current_remote_media_account():
             return
 
         dialog = self._remote_media_dialog
         if dialog is not None:
-            dialog.show_error(message)
+            dialog.show_error(
+                "WordPress media could not be retrieved."
+            )
+            self._notify_post_operation(
+                NotificationSeverity.ERROR,
+                'Media retrieval failed',
+                'WordPress media could not be retrieved.',
+            )
 
     def _on_remote_media_loading_finished(self) -> None:
         """Retain the request account while its dialog is open."""
@@ -2124,7 +2180,7 @@ class PostsPage(QWidget):
         if not self._remote_post_trashing_shutting_down:
             self._remote_post_trashing_succeeded = True
 
-    def _on_remote_post_trash_error(self, message: str) -> None:
+    def _on_remote_post_trash_error(self, _message: str) -> None:
         """Report a Trash failure without removing the post."""
         if self._remote_post_trashing_shutting_down:
             return
@@ -2138,7 +2194,12 @@ class PostsPage(QWidget):
             return
 
         self.remote_posts_panel.status_label.setText(
-            f"Unable to move WordPress post to Trash: {message}"
+            "The WordPress post could not be moved to Trash."
+        )
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Unable to move post to Trash',
+            'The WordPress post could not be moved to Trash.',
         )
 
     def _on_remote_post_trash_finished(self) -> None:
@@ -2167,6 +2228,11 @@ class PostsPage(QWidget):
             )
             self._refresh_remote_posts()
             self._refresh_trashed_posts()
+            self._notify_post_operation(
+                NotificationSeverity.SUCCESS,
+                'Post moved to Trash',
+                'The WordPress post was moved to Trash successfully.',
+            )
         else:
             self.remote_posts_panel.restore_editing()
 
@@ -2180,7 +2246,7 @@ class PostsPage(QWidget):
 
     def _on_remote_post_update_error(
         self,
-        message: str,
+        _message: str,
     ) -> None:
         """Display update errors for the active account."""
         if self._remote_post_updating_shutting_down:
@@ -2197,9 +2263,14 @@ class PostsPage(QWidget):
             return
 
         self.remote_posts_panel.status_label.setText(
-            f"Unable to update WordPress post: {message}"
+            "The WordPress post could not be updated."
         )
         self.remote_posts_panel.restore_editing()
+        self._notify_post_operation(
+            NotificationSeverity.ERROR,
+            'Post update failed',
+            'The WordPress post could not be updated.',
+        )
 
     def _on_remote_post_update_finished(self) -> None:
         """Refresh posts after the update thread has stopped."""
@@ -2226,6 +2297,11 @@ class PostsPage(QWidget):
                 "WordPress post updated successfully."
             )
             self._refresh_remote_posts()
+            self._notify_post_operation(
+                NotificationSeverity.SUCCESS,
+                'Post updated',
+                'The WordPress post was updated successfully.',
+            )
         else:
             self._sync_remote_category_editing()
             self.remote_posts_panel.restore_editing()
@@ -2297,6 +2373,11 @@ class PostsPage(QWidget):
         if controller is None:
             self.publish_status.setText(
                 "WordPress tag preparation is unavailable."
+            )
+            self._notify_publishing(
+                NotificationSeverity.ERROR,
+                "Publishing preparation failed",
+                "WordPress tag preparation is unavailable.",
             )
             return
 
@@ -2372,6 +2453,11 @@ class PostsPage(QWidget):
                 "WordPress tag creation is unavailable."
             )
             self._cancel_wordpress_tag_preparation()
+            self._notify_publishing(
+                NotificationSeverity.ERROR,
+                "Publishing preparation failed",
+                "WordPress tag creation is unavailable.",
+            )
             return
 
         self._approved_wordpress_tag_plans[account.id] = plan
@@ -2380,15 +2466,20 @@ class PostsPage(QWidget):
             f"WordPress tag creation approved for {account.name}."
         )
 
-    def _on_wordpress_tag_preparation_error(self, message: str) -> None:
+    def _on_wordpress_tag_preparation_error(self, _message: str) -> None:
         """Cancel publishing when tag preparation fails."""
         if self._wordpress_preparation_shutting_down:
             return
 
         self.publish_status.setText(
-            f"Unable to prepare WordPress tags: {message}"
+            "WordPress tags could not be prepared."
         )
         self._cancel_wordpress_tag_preparation()
+        self._notify_publishing(
+            NotificationSeverity.ERROR,
+            "Publishing preparation failed",
+            "WordPress tags could not be prepared.",
+        )
 
     def _on_wordpress_tag_preparation_finished(self) -> None:
         """Start approved creation or continue checking accounts."""
@@ -2412,6 +2503,11 @@ class PostsPage(QWidget):
 
                 if controller is None:
                     self._cancel_wordpress_tag_preparation()
+                    self._notify_publishing(
+                        NotificationSeverity.ERROR,
+                        "Publishing preparation failed",
+                        "WordPress tag creation is unavailable.",
+                    )
                     return
 
                 self._preparing_wordpress_account = account
@@ -2463,7 +2559,7 @@ class PostsPage(QWidget):
 
         self._wordpress_tag_creation_completed = True
 
-    def _on_wordpress_tag_creation_error(self, message: str) -> None:
+    def _on_wordpress_tag_creation_error(self, _message: str) -> None:
         """Handle creation errors only for an active workflow."""
         if self._wordpress_preparation_shutting_down:
             return
@@ -2477,10 +2573,15 @@ class PostsPage(QWidget):
         self._wordpress_tag_creation_failed = True
 
         self.publish_status.setText(
-            f"Unable to create WordPress tags: {message}"
+            "WordPress tags could not be created."
         )
 
         self._cancel_wordpress_tag_preparation()
+        self._notify_publishing(
+            NotificationSeverity.ERROR,
+            "Publishing preparation failed",
+            "WordPress tags could not be created.",
+        )
 
     def _on_wordpress_tag_creation_finished(self) -> None:
         """Continue only after successful creation and thread cleanup."""
@@ -2521,6 +2622,106 @@ class PostsPage(QWidget):
             self._build_failed_retry_request() is not None
         )
 
+    def _notify_post_operation(
+        self,
+        severity: NotificationSeverity,
+        title: str,
+        message: str,
+    ) -> None:
+        """Emit credential-safe remote post operation feedback."""
+        self.notification_requested.emit(
+            Notification(
+                severity=severity,
+                title=title,
+                message=message,
+                source="posts",
+            )
+        )
+
+    def _notify_publishing(
+        self,
+        severity: NotificationSeverity,
+        title: str,
+        message: str,
+    ) -> None:
+        """Emit credential-safe publishing feedback."""
+        self.notification_requested.emit(
+            Notification(
+                severity=severity,
+                title=title,
+                message=message,
+                source="publishing",
+            )
+        )
+
+    def _notify_publishing_results(
+        self,
+        results: tuple[PublishResult, ...],
+    ) -> None:
+        """Report the aggregate outcome without exposing raw errors."""
+        total = len(results)
+
+        if total == 0:
+            self._notify_publishing(
+                NotificationSeverity.ERROR,
+                "Publishing outcome unavailable",
+                "Publishing returned no account results.",
+            )
+            return
+
+        succeeded = sum(result.succeeded for result in results)
+        failed = total - succeeded
+
+        history_failed = sum(
+            result.succeeded
+            and result.persistence_error is not None
+            for result in results
+        )
+
+        cleanup_failed = sum(
+            result.cleanup_error is not None
+            for result in results
+        )
+
+        message = (
+            f"Published successfully to {succeeded} of "
+            f"{total} accounts."
+        )
+
+        if failed:
+            message += f" Failed accounts: {failed}."
+
+        if history_failed:
+            message += (
+                " Local publication history could not be saved "
+                f"for {history_failed} accounts."
+            )
+
+        if cleanup_failed:
+            message += (
+                " Resource cleanup is incomplete "
+                f"for {cleanup_failed} accounts."
+            )
+
+        if succeeded == 0:
+            severity = NotificationSeverity.ERROR
+            title = "Publishing failed"
+        elif failed:
+            severity = NotificationSeverity.WARNING
+            title = "Publishing partially completed"
+        elif history_failed or cleanup_failed:
+            severity = NotificationSeverity.WARNING
+            title = "Publishing completed with warnings"
+        else:
+            severity = NotificationSeverity.SUCCESS
+            title = "Publishing completed"
+
+        self._notify_publishing(
+            severity,
+            title,
+            message,
+        )
+
     def _start_publishing(self, request: PublishRequest) -> None:
         """Start a publishing operation with shared UI handling."""
         self._publishing_completed = 0
@@ -2531,6 +2732,12 @@ class PostsPage(QWidget):
 
         self.publish_status.setText(
             f"Publishing 0 of {self._publishing_total} accounts..."
+        )
+
+        self._notify_publishing(
+            NotificationSeverity.PROGRESS,
+            "Publishing started",
+            f"Publishing to {self._publishing_total} accounts.",
         )
 
         self._publishing_controller.start(request)
@@ -2627,6 +2834,7 @@ class PostsPage(QWidget):
         )
 
         self.publish_status.show_results(results)
+        self._notify_publishing_results(results)
         self._refresh_recent_posts()
 
     def _on_publish_error(self, _message: str) -> None:
@@ -2639,6 +2847,13 @@ class PostsPage(QWidget):
 
         self.retry_failed_button.setEnabled(False)
         self.publish_status.show_error()
+
+        self._notify_publishing(
+            NotificationSeverity.ERROR,
+            "Publishing interrupted",
+            "Publishing could not be completed. "
+            "Check the destination accounts before retrying.",
+        )
 
     def _on_publishing_finished(self) -> None:
         """Restore publishing controls after thread cleanup."""

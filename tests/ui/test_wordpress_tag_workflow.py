@@ -424,8 +424,7 @@ def test_remote_tag_lookup_failure_cancels_publishing(workflow):
 
     assert (
         workflow.publish_status.text()
-        == "Unable to prepare WordPress tags: "
-        "Connection timed out while retrieving tags."
+        == 'WordPress tags could not be prepared.'
     )
 
 def test_creation_finished_without_result_cancels_pending_publishing(
@@ -541,8 +540,7 @@ def test_creation_error_followed_by_finished_preserves_error(workflow):
     assert workflow._wordpress_tag_creation_failed is False
 
     assert workflow.publish_status.text() == (
-        "Unable to create WordPress tags: "
-        "WordPress API connection failed"
+        'WordPress tags could not be created.'
     )
 
     assert workflow.post_editor.publish_button.isEnabled()
