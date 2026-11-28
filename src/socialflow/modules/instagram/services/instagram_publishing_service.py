@@ -5,6 +5,9 @@ import time
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
+from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
+    is_trusted_facebook_cdn_url,
+)
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
@@ -56,12 +59,16 @@ class InstagramPublishingService:
         except ValueError:
             raise ValueError("Invalid Instagram image URL.") from None
 
+
         if (
                 parsed_url.scheme != "https"
                 or not hostname
                 or parsed_url.username is not None
                 or parsed_url.password is not None
-                or parsed_url.query
+                or (
+                    "?" in normalized_url
+                    and not is_trusted_facebook_cdn_url(image_url)
+                )
                 or parsed_url.fragment
                 or port not in (None, 443)
         ):

@@ -12,6 +12,9 @@ from socialflow.modules.posts.services.errors import (
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
+from socialflow.modules.posts.services.publication_operation_snapshot import (
+    PublicationOperationSnapshot,
+)
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.repositories.publication_repository import (
     PublicationRepository,
@@ -21,7 +24,20 @@ from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.services.publication_id_generator import (
     PublicationIdGenerator,
 )
-
+from socialflow.core.destination import PublishingDestination
+from socialflow.modules.accounts.models.account import Account
+from socialflow.modules.facebook.models.facebook_photo_publication_receipt import (
+    FacebookPhotoPublicationReceipt,
+)
+from socialflow.modules.posts.services.facebook_assisted_publication_context import (
+    FacebookAssistedPublicationContext,
+)
+from socialflow.modules.posts.services.publication_dependency_resolver import (
+    PublicationDependencyResolver,
+)
+from socialflow.modules.posts.services.publication_receipt_tracker import (
+    PublicationReceiptTracker,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,6 +53,11 @@ class PublishPost:
         image_output_directory: Path | None = None,
         publication_repository: PublicationRepository | None = None,
         clock: Clock | None = None,
+        facebook_assisted_instagram: bool | Callable[[], bool] = False,
+        operation_router_factory: Callable[[], PublisherRouter] | None = None,
+        operation_snapshot_factory: (
+                Callable[[], PublicationOperationSnapshot] | None
+        ) = None,
     ) -> None:
         self._publisher_router = publisher_router
         self._publication_id_generator = publication_id_generator
@@ -44,6 +65,39 @@ class PublishPost:
         self._image_output_directory = image_output_directory
         self._publication_repository = publication_repository
         self._clock = clock
+        self._facebook_assisted_instagram = facebook_assisted_instagram
+        self._operation_router_factory = operation_router_factory
+        self._operation_snapshot_factory = operation_snapshot_factory
+
+    def is_facebook_assisted_instagram_enabled(self) -> bool:
+        """Resolve the current Facebook-assisted publishing configuration."""
+        configuration = self._facebook_assisted_instagram
+
+        if callable(configuration):
+            return configuration()
+
+        return configuration
+
+    def _resolve_operation_snapshot(
+        self,
+    ) -> PublicationOperationSnapshot:
+        """Resolve routing and dependency configuration once per operation."""
+
+        if self._operation_snapshot_factory is not None:
+            return self._operation_snapshot_factory()
+
+        operation_router = (
+            self._operation_router_factory()
+            if self._operation_router_factory is not None
+            else self._publisher_router
+        )
+
+        return PublicationOperationSnapshot(
+            publisher_router=operation_router,
+            facebook_assisted_instagram=(
+                self.is_facebook_assisted_instagram_enabled()
+            ),
+        )
 
     def execute(
         self,
@@ -62,13 +116,98 @@ class PublishPost:
                 "Image preparation must be configured before publishing images."
             )
 
-        results: list[PublishResult] = []
+        operation_snapshot = self._resolve_operation_snapshot()
+        operation_router = operation_snapshot.publisher_router
 
-        for account in request.accounts:
+        results: list[PublishResult] = []
+        receipt_tracker = PublicationReceiptTracker()
+
+        facebook_account: Account | None = None
+        dependency_error: ValueError | None = None
+
+        execution_accounts = tuple(request.accounts)
+
+        assisted_publishing = (
+            operation_snapshot.facebook_assisted_instagram
+            and any(
+                account.destination is PublishingDestination.INSTAGRAM
+                for account in request.accounts
+            )
+        )
+
+        if assisted_publishing:
+            account_ids = [
+                account.id
+                for account in request.accounts
+            ]
+
+            if len(account_ids) != len(set(account_ids)):
+                raise ValueError(
+                    "Duplicate publishing accounts are not allowed."
+                )
+
+            try:
+                if len(request.post.images) != 1:
+
+                    raise ValueError(
+                        "Facebook-assisted Instagram publishing "
+                        "requires exactly one image."
+                    )
+
+                facebook_account = (
+                    PublicationDependencyResolver.resolve_facebook_account(
+                        accounts=request.accounts,
+                    )
+                )
+
+                execution_accounts = (
+                    facebook_account,
+                    *(
+                        account
+                        for account in request.accounts
+                        if account is not facebook_account
+                    ),
+                )
+
+            except ValueError as error:
+                dependency_error = error
+
+        for account in execution_accounts:
+
+
             prepared_images = ()
 
             try:
+                is_assisted_instagram = (
+                    assisted_publishing
+                    and account.destination
+                    is PublishingDestination.INSTAGRAM
+                )
+
+                facebook_receipt: FacebookPhotoPublicationReceipt | None = None
+
+                if is_assisted_instagram:
+                    if dependency_error is not None:
+                        raise dependency_error
+
+                    if facebook_account is None:
+                        raise ValueError(
+                            "A Facebook publishing dependency is required."
+                        )
+
+                    facebook_receipt = (
+                        receipt_tracker.get_facebook_receipt(
+                            facebook_account.id,
+                        )
+                    )
+
+                    if facebook_receipt is None:
+                        raise ValueError(
+                            "The required Facebook photo was not published."
+                        )
+
                 if request.post.images:
+
                     destination_directory = (
                         self._image_output_directory
                         / str(account.destination)
@@ -87,10 +226,49 @@ class PublishPost:
                     images=prepared_images,
                 )
 
-                publisher = self._publisher_router.publisher_for_account(
-                    account
-                )
-                publisher.publish(prepared_post)
+
+                if is_assisted_instagram:
+                    if (
+                        facebook_account is None
+                        or facebook_receipt is None
+                        or len(prepared_images) != 1
+                    ):
+                        raise ValueError(
+                            "Facebook-assisted publication context "
+                            "is incomplete."
+                        )
+
+                    context = FacebookAssistedPublicationContext(
+                        facebook_account=facebook_account,
+                        receipt=facebook_receipt,
+                        image_path=prepared_images[0].path,
+                    )
+
+                    publisher = (
+                        operation_router.publisher_for_account_with_context(
+                            account=account,
+                            context=context,
+                        )
+                    )
+
+                else:
+                    publisher = operation_router.publisher_for_account(
+                        account,
+                    )
+
+                receipt = publisher.publish(prepared_post)
+
+                if (
+                    assisted_publishing
+                    and account is facebook_account
+                    and isinstance(
+                        receipt,
+                        FacebookPhotoPublicationReceipt,
+                    )
+                    and receipt.account_id == account.id
+                ):
+                    receipt_tracker.record_facebook_receipt(receipt)
+
 
                 persistence_error: Exception | None = None
 
@@ -169,5 +347,17 @@ class PublishPost:
 
             if on_progress is not None:
                 on_progress(results[-1])
+
+
+        if assisted_publishing and facebook_account is not None:
+            results_by_account = {
+                result.account.id: result
+                for result in results
+            }
+
+            return tuple(
+                results_by_account[account.id]
+                for account in request.accounts
+            )
 
         return tuple(results)

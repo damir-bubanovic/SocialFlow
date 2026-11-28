@@ -1,6 +1,4 @@
-
 import json
-
 
 
 from socialflow.modules.facebook.api.facebook_api_error import (
@@ -17,6 +15,9 @@ from socialflow.modules.facebook.services.facebook_image_validator import (
 )
 from socialflow.modules.posts.models.image_attachment import (
     ImageAttachment,
+)
+from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
+    is_trusted_facebook_cdn_url,
 )
 
 
@@ -132,6 +133,75 @@ class FacebookPublishingService:
 
         return photo_id.strip()
 
+
+    def get_photo_image_url(
+        self,
+        photo_id: str,
+        access_token: str,
+    ) -> str:
+        """Retrieve the largest valid Facebook-hosted photo URL."""
+
+        if not isinstance(photo_id, str) or not photo_id:
+            raise ValueError("A Facebook photo ID is required.")
+
+        if not photo_id.isascii() or not photo_id.isdecimal():
+            raise ValueError("Invalid Facebook photo ID.")
+
+        if not isinstance(access_token, str) or not access_token.strip():
+            raise ValueError(
+                "A Facebook Page access token is required."
+            )
+
+        response = self._client.get(
+            path=photo_id,
+            access_token=access_token,
+            params={"fields": "images"},
+        )
+
+        images = response.get("images")
+
+        if not isinstance(images, list):
+            raise ValueError(
+                "Facebook did not return a valid image URL."
+            )
+
+        largest_url: str | None = None
+        largest_area = 0
+
+        for image in images:
+            if not isinstance(image, dict):
+                continue
+
+            source = image.get("source")
+            width = image.get("width")
+            height = image.get("height")
+
+            if not isinstance(source, str):
+                continue
+
+            if not is_trusted_facebook_cdn_url(source):
+                continue
+
+            if (
+                type(width) is not int
+                or type(height) is not int
+                or width <= 0
+                or height <= 0
+            ):
+                continue
+
+            area = width * height
+
+            if area > largest_area:
+                largest_url = source
+                largest_area = area
+
+        if largest_url is None:
+            raise ValueError(
+                "Facebook did not return a valid image URL."
+            )
+
+        return largest_url
 
     def delete_unpublished_photo(
         self,

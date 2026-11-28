@@ -123,6 +123,24 @@ from socialflow.modules.accounts.repositories.errors import (
     AccountStorageError,
 )
 
+from pathlib import Path
+
+from socialflow.modules.posts.services.facebook_assisted_publication_context import (
+    FacebookAssistedPublicationContext,
+)
+from socialflow.modules.facebook.models.facebook_photo_publication_receipt import (
+    FacebookPhotoPublicationReceipt,
+)
+from socialflow.modules.instagram.services.facebook_backed_instagram_image_url_provider import (
+    FacebookBackedInstagramImageUrlProvider,
+)
+from socialflow.modules.instagram.services.instagram_image_url_provider import (
+    InstagramImageUrlProvider,
+)
+from socialflow.modules.posts.services.publication_operation_snapshot import (
+    PublicationOperationSnapshot,
+)
+
 
 @pytest.fixture(autouse=True)
 def isolate_socialflow_data(tmp_path, monkeypatch) -> None:
@@ -1611,8 +1629,6 @@ def test_main_content_closes_credential_revision_bridge(qtbot, monkeypatch, shut
 
     assert isinstance(bridge, CredentialRevisionBridge)
 
-    from unittest.mock import Mock
-
     try:
         assert bridge._credential_store is shared_store
 
@@ -1662,7 +1678,7 @@ def test_main_content_closes_credential_revision_bridge(qtbot, monkeypatch, shut
                 original_shutdown = controller.shutdown
 
                 def observe_shutdown(
-                    original_shutdown=original_shutdown,
+                    shutdown_callback=original_shutdown,
                 ):
                     shutdown_calls.append(
                         (
@@ -1674,7 +1690,7 @@ def test_main_content_closes_credential_revision_bridge(qtbot, monkeypatch, shut
                         )
                     )
 
-                    original_shutdown()
+                    shutdown_callback()
 
                 monkeypatch.setattr(
                     controller,
@@ -1955,6 +1971,7 @@ def test_main_content_closes_credential_bridge_on_constructor_failure(
     failure_type,
 ) -> None:
     """Failed AccountsPage construction must release its bridge."""
+    assert qtbot is not None
     from importlib import import_module
 
     from socialflow.ui.credential_revision_bridge import (
@@ -1968,38 +1985,38 @@ def test_main_content_closes_credential_bridge_on_constructor_failure(
     captured_bridges = []
     unrelated_events = []
 
-    def unrelated_listener(key, revision):
-        unrelated_events.append((key, revision))
+    def unrelated_listener(event_key, event_revision):
+        unrelated_events.append((event_key, event_revision))
 
     failure = failure_type(
         "Test AccountsPage construction failure."
     )
 
-    def fail_accounts_page(*args, **kwargs):
-        bridge = kwargs["credential_revision_bridge"]
+    def fail_accounts_page(*_args, **kwargs):
+        constructed_bridge = kwargs["credential_revision_bridge"]
 
-        captured_bridges.append(bridge)
+        captured_bridges.append(constructed_bridge)
 
         assert isinstance(
-            bridge,
+            constructed_bridge,
             CredentialRevisionBridge,
         )
 
-        store = bridge._credential_store
+        constructed_store = constructed_bridge._credential_store
 
         assert isinstance(
-            store,
+            constructed_store,
             RevisionTrackingCredentialStore,
         )
 
-        assert not bridge._closed
+        assert not constructed_bridge._closed
 
         assert any(
-            listener is bridge._listener
-            for listener in store._listeners
+            listener is constructed_bridge._listener
+            for listener in constructed_store._listeners
         )
 
-        store.subscribe(unrelated_listener)
+        constructed_store.subscribe(unrelated_listener)
 
         raise failure
 
@@ -2060,7 +2077,7 @@ def test_accounts_page_destruction_releases_credential_bridge(
 
     listener = bridge._listener
 
-    def unrelated_listener(key, revision):
+    def unrelated_listener(_key, _revision):
         pass
 
     store.subscribe(unrelated_listener)
@@ -2146,14 +2163,14 @@ def test_main_content_suppresses_pending_credential_events_on_shutdown(
     coordinator_events = []
     unrelated_events = []
 
-    def observe_bridge(key, revision):
-        bridge_events.append((key, revision))
+    def observe_bridge(event_key, event_revision):
+        bridge_events.append((event_key, event_revision))
 
-    def observe_coordinator(key, revision):
-        coordinator_events.append((key, revision))
+    def observe_coordinator(event_key, event_revision):
+        coordinator_events.append((event_key, event_revision))
 
-    def unrelated_listener(key, revision):
-        unrelated_events.append((key, revision))
+    def unrelated_listener(event_key, event_revision):
+        unrelated_events.append((event_key, event_revision))
 
     bridge.revision_changed.connect(observe_bridge)
 
@@ -2253,3 +2270,565 @@ def test_main_content_suppresses_pending_credential_events_on_shutdown(
 
         store.unsubscribe(listener)
         store.unsubscribe(unrelated_listener)
+
+
+def test_main_content_wires_facebook_backed_instagram_publisher(
+    qtbot,
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+        )
+    )
+
+    facebook = Account(
+        name="Facebook Hosting Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    instagram = Account(
+        name="Instagram Publishing Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    receipt = FacebookPhotoPublicationReceipt(
+        account_id=facebook.id,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    context = FacebookAssistedPublicationContext(
+        facebook_account=facebook,
+        receipt=receipt,
+        image_path=tmp_path / "prepared.jpg",
+    )
+
+    provider = Mock(
+        spec=FacebookBackedInstagramImageUrlProvider,
+    )
+
+    create_provider = Mock(return_value=provider)
+
+    monkeypatch.setattr(
+        content.instagram_image_provider_factory,
+        "create_for_publication",
+        create_provider,
+    )
+
+    router = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+        ._publisher_router
+    )
+
+    facebook_publisher = router.publisher_for_account(
+        facebook,
+    )
+
+    instagram_publisher = (
+        router.publisher_for_account_with_context(
+            account=instagram,
+            context=context,
+        )
+    )
+
+    assert isinstance(
+        instagram_publisher,
+        InstagramPublisher,
+    )
+
+    assert instagram_publisher._image_url_provider is provider
+
+    assert (
+        instagram_publisher._credential_store
+        is content.instagram_connection_verifier._credential_store
+    )
+
+    create_provider.assert_called_once_with(
+        config=content.instagram_image_provider_config,
+        account=facebook,
+        receipt=receipt,
+        credential_store=(
+            content.facebook_connection_verifier._credential_store
+        ),
+        publishing_service=(
+            facebook_publisher._publishing_service
+        ),
+        image_path=context.image_path,
+    )
+
+    provider.get_public_url.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "invalid_context",
+    [
+        None,
+        object(),
+        {},
+        "invalid-context",
+    ],
+)
+def test_main_content_rejects_invalid_facebook_publication_context(
+    qtbot,
+    monkeypatch,
+    invalid_context: object,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+        )
+    )
+
+    instagram = Account(
+        name="Instagram Publishing Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    create_provider = Mock()
+
+    monkeypatch.setattr(
+        content.instagram_image_provider_factory,
+        "create_for_publication",
+        create_provider,
+    )
+
+    router = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+        ._publisher_router
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="Invalid Facebook-assisted publication context",
+    ):
+        router.publisher_for_account_with_context(
+            account=instagram,
+            context=invalid_context,
+        )
+
+    create_provider.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "provider_type, expected",
+    [
+        (InstagramImageProviderType.UNCONFIGURED, False),
+        (InstagramImageProviderType.EXTERNAL_HOSTING, False),
+        (InstagramImageProviderType.SELF_HOSTED, False),
+        (InstagramImageProviderType.FACEBOOK_BACKED, True),
+    ],
+)
+def test_main_content_synchronizes_facebook_assisted_publishing(
+    qtbot,
+    provider_type: InstagramImageProviderType,
+    expected: bool,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=provider_type,
+        )
+    )
+
+    assert (
+        publish_post.is_facebook_assisted_instagram_enabled()
+        is expected
+    )
+
+
+def test_main_content_tracks_instagram_provider_configuration_changes(
+    qtbot,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    assert not publish_post.is_facebook_assisted_instagram_enabled()
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+        )
+    )
+
+    assert publish_post.is_facebook_assisted_instagram_enabled()
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
+
+    assert not publish_post.is_facebook_assisted_instagram_enabled()
+
+
+@pytest.mark.parametrize(
+    ("provider_type", "expected_assisted_mode"),
+    [
+        (InstagramImageProviderType.UNCONFIGURED, False),
+        (InstagramImageProviderType.EXTERNAL_HOSTING, False),
+        (InstagramImageProviderType.SELF_HOSTED, False),
+        (InstagramImageProviderType.FACEBOOK_BACKED, True),
+    ],
+)
+def test_main_content_creates_unified_operation_snapshot(
+    qtbot,
+    provider_type: InstagramImageProviderType,
+    expected_assisted_mode: bool,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=provider_type,
+        )
+    )
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    snapshot = publish_post._resolve_operation_snapshot()
+
+    assert isinstance(
+        snapshot,
+        PublicationOperationSnapshot,
+    )
+
+    assert (
+        snapshot.facebook_assisted_instagram
+        is expected_assisted_mode
+    )
+
+    assert (
+        snapshot.publisher_router
+        is not publish_post._publisher_router
+    )
+
+    second_snapshot = publish_post._resolve_operation_snapshot()
+
+    assert second_snapshot is not snapshot
+
+    assert (
+        second_snapshot.publisher_router
+        is not snapshot.publisher_router
+    )
+
+    assert (
+        second_snapshot.facebook_assisted_instagram
+        is expected_assisted_mode
+    )
+
+
+def test_main_content_operation_snapshot_preserves_configuration(
+    qtbot,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+        )
+    )
+
+    assisted_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
+
+    regular_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    assert assisted_snapshot.facebook_assisted_instagram is True
+    assert regular_snapshot.facebook_assisted_instagram is False
+
+    assert (
+        assisted_snapshot.publisher_router
+        is not regular_snapshot.publisher_router
+    )
+
+    assert (
+        assisted_snapshot.publisher_router
+        is not publish_post._publisher_router
+    )
+
+    assert (
+        regular_snapshot.publisher_router
+        is not publish_post._publisher_router
+    )
+
+
+@pytest.mark.parametrize(
+    "provider_type",
+    [
+        InstagramImageProviderType.EXTERNAL_HOSTING,
+        InstagramImageProviderType.SELF_HOSTED,
+    ],
+)
+def test_main_content_snapshot_preserves_regular_provider_factory(
+    qtbot,
+    provider_type: InstagramImageProviderType,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    instagram = Account(
+        name="Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    original_config = InstagramImageProviderConfig(
+        provider_type=provider_type,
+    )
+
+    original_provider = Mock(
+        spec=InstagramImageUrlProvider,
+    )
+
+    original_factory = Mock(
+        spec=InstagramImageProviderFactory,
+    )
+
+    original_factory.create.return_value = original_provider
+
+    content.instagram_image_provider_config = original_config
+    content.instagram_image_provider_factory = original_factory
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    original_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    original_factory.create.assert_not_called()
+
+    replacement_config = InstagramImageProviderConfig(
+        provider_type=InstagramImageProviderType.UNCONFIGURED,
+    )
+
+    replacement_factory = Mock(
+        spec=InstagramImageProviderFactory,
+    )
+
+    content.instagram_image_provider_config = replacement_config
+    content.instagram_image_provider_factory = replacement_factory
+
+    replacement_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    original_publisher = (
+        original_snapshot.publisher_router.publisher_for_account(
+            instagram,
+        )
+    )
+
+    replacement_publisher = (
+        replacement_snapshot.publisher_router.publisher_for_account(
+            instagram,
+        )
+    )
+
+    assert isinstance(
+        original_publisher,
+        InstagramPublisher,
+    )
+
+    assert isinstance(
+        replacement_publisher,
+        InstagramPublisher,
+    )
+
+    assert (
+        original_publisher._image_url_provider
+        is original_provider
+    )
+
+    assert replacement_publisher._image_url_provider is None
+
+    original_factory.create.assert_called_once_with(
+        original_config,
+    )
+
+    replacement_factory.create.assert_not_called()
+
+    original_factory.create_for_publication.assert_not_called()
+    replacement_factory.create_for_publication.assert_not_called()
+
+    original_provider.get_public_url.assert_not_called()
+
+    assert original_snapshot.facebook_assisted_instagram is False
+    assert replacement_snapshot.facebook_assisted_instagram is False
+
+
+def test_main_content_snapshot_preserves_facebook_provider_factory(
+    qtbot,
+    tmp_path: Path,
+) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    facebook = Account(
+        name="Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    instagram = Account(
+        name="Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    original_config = InstagramImageProviderConfig(
+        provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+    )
+
+    original_provider = Mock(
+        spec=FacebookBackedInstagramImageUrlProvider,
+    )
+
+    original_factory = Mock(
+        spec=InstagramImageProviderFactory,
+    )
+
+    original_factory.create_for_publication.return_value = (
+        original_provider
+    )
+
+    content.instagram_image_provider_config = original_config
+    content.instagram_image_provider_factory = original_factory
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    original_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    original_factory.create_for_publication.assert_not_called()
+
+    replacement_factory = Mock(
+        spec=InstagramImageProviderFactory,
+    )
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
+
+    content.instagram_image_provider_factory = replacement_factory
+
+    replacement_snapshot = (
+        publish_post._resolve_operation_snapshot()
+    )
+
+    receipt = FacebookPhotoPublicationReceipt(
+        account_id=facebook.id,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    context = FacebookAssistedPublicationContext(
+        facebook_account=facebook,
+        receipt=receipt,
+        image_path=tmp_path / "prepared.jpg",
+    )
+
+    instagram_publisher = (
+        original_snapshot.publisher_router
+        .publisher_for_account_with_context(
+            account=instagram,
+            context=context,
+        )
+    )
+
+    facebook_publisher = (
+        original_snapshot.publisher_router.publisher_for_account(
+            facebook,
+        )
+    )
+
+    assert isinstance(
+        instagram_publisher,
+        InstagramPublisher,
+    )
+
+    assert (
+        instagram_publisher._image_url_provider
+        is original_provider
+    )
+
+    original_factory.create_for_publication.assert_called_once_with(
+        config=original_config,
+        account=facebook,
+        receipt=receipt,
+        credential_store=facebook_publisher._credential_store,
+        publishing_service=facebook_publisher._publishing_service,
+        image_path=context.image_path,
+    )
+
+    replacement_publisher = (
+        replacement_snapshot.publisher_router.publisher_for_account(
+            instagram,
+        )
+    )
+
+    assert replacement_publisher._image_url_provider is None
+
+    original_factory.create.assert_not_called()
+
+    replacement_factory.create.assert_not_called()
+    replacement_factory.create_for_publication.assert_not_called()
+
+    original_provider.get_public_url.assert_not_called()
+
+    assert original_snapshot.facebook_assisted_instagram is True
+    assert replacement_snapshot.facebook_assisted_instagram is False

@@ -156,6 +156,113 @@ def test_create_image_container_rejects_unsafe_image_urls(
 
 
 @pytest.mark.parametrize(
+    "image_url",
+    [
+        (
+            "https://scontent.fbcdn.net/photo.jpg"
+            "?signature=abc123&expires=123456"
+        ),
+        (
+            "https://scontent.example.fbcdn.net/photo.jpg"
+            "?signature=abc%2F123&expires=123456"
+        ),
+        (
+            "https://SCONTENT.FBCDN.NET/photo.jpg"
+            "?signature=abc123"
+        ),
+        (
+            "https://scontent.fbcdn.net:443/photo.jpg"
+            "?signature=abc123"
+        ),
+    ],
+)
+def test_create_image_container_accepts_signed_facebook_cdn_url(
+    image_url: str,
+) -> None:
+    client = Mock(spec=InstagramGraphClient)
+    client.post.return_value = {"id": "17890000000000001"}
+
+    service = InstagramPublishingService(client)
+
+    result = service.create_image_container(
+        instagram_user_id="123456789",
+        access_token="test-access-token",
+        image_url=image_url,
+        caption="Facebook-hosted Instagram photo",
+    )
+
+    assert result == "17890000000000001"
+
+    client.post.assert_called_once_with(
+        path="123456789/media",
+        access_token="test-access-token",
+        params={
+            "image_url": image_url,
+            "caption": "Facebook-hosted Instagram photo",
+        },
+    )
+
+
+@pytest.mark.parametrize(
+    "image_url",
+    [
+        "https://example.com/photo.jpg?signature=abc123",
+        "https://evilfbcdn.net/photo.jpg?signature=abc123",
+        "https://fbcdn.net.example.com/photo.jpg?signature=abc123",
+        "https://fbcdn.net@evil.example/photo.jpg?signature=abc123",
+        "https://user:password@fbcdn.net/photo.jpg?signature=abc123",
+        "https://fbcdn.net:8443/photo.jpg?signature=abc123",
+        "https://fbcdn.net/photo.jpg?signature=abc123#fragment",
+        "https://localhost/photo.jpg?signature=abc123",
+        "https://127.0.0.1/photo.jpg?signature=abc123",
+        "https://fbcdn.net./photo.jpg?signature=abc123",
+        "https://.fbcdn.net/photo.jpg?signature=abc123",
+        "https://scontent..fbcdn.net/photo.jpg?signature=abc123",
+        "https://fbcdn.net/photo name.jpg?signature=abc123",
+        "https://fbcdn.net/photo\n.jpg?signature=abc123",
+        "https://fbcdn.net/photo\x00.jpg?signature=abc123",
+        "https://fbcdn.net\\photo.jpg?signature=abc123",
+        "https://fbcdn.net/?signature=abc123",
+        "http://fbcdn.net/photo.jpg?signature=abc123",
+    ],
+)
+def test_create_image_container_rejects_unsafe_signed_urls(
+    image_url: str,
+) -> None:
+    client = Mock(spec=InstagramGraphClient)
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(ValueError):
+        service.create_image_container(
+            instagram_user_id="123456789",
+            access_token="test-access-token",
+            image_url=image_url,
+        )
+
+    client.post.assert_not_called()
+
+def test_create_image_container_does_not_expose_signed_url_in_error() -> None:
+    image_url = (
+        "https://example.com/photo.jpg"
+        "?signature=sensitive-value"
+    )
+
+    client = Mock(spec=InstagramGraphClient)
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(ValueError) as caught:
+        service.create_image_container(
+            instagram_user_id="123456789",
+            access_token="test-access-token",
+            image_url=image_url,
+        )
+
+    assert image_url not in str(caught.value)
+    assert "sensitive-value" not in str(caught.value)
+
+    client.post.assert_not_called()
+
+@pytest.mark.parametrize(
     "status",
     [
         "IN_PROGRESS",

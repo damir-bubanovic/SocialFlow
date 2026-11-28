@@ -9,6 +9,7 @@ class InstagramImageProviderType(str, Enum):
     UNCONFIGURED = "unconfigured"
     EXTERNAL_HOSTING = "external_hosting"
     SELF_HOSTED = "self_hosted"
+    FACEBOOK_BACKED = "facebook_backed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +28,14 @@ class InstagramImageProviderConfig:
             raise ValueError(
                 "Invalid Instagram image provider type."
             )
+
+    def requires_publication_context(self) -> bool:
+        """Return whether provider creation requires publication context."""
+
+        return (
+            self.provider_type
+            is InstagramImageProviderType.FACEBOOK_BACKED
+        )
 
     def is_configured(self) -> bool:
         """Return whether a hosting provider category is selected."""

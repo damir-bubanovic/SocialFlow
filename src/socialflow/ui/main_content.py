@@ -1,5 +1,6 @@
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
+from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.services.add_account import AddAccount
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.services.remove_account import RemoveAccount
@@ -39,6 +40,9 @@ from socialflow.modules.posts.controllers.wordpress_category_creation_controller
 )
 from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
+from socialflow.modules.posts.services.facebook_assisted_publication_context import (
+    FacebookAssistedPublicationContext,
+)
 from socialflow.modules.posts.services.unconfigured_publisher import (
     UnconfiguredPublisher,
 )
@@ -160,6 +164,7 @@ from socialflow.modules.accounts.services.delete_instagram_credentials import (
     DeleteInstagramCredentials,
 )
 from socialflow.modules.instagram.services.instagram_image_provider_config import (
+    InstagramImageProviderConfig,
     InstagramImageProviderType,
 )
 from socialflow.modules.instagram.services.instagram_image_url_provider import (
@@ -182,9 +187,6 @@ from socialflow.modules.instagram.adapters.instagram_publisher import (
 )
 from socialflow.modules.instagram.services.instagram_publishing_service import (
     InstagramPublishingService,
-)
-from socialflow.modules.instagram.services.instagram_image_provider_config import (
-    InstagramImageProviderConfig,
 )
 from socialflow.modules.instagram.services.instagram_image_provider_factory import (
     InstagramImageProviderFactory,
@@ -210,21 +212,31 @@ from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_re
 from socialflow.modules.accounts.services.remove_account_with_credential_cleanup import (
     RemoveAccountWithCredentialCleanup,
 )
+from socialflow.modules.posts.services.publication_operation_snapshot import (
+    PublicationOperationSnapshot,
+)
 
 
 class MainContent(QWidget):
     """Primary content area of the SocialFlow main window."""
 
     def _resolve_instagram_image_provider(
-        self,
+            self,
+            *,
+            config: InstagramImageProviderConfig | None = None,
+            factory: InstagramImageProviderFactory | None = None,
     ) -> InstagramImageUrlProvider | None:
         """Resolve the configured Instagram image-hosting backend."""
-        config = self.instagram_image_provider_config
+        if config is None:
+            config = self.instagram_image_provider_config
+
+        if factory is None:
+            factory = self.instagram_image_provider_factory
 
         if config.provider_type is InstagramImageProviderType.UNCONFIGURED:
             return None
 
-        return self.instagram_image_provider_factory.create(config)
+        return factory.create(config)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -468,6 +480,47 @@ class MainContent(QWidget):
             restorer=wordpress_post_restorer,
         )
 
+        def create_context_instagram_publisher(
+                account: Account,
+                context: object,
+                *,
+                config: InstagramImageProviderConfig | None = None,
+                factory: InstagramImageProviderFactory | None = None,
+        ) -> InstagramPublisher:
+            """Create an Instagram publisher for a Facebook publication."""
+
+            if not isinstance(
+                context,
+                FacebookAssistedPublicationContext,
+            ):
+                raise ValueError(
+                    "Invalid Facebook-assisted publication context."
+                )
+
+            if config is None:
+                config = self.instagram_image_provider_config
+
+            if factory is None:
+                factory = self.instagram_image_provider_factory
+
+            image_url_provider = (
+                factory.create_for_publication(
+                    config=config,
+                    account=context.facebook_account,
+                    receipt=context.receipt,
+                    credential_store=credential_store,
+                    publishing_service=facebook_publishing_service,
+                    image_path=context.image_path,
+                )
+            )
+
+            return InstagramPublisher(
+                account=account,
+                credential_store=credential_store,
+                publishing_service=instagram_publishing_service,
+                image_url_provider=image_url_provider,
+            )
+
         publisher_router = PublisherRouter(
             publishers={
                 PublishingDestination.FACEBOOK: publisher,
@@ -501,7 +554,66 @@ class MainContent(QWidget):
                     )
                 ),
             },
+            context_factories={
+                PublishingDestination.INSTAGRAM: (
+                    create_context_instagram_publisher
+                ),
+            },
         )
+
+
+        def create_publication_operation_snapshot(
+        ) -> PublicationOperationSnapshot:
+            """Capture Instagram publishing configuration for one operation."""
+
+            config = self.instagram_image_provider_config
+            factory = self.instagram_image_provider_factory
+
+            def create_regular_publisher(
+                account: Account,
+            ) -> InstagramPublisher:
+                return InstagramPublisher(
+                    account=account,
+                    credential_store=credential_store,
+                    publishing_service=instagram_publishing_service,
+                    image_url_provider=(
+                        self._resolve_instagram_image_provider(
+                            config=config,
+                            factory=factory,
+                        )
+                    ),
+                )
+
+            def create_context_publisher(
+                account: Account,
+                context: object,
+            ) -> InstagramPublisher:
+                return create_context_instagram_publisher(
+                    account=account,
+                    context=context,
+                    config=config,
+                    factory=factory,
+                )
+
+            operation_router = publisher_router.snapshot(
+                account_factories={
+                    PublishingDestination.INSTAGRAM: (
+                        create_regular_publisher
+                    ),
+                },
+                context_factories={
+                    PublishingDestination.INSTAGRAM: (
+                        create_context_publisher
+                    ),
+                },
+            )
+
+            return PublicationOperationSnapshot(
+                publisher_router=operation_router,
+                facebook_assisted_instagram=(
+                    config.requires_publication_context()
+                ),
+            )
 
         # Image preparation services.
         image_profile_provider = ImageProfileProvider(
@@ -519,6 +631,12 @@ class MainContent(QWidget):
             image_output_directory=paths.prepared_images_directory,
             publication_repository=publication_repository,
             clock=clock,
+            facebook_assisted_instagram=(
+                lambda: self.instagram_image_provider_config.requires_publication_context()
+            ),
+            operation_snapshot_factory=(
+                create_publication_operation_snapshot
+            ),
         )
 
         # Posts page.

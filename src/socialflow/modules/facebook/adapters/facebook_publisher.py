@@ -9,6 +9,9 @@ from socialflow.modules.accounts.services.facebook_credential_keys import (
 from socialflow.modules.facebook.services.facebook_publishing_service import (
     FacebookPublishingService,
 )
+from socialflow.modules.facebook.models.facebook_photo_publication_receipt import (
+    FacebookPhotoPublicationReceipt,
+)
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publisher import Publisher
 from socialflow.modules.posts.services.errors import (
@@ -35,9 +38,11 @@ class FacebookPublisher(Publisher):
         self._credential_store = credential_store
         self._publishing_service = publishing_service
 
-
-    def publish(self, post: PreparedPost) -> None:
-        """Publish a text post or a single photo to a Facebook Page."""
+    def publish(
+            self,
+            post: PreparedPost,
+    ) -> FacebookPhotoPublicationReceipt | None:
+        """Publish a Facebook post and return a receipt for a single photo."""
         config = self._account.facebook_config
 
         if config is None or not config.is_complete():
@@ -107,19 +112,26 @@ class FacebookPublisher(Publisher):
                 attachments=attachments,
                 message=post.source.text,
             )
-            return
+            return None
 
         if attachments:
-            self._publishing_service.publish_photo(
+            photo_id = self._publishing_service.publish_photo(
                 page_id=config.page_id,
                 access_token=token,
                 attachment=attachments[0],
                 caption=post.source.text,
             )
-            return
+
+            return FacebookPhotoPublicationReceipt(
+                account_id=self._account.id,
+                page_id=config.page_id,
+                photo_id=photo_id,
+            )
 
         self._publishing_service.publish_text(
             page_id=config.page_id,
             access_token=token,
             message=post.source.text,
         )
+
+        return None

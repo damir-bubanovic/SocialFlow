@@ -1,13 +1,19 @@
+from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import UUID
 import pytest
 
 from socialflow.core.destination import PublishingDestination
+from socialflow.modules.accounts.models.account_id import AccountId
 from socialflow.modules.accounts.services.facebook_credential_keys import (
     FacebookCredentialKeys,
 )
 from socialflow.modules.facebook.adapters.facebook_publisher import (
     FacebookPublisher,
+)
+from socialflow.modules.facebook.models.facebook_photo_publication_receipt import (
+    FacebookPhotoPublicationReceipt,
 )
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
@@ -25,6 +31,10 @@ from socialflow.modules.posts.services.prepared_image import (
 )
 
 
+TEST_ACCOUNT_ID = AccountId(
+    UUID("12345678-1234-5678-1234-567812345678")
+)
+
 def make_account():
     config = Mock()
     config.is_complete.return_value = True
@@ -34,7 +44,7 @@ def make_account():
     )
 
     return SimpleNamespace(
-        id="test-facebook-account",
+        id=TEST_ACCOUNT_ID,
         destination=PublishingDestination.FACEBOOK,
         facebook_config=config,
     )
@@ -166,6 +176,159 @@ def test_publishes_single_source_image(tmp_path: Path) -> None:
     )
     service.publish_text.assert_not_called()
 
+
+def test_single_source_photo_returns_publication_receipt(
+    tmp_path: Path,
+) -> None:
+    publisher, credentials, service = make_publisher()
+    attachment = make_image_attachment(tmp_path)
+
+    service.publish_photo.return_value = "987654321"
+
+    post = PreparedPost(
+        source=Post(
+            text="Photo receipt",
+            language=Language.ENGLISH,
+            images=(attachment,),
+        )
+    )
+
+    receipt = publisher.publish(post)
+
+    assert receipt == FacebookPhotoPublicationReceipt(
+        account_id=TEST_ACCOUNT_ID,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    credentials.get.assert_called_once()
+
+    service.publish_photo.assert_called_once_with(
+        page_id="123456789",
+        access_token="page-secret-token",
+        attachment=attachment,
+        caption="Photo receipt",
+    )
+
+    service.publish_text.assert_not_called()
+    service.publish_multiple_photos.assert_not_called()
+    service.get_photo_image_url.assert_not_called()
+
+
+def test_single_prepared_photo_returns_publication_receipt(
+    tmp_path: Path,
+) -> None:
+    publisher, credentials, service = make_publisher()
+    attachment = make_image_attachment(tmp_path)
+
+    prepared_path = tmp_path / "prepared-photo.jpg"
+    prepared_path.write_bytes(b"prepared-image")
+
+    prepared = PreparedImage(
+        source=attachment,
+        destination=PublishingDestination.FACEBOOK,
+        path=prepared_path,
+    )
+
+    service.publish_photo.return_value = "987654322"
+
+    post = PreparedPost(
+        source=Post(
+            text="Prepared photo receipt",
+            language=Language.ENGLISH,
+            images=(attachment,),
+        ),
+        images=(prepared,),
+    )
+
+    receipt = publisher.publish(post)
+
+    assert receipt == FacebookPhotoPublicationReceipt(
+        account_id=TEST_ACCOUNT_ID,
+        page_id="123456789",
+        photo_id="987654322",
+    )
+
+    credentials.get.assert_called_once()
+
+    service.publish_photo.assert_called_once_with(
+        page_id="123456789",
+        access_token="page-secret-token",
+        attachment=ImageAttachment(path=prepared_path),
+        caption="Prepared photo receipt",
+    )
+
+    service.get_photo_image_url.assert_not_called()
+
+
+def test_text_publication_returns_no_photo_receipt() -> None:
+    publisher, _, service = make_publisher()
+
+    service.publish_text.return_value = "123456789_987654321"
+
+    receipt = publisher.publish(make_post())
+
+    assert receipt is None
+
+    service.publish_text.assert_called_once()
+    service.publish_photo.assert_not_called()
+    service.get_photo_image_url.assert_not_called()
+
+
+def test_album_publication_returns_no_photo_receipt(
+    tmp_path: Path,
+) -> None:
+    publisher, _, service = make_publisher()
+
+    first = make_image_attachment(tmp_path)
+
+    second_path = tmp_path / "second-photo.jpg"
+    second_path.write_bytes(b"second-image")
+    second = ImageAttachment(path=second_path)
+
+    service.publish_multiple_photos.return_value = "987654323"
+
+    post = PreparedPost(
+        source=Post(
+            text="Album receipt",
+            language=Language.ENGLISH,
+            images=(first, second),
+        )
+    )
+
+    receipt = publisher.publish(post)
+
+    assert receipt is None
+
+    service.publish_multiple_photos.assert_called_once()
+    service.publish_photo.assert_not_called()
+    service.get_photo_image_url.assert_not_called()
+
+
+def test_photo_publication_receipt_is_immutable() -> None:
+    receipt = FacebookPhotoPublicationReceipt(
+        account_id=TEST_ACCOUNT_ID,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    with pytest.raises(FrozenInstanceError):
+        setattr(receipt, "photo_id", "987654322")
+
+    assert receipt.photo_id == "987654321"
+
+
+def test_photo_publication_receipt_does_not_store_credentials() -> None:
+    receipt = FacebookPhotoPublicationReceipt(
+        account_id=TEST_ACCOUNT_ID,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    assert not hasattr(receipt, "access_token")
+    assert not hasattr(receipt, "page_access_token")
+    assert not hasattr(receipt, "image_url")
+    assert not hasattr(receipt, "image_path")
 
 def test_publishes_photo_without_caption(tmp_path: Path) -> None:
     publisher, credentials, service = make_publisher()
