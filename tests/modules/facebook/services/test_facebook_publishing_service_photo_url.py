@@ -450,4 +450,3 @@ def test_unsafe_image_url_is_not_exposed_in_error() -> None:
 
     assert unsafe_url not in str(caught.value)
     assert "sensitive-value" not in str(caught.value)
-

@@ -420,7 +420,9 @@ class MainContent(QWidget):
         )
 
         self.instagram_image_provider_config = (
-            InstagramImageProviderConfig()
+            InstagramImageProviderConfig(
+                provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+            )
         )
         self.instagram_image_provider_factory = (
             InstagramImageProviderFactory()

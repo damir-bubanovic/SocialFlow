@@ -714,6 +714,12 @@ def test_main_content_wires_instagram_publisher(qtbot) -> None:
     content = MainContent()
     qtbot.addWidget(content)
 
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
+
     account = Account(
         name="Instagram Account Test",
         destination=PublishingDestination.INSTAGRAM,
@@ -743,7 +749,7 @@ def test_main_content_wires_instagram_publisher(qtbot) -> None:
     )
     assert publisher._image_url_provider is None
 
-def test_main_content_initializes_unconfigured_instagram_image_provider(
+def test_main_content_initializes_facebook_backed_instagram_image_provider(
     qtbot,
 ) -> None:
     content = MainContent()
@@ -753,20 +759,40 @@ def test_main_content_initializes_unconfigured_instagram_image_provider(
         content.instagram_image_provider_config,
         InstagramImageProviderConfig,
     )
+
     assert (
         content.instagram_image_provider_config.provider_type
-        is InstagramImageProviderType.UNCONFIGURED
+        is InstagramImageProviderType.FACEBOOK_BACKED
     )
+
     assert isinstance(
         content.instagram_image_provider_factory,
         InstagramImageProviderFactory,
     )
+
+    publish_post = (
+        content.posts_page
+        ._publishing_controller
+        ._publish_post
+    )
+
+    assert publish_post.is_facebook_assisted_instagram_enabled()
+
+    snapshot = publish_post._resolve_operation_snapshot()
+
+    assert snapshot.facebook_assisted_instagram is True
 
 def test_main_content_resolves_unconfigured_instagram_provider_to_none(
     qtbot,
 ) -> None:
     content = MainContent()
     qtbot.addWidget(content)
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
 
     provider = content._resolve_instagram_image_provider()
 
@@ -941,6 +967,12 @@ def test_main_content_instagram_publisher_rejects_missing_image_provider(
 ) -> None:
     content = MainContent()
     qtbot.addWidget(content)
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.UNCONFIGURED,
+        )
+    )
 
     account = Account(
         name="Instagram Missing Provider Test",
@@ -2468,14 +2500,6 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
         ._publish_post
     )
 
-    assert not publish_post.is_facebook_assisted_instagram_enabled()
-
-    content.instagram_image_provider_config = (
-        InstagramImageProviderConfig(
-            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
-        )
-    )
-
     assert publish_post.is_facebook_assisted_instagram_enabled()
 
     content.instagram_image_provider_config = (
@@ -2485,6 +2509,14 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
     )
 
     assert not publish_post.is_facebook_assisted_instagram_enabled()
+
+    content.instagram_image_provider_config = (
+        InstagramImageProviderConfig(
+            provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
+        )
+    )
+
+    assert publish_post.is_facebook_assisted_instagram_enabled()
 
 
 @pytest.mark.parametrize(

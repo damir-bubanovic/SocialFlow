@@ -1,6 +1,7 @@
 """Integration tests for Facebook-assisted Instagram publishing."""
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import parse_qs
 from unittest.mock import Mock, call
@@ -8,6 +9,7 @@ from unittest.mock import Mock, call
 import pytest
 from PIL import Image
 
+from socialflow.application.time.clock import Clock
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.models.facebook_page_config import (
@@ -67,6 +69,9 @@ from socialflow.modules.posts.models.image_attachment import (
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
 from socialflow.modules.posts.models.publish_request import PublishRequest
+from socialflow.modules.posts.repositories.json_publication_repository import (
+    JsonPublicationRepository,
+)
 from socialflow.modules.posts.services.default_image_profiles import (
     DEFAULT_IMAGE_PROFILES,
 )
@@ -86,6 +91,9 @@ from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publisher_router import (
     PublisherRouter,
 )
+from socialflow.modules.posts.services.uuid_publication_id_generator import (
+    UuidPublicationIdGenerator,
+)
 
 
 @pytest.mark.parametrize(
@@ -100,6 +108,13 @@ from socialflow.modules.posts.services.publisher_router import (
         "instagram-container-error",
         "instagram-container-expired",
         "instagram-media-publish",
+        "facebook-persistence",
+        "instagram-persistence",
+        "facebook-cleanup",
+        "instagram-cleanup",
+        "instagram-ready-after-one-delay",
+        "instagram-ready-after-two-delays",
+        "instagram-polling-exhausted",
     ],
     ids=[
         "successful-publishing",
@@ -111,11 +126,19 @@ from socialflow.modules.posts.services.publisher_router import (
         "instagram-container-processing-error",
         "instagram-container-expired",
         "instagram-media-publishing-failure",
+        "facebook-history-persistence-failure",
+        "instagram-history-persistence-failure",
+        "facebook-image-cleanup-failure",
+        "instagram-image-cleanup-failure",
+        "instagram-ready-after-one-delay",
+        "instagram-ready-after-two-delays",
+        "instagram-polling-exhausted",
     ],
 )
 def test_facebook_assisted_instagram_publishing_pipeline(
     tmp_path: Path,
     failure_stage: str | None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source_path = tmp_path / "holiday photo.png"
 
@@ -279,6 +302,40 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ),
     ]
 
+    expected_polling_delays = {
+        "instagram-ready-after-one-delay": 1,
+        "instagram-ready-after-two-delays": 2,
+        "instagram-polling-exhausted": 2,
+    }.get(failure_stage, 0)
+
+    if expected_polling_delays:
+        instagram_transport.get.side_effect = [
+            *[
+                InstagramHttpResponse(
+                    status_code=200,
+                    body=b'{"status_code":"IN_PROGRESS"}',
+                )
+                for _ in range(expected_polling_delays)
+            ],
+            InstagramHttpResponse(
+                status_code=200,
+                body=b'{"status_code":"FINISHED"}',
+            ),
+            InstagramHttpResponse(
+                status_code=200,
+                body=b'{"status_code":"FINISHED"}',
+            ),
+        ]
+
+    if failure_stage == "instagram-polling-exhausted":
+        instagram_transport.get.side_effect = [
+            InstagramHttpResponse(
+                status_code=200,
+                body=b'{"status_code":"IN_PROGRESS"}',
+            )
+            for _ in range(3)
+        ]
+
     instagram_error_response = InstagramHttpResponse(
         status_code=400,
         body=(
@@ -332,6 +389,26 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             api_version="v24.0",
             transport=instagram_transport,
         )
+    )
+
+    polling_sleep = Mock()
+
+    original_publish_image = instagram_service.publish_image
+
+    def publish_image_without_real_sleep(
+        *args,
+        **kwargs,
+    ) -> str:
+        return original_publish_image(
+            *args,
+            **kwargs,
+            sleep=polling_sleep,
+        )
+
+    monkeypatch.setattr(
+        instagram_service,
+        "publish_image",
+        publish_image_without_real_sleep,
     )
 
     facebook_publisher = FacebookPublisher(
@@ -399,11 +476,98 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         )
     )
 
+    cleanup_failure = PermissionError(
+        "Simulated prepared image cleanup failure."
+    )
+
+    cleanup_failure_destination = {
+        "facebook-cleanup": PublishingDestination.FACEBOOK,
+        "instagram-cleanup": PublishingDestination.INSTAGRAM,
+    }.get(failure_stage)
+
+    failed_cleanup_paths: list[Path] = []
+
+    original_unlink = Path.unlink
+
+    def unlink_with_cleanup_failure(
+        path: Path,
+        missing_ok: bool = False,
+    ) -> None:
+        if (
+            cleanup_failure_destination is not None
+            and path.is_relative_to(
+                output_directory
+                / str(cleanup_failure_destination)
+            )
+            and path.is_file()
+        ):
+            failed_cleanup_paths.append(path)
+            raise cleanup_failure
+
+        original_unlink(
+            path,
+            missing_ok=missing_ok,
+        )
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        unlink_with_cleanup_failure,
+    )
+
+    publications_file = (
+        tmp_path / "history" / "publications.json"
+    )
+
+    publication_repository = JsonPublicationRepository(
+        file_path=publications_file,
+    )
+
+    persistence_failure = OSError(
+        "Simulated publication history write failure."
+    )
+
+    original_write_data = publication_repository._write_data
+    write_attempts = 0
+
+    def write_publication_data(data: list[dict]) -> None:
+        nonlocal write_attempts
+
+        write_attempts += 1
+
+        if (
+            failure_stage == "facebook-persistence"
+            and write_attempts == 1
+        ):
+            raise persistence_failure
+
+        if (
+            failure_stage == "instagram-persistence"
+            and write_attempts == 2
+        ):
+            raise persistence_failure
+
+        original_write_data(data)
+
+    publication_repository._write_data = Mock(
+        side_effect=write_publication_data,
+    )
+
+    published_at = datetime(
+        2026, 11, 28, 10, 0, 0,
+        tzinfo=timezone.utc,
+    )
+
+    clock = Mock(spec=Clock)
+    clock.now.return_value = published_at
+
     publish_post = PublishPost(
         publisher_router=router,
-        publication_id_generator=Mock(),
+        publication_id_generator=UuidPublicationIdGenerator(),
         image_preparation_service=image_preparation,
         image_output_directory=output_directory,
+        publication_repository=publication_repository,
+        clock=clock,
         operation_snapshot_factory=lambda: PublicationOperationSnapshot(
             publisher_router=router.snapshot(),
             facebook_assisted_instagram=(
@@ -433,6 +597,183 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ),
         on_progress=progress,
     )
+
+    # Verify production polling intervals without real waiting.
+    assert polling_sleep.call_args_list == [
+        call(2.0)
+        for _ in range(expected_polling_delays)
+    ]
+
+    # Reload publication history from disk using a new repository.
+    reloaded_repository = JsonPublicationRepository(
+        file_path=publications_file,
+    )
+
+    facebook_publications = (
+        reloaded_repository.recent_for_account(
+            facebook_account
+        )
+    )
+
+    instagram_publications = (
+        reloaded_repository.recent_for_account(
+            instagram_account
+        )
+    )
+
+    expected_facebook_count = (
+        0
+        if failure_stage in {
+            "facebook-upload",
+            "facebook-persistence",
+        }
+        else 1
+    )
+
+    expected_instagram_count = (
+        1
+        if failure_stage in {
+            None,
+            "facebook-persistence",
+            "facebook-cleanup",
+            "instagram-cleanup",
+            "instagram-ready-after-one-delay",
+            "instagram-ready-after-two-delays",
+        }
+        else 0
+    )
+
+    assert len(facebook_publications) == expected_facebook_count
+    assert len(instagram_publications) == expected_instagram_count
+
+    stored_publications = (
+        facebook_publications + instagram_publications
+    )
+
+    expected_publication_count = (
+        expected_facebook_count + expected_instagram_count
+    )
+
+    expected_persistence_attempts = (
+            expected_publication_count
+            + int(
+        failure_stage in {
+            "facebook-persistence",
+            "instagram-persistence",
+        }
+    )
+    )
+
+    assert clock.now.call_count == expected_persistence_attempts
+    assert write_attempts == expected_persistence_attempts
+
+    assert publications_file.exists() == (
+        expected_publication_count > 0
+    )
+
+    # Every successful publication receives a unique identifier.
+    assert len({
+        publication.id
+        for publication in stored_publications
+    }) == expected_publication_count
+
+    for publication in stored_publications:
+        assert publication.published_at == published_at
+        assert publication.post.text == caption
+        assert publication.post.language == Language.ENGLISH
+        assert len(publication.post.images) == 1
+
+        stored_image_path = publication.post.images[0].path
+
+        assert stored_image_path.is_file()
+        assert stored_image_path != source_path
+
+        assert stored_image_path.is_relative_to(
+            publications_file.parent / "publication_images"
+        )
+
+        assert stored_image_path.read_bytes() == original_bytes
+
+        assert (
+            reloaded_repository.missing_images_for_publication(
+                publication.id
+            )
+            == ()
+        )
+
+    for publication in facebook_publications:
+        assert publication.account.id == facebook_account.id
+        assert (
+            publication.account.destination
+            is PublishingDestination.FACEBOOK
+        )
+
+    for publication in instagram_publications:
+        assert publication.account.id == instagram_account.id
+        assert (
+            publication.account.destination
+            is PublishingDestination.INSTAGRAM
+        )
+
+    if publications_file.exists():
+        history_content = publications_file.read_text(
+            encoding="utf-8"
+        )
+
+        records = json.loads(history_content)
+
+        assert len(records) == expected_publication_count
+
+        # Publication history must not contain credentials
+        # or temporary signed Facebook CDN URLs.
+        assert facebook_token not in history_content
+        assert instagram_token not in history_content
+        assert signed_image_url not in history_content
+        assert "fbcdn.net" not in history_content
+        assert "sensitive-value" not in history_content
+
+    # Atomic persistence must not leave temporary JSON files.
+    assert not list(
+        publications_file.parent.glob(".publications_*.tmp")
+    )
+
+    stored_image_paths = {
+        publication.post.images[0].path
+        for publication in stored_publications
+    }
+
+    actual_history_image_paths = {
+        path
+        for path in (
+            publications_file.parent / "publication_images"
+        ).rglob("*")
+        if path.is_file()
+    }
+
+    # Failed persistence must not leave orphaned history images.
+    assert actual_history_image_paths == stored_image_paths
+
+    # Permanent history images survive temporary image cleanup.
+    remaining_prepared_paths = {
+        path
+        for path in output_directory.rglob("*")
+        if path.is_file()
+    }
+
+    if cleanup_failure_destination is not None:
+        assert len(failed_cleanup_paths) == 1
+
+        assert remaining_prepared_paths == {
+            failed_cleanup_paths[0]
+        }
+
+        assert failed_cleanup_paths[0].is_file()
+
+    else:
+        assert failed_cleanup_paths == []
+        assert remaining_prepared_paths == set()
+
+    assert source_path.read_bytes() == original_bytes
 
     # Results preserve the original account selection order.
     assert len(results) == 2
@@ -609,6 +950,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         "instagram-container-error",
         "instagram-container-expired",
         "instagram-media-publish",
+        "instagram-polling-exhausted",
     }:
         instagram_result = results[0]
         facebook_result = results[1]
@@ -637,17 +979,25 @@ def test_facebook_assisted_instagram_publishing_pipeline(
                 ValueError,
             )
 
-            expected_status = (
-                "ERROR"
-                if failure_stage == "instagram-container-error"
-                else "EXPIRED"
-            )
+            if failure_stage == "instagram-polling-exhausted":
+                assert str(instagram_result.error) == (
+                    "Instagram media container must have FINISHED "
+                    "status before publishing. "
+                    "Instagram media container remains IN_PROGRESS "
+                    "after 3 status checks."
+                )
+            else:
+                expected_status = (
+                    "ERROR"
+                    if failure_stage == "instagram-container-error"
+                    else "EXPIRED"
+                )
 
-            assert (
-                "Instagram media container processing failed: "
-                f"{expected_status}."
-                in str(instagram_result.error)
-            )
+                assert (
+                        "Instagram media container processing failed: "
+                        f"{expected_status}."
+                        in str(instagram_result.error)
+                )
 
         # Sensitive API information must not escape.
         error_text = str(instagram_result.error)
@@ -677,6 +1027,18 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             "instagram-container-expired",
         }:
             expected_requests.append("instagram.get")
+
+        elif failure_stage == "instagram-polling-exhausted":
+            expected_requests.extend(
+                ["instagram.get"] * 3
+            )
+
+            assert instagram_transport.get.call_count == 3
+
+            assert polling_sleep.call_args_list == [
+                call(2.0),
+                call(2.0),
+            ]
 
         elif failure_stage == "instagram-media-publish":
             expected_requests.extend(
@@ -767,10 +1129,34 @@ def test_facebook_assisted_instagram_publishing_pipeline(
 
     for result in results:
         assert result.succeeded is True
-        assert result.succeeded is True
         assert result.error is None
-        assert result.cleanup_error is None
-        assert result.persistence_error is None
+
+        cleanup_should_fail = (
+                cleanup_failure_destination is not None
+                and result.account.destination
+                is cleanup_failure_destination
+        )
+
+        if cleanup_should_fail:
+            assert result.cleanup_error is cleanup_failure
+        else:
+            assert result.cleanup_error is None
+
+        persistence_should_fail = (
+                (
+                        failure_stage == "facebook-persistence"
+                        and result.account == facebook_account
+                )
+                or (
+                        failure_stage == "instagram-persistence"
+                        and result.account == instagram_account
+                )
+        )
+
+        if persistence_should_fail:
+            assert result.persistence_error is persistence_failure
+        else:
+            assert result.persistence_error is None
 
     # Progress reflects the actual dependency execution order.
     assert progress.call_args_list == [
@@ -780,16 +1166,19 @@ def test_facebook_assisted_instagram_publishing_pipeline(
 
     # Verify the complete cross-platform HTTP sequence.
     assert [
-        request[0]
-        for request in http_requests.mock_calls
-    ] == [
-        "facebook.post",
-        "facebook.get",
-        "instagram.post",
-        "instagram.get",
-        "instagram.get",
-        "instagram.post",
-    ]
+               request[0]
+               for request in http_requests.mock_calls
+           ] == [
+               "facebook.post",
+               "facebook.get",
+               "instagram.post",
+               *(["instagram.get"] * (expected_polling_delays + 2)),
+               "instagram.post",
+           ]
+
+    assert instagram_transport.get.call_count == (
+            expected_polling_delays + 2
+    )
 
     facebook_upload = facebook_transport.post.call_args.kwargs
 
@@ -891,12 +1280,24 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     # The successfully published Facebook photo remains visible.
     facebook_transport.delete.assert_not_called()
 
-    # All temporary images are removed.
+    # Explicitly remove files left by the simulated cleanup failure.
+    for failed_path in failed_cleanup_paths:
+        original_unlink(
+            failed_path,
+            missing_ok=True,
+        )
+
+    # All temporary images are now removed.
     assert not [
         path
         for path in output_directory.rglob("*")
         if path.is_file()
     ]
+
+    # Permanent publication images remain intact.
+    for stored_image_path in stored_image_paths:
+        assert stored_image_path.is_file()
+        assert stored_image_path.read_bytes() == original_bytes
 
     # The original source image remains unchanged.
     assert source_path.read_bytes() == original_bytes
