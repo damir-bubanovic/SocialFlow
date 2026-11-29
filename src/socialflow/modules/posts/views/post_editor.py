@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -57,6 +58,10 @@ class PostEditor(QWidget):
             self._paragraph_language_detector
         )
         self._manual_language_override = False
+        self._publishing_busy = False
+        self._facebook_assisted_instagram_enabled: Callable[[], bool] = (
+            lambda: False
+        )
 
         self.language_controls = LanguageControls(self)
         self.content_language_indicator = ContentLanguageIndicator(self)
@@ -97,6 +102,13 @@ class PostEditor(QWidget):
         )
 
         self.publish_button = PublishButton(self)
+
+        self.publishing_validation_label = QLabel("", self)
+        self.publishing_validation_label.setObjectName(
+            "publishingValidationLabel"
+        )
+        self.publishing_validation_label.setWordWrap(True)
+        self.publishing_validation_label.hide()
 
         self.title_editor = QLineEdit(self)
         self.title_editor.setPlaceholderText(
@@ -190,6 +202,7 @@ class PostEditor(QWidget):
 
         publishing_layout.addLayout(content_language_layout)
         publishing_layout.addWidget(self.publish_button)
+        publishing_layout.addWidget(self.publishing_validation_label)
         publishing_layout.addStretch()
 
         # Resizable two-column desktop layout.
@@ -216,6 +229,9 @@ class PostEditor(QWidget):
         )
         self.text_editor.textChanged.connect(
             self._update_language_visual_marker
+        )
+        self.image_selector.selection_changed.connect(
+            self._update_publish_button
         )
         self.publish_button.clicked.connect(
             self._request_publish
@@ -393,6 +409,80 @@ class PostEditor(QWidget):
                 detected_language
             )
 
+    def set_publishing_busy(self, busy: bool) -> None:
+        """Synchronize editor availability with the publishing workflow."""
+        self._publishing_busy = busy
+        self._update_publish_button()
+
+    def set_facebook_assisted_instagram_enabled(
+            self,
+            enabled: bool | Callable[[], bool],
+    ) -> None:
+        """Configure Facebook-assisted Instagram publishing validation."""
+        if isinstance(enabled, bool):
+            self._facebook_assisted_instagram_enabled = lambda: enabled
+        else:
+            self._facebook_assisted_instagram_enabled = enabled
+
+        self._update_publish_button()
+
+    def is_facebook_assisted_instagram_enabled(self) -> bool:
+        """Resolve the current Facebook-assisted publishing configuration."""
+        return self._facebook_assisted_instagram_enabled()
+
+    def _facebook_assisted_instagram_validation_message(
+            self,
+            request: PublishRequest,
+    ) -> str:
+        """Return the Facebook-assisted Instagram validation message."""
+        if not self.is_facebook_assisted_instagram_enabled():
+            return ""
+
+        instagram_selected = any(
+            account.destination is PublishingDestination.INSTAGRAM
+            for account in request.accounts
+        )
+
+        if not instagram_selected:
+            return ""
+
+        facebook_count = sum(
+            account.destination is PublishingDestination.FACEBOOK
+            for account in request.accounts
+        )
+
+        if facebook_count != 1:
+            return (
+                "Instagram publishing requires exactly one Facebook Page."
+            )
+
+        if len(request.post.images) != 1:
+            return "Instagram publishing requires exactly one image."
+
+        return ""
+
+    def _can_publish(self, request: PublishRequest) -> bool:
+        """Return whether the current publishing request is valid."""
+        wordpress_selected = any(
+            account.destination is PublishingDestination.WORDPRESS
+            for account in request.accounts
+        )
+
+        title_valid = (
+            not wordpress_selected
+            or bool(request.post.title.strip())
+        )
+
+        return (
+            not self._publishing_busy
+            and request.post.has_content()
+            and bool(request.accounts)
+            and title_valid
+            and not self._facebook_assisted_instagram_validation_message(
+                request
+            )
+        )
+
     def _wordpress_selected(self) -> bool:
         """Return whether a selected destination is WordPress."""
         return any(
@@ -401,24 +491,28 @@ class PostEditor(QWidget):
         )
 
     def _update_publish_button(self) -> None:
-        """Synchronize the publish button with the current post state."""
+        """Synchronize publishing controls with the current post state."""
         wordpress_selected = self._wordpress_selected()
 
         self.title_heading.setVisible(wordpress_selected)
         self.title_editor.setVisible(wordpress_selected)
 
-        title_valid = (
-                not wordpress_selected
-                or bool(self.title_editor.text().strip())
+        request = self.publish_request()
+
+        validation_message = (
+            self._facebook_assisted_instagram_validation_message(
+                request
+            )
         )
 
-        available = (
-                self.post().has_content()
-                and bool(self.selected_accounts())
-                and title_valid
+        self.publishing_validation_label.setText(validation_message)
+        self.publishing_validation_label.setVisible(
+            bool(validation_message)
         )
 
-        self.publish_button.set_post_available(available)
+        self.publish_button.set_post_available(
+            self._can_publish(request)
+        )
 
     def _notify_account_selection_changed(
         self,
@@ -432,14 +526,5 @@ class PostEditor(QWidget):
         """Emit the current publishing request."""
         request = self.publish_request()
 
-        title_valid = (
-                not self._wordpress_selected()
-                or bool(request.post.title.strip())
-        )
-
-        if (
-                request.post.has_content()
-                and request.accounts
-                and title_valid
-        ):
+        if self._can_publish(request):
             self.publish_requested.emit(request)

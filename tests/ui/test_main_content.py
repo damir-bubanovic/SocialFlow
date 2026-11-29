@@ -782,6 +782,23 @@ def test_main_content_initializes_facebook_backed_instagram_image_provider(
 
     assert snapshot.facebook_assisted_instagram is True
 
+    editor = content.posts_page.post_editor
+
+    instagram = Account(
+        name="Main Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    editor.set_accounts((instagram,))
+    editor.text_editor.setPlainText("Instagram content")
+    editor.destination_selector._checkboxes[0].setChecked(True)
+
+    assert not editor.publish_button.isEnabled()
+
+    assert editor.publishing_validation_label.text() == (
+        "Instagram publishing requires exactly one Facebook Page."
+    )
+
 def test_main_content_resolves_unconfigured_instagram_provider_to_none(
     qtbot,
 ) -> None:
@@ -2500,7 +2517,19 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
         ._publish_post
     )
 
+    editor = content.posts_page.post_editor
+
+    instagram = Account(
+        name="Main Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    editor.set_accounts((instagram,))
+    editor.text_editor.setPlainText("Instagram content")
+    editor.destination_selector._checkboxes[0].setChecked(True)
+
     assert publish_post.is_facebook_assisted_instagram_enabled()
+    assert not editor.publish_button.isEnabled()
 
     content.instagram_image_provider_config = (
         InstagramImageProviderConfig(
@@ -2510,6 +2539,11 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
 
     assert not publish_post.is_facebook_assisted_instagram_enabled()
 
+    editor.text_editor.setPlainText("Updated Instagram content")
+
+    assert editor.publish_button.isEnabled()
+    assert editor.publishing_validation_label.isHidden()
+
     content.instagram_image_provider_config = (
         InstagramImageProviderConfig(
             provider_type=InstagramImageProviderType.FACEBOOK_BACKED,
@@ -2518,6 +2552,13 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
 
     assert publish_post.is_facebook_assisted_instagram_enabled()
 
+    editor.text_editor.setPlainText("Another Instagram update")
+
+    assert not editor.publish_button.isEnabled()
+
+    assert editor.publishing_validation_label.text() == (
+        "Instagram publishing requires exactly one Facebook Page."
+    )
 
 @pytest.mark.parametrize(
     ("provider_type", "expected_assisted_mode"),

@@ -117,8 +117,6 @@ from socialflow.modules.posts.controllers.wordpress_category_creation_controller
 )
 
 
-
-
 class PostsPage(QWidget):
     """Page for composing and publishing posts."""
     publishing_finished = Signal()
@@ -476,6 +474,10 @@ class PostsPage(QWidget):
             )
 
         self.post_editor = PostEditor(self)
+        self.post_editor.set_facebook_assisted_instagram_enabled(
+            publish_post.is_facebook_assisted_instagram_enabled
+        )
+
         self.new_post_button = QPushButton("New Post", self)
         self.new_post_button.clicked.connect(
             self.post_editor.new_post
@@ -2384,7 +2386,7 @@ class PostsPage(QWidget):
         self._pending_publish_request = request
         self._pending_wordpress_accounts = wordpress_accounts
 
-        self.post_editor.publish_button.setEnabled(False)
+        self.post_editor.set_publishing_busy(True)
         self.retry_failed_button.setEnabled(False)
 
         self.publish_status.setText(
@@ -2617,7 +2619,7 @@ class PostsPage(QWidget):
         self._wordpress_tag_creation_completed = False
         self._wordpress_tag_creation_failed = False
 
-        self.post_editor.publish_button.setEnabled(True)
+        self.post_editor.set_publishing_busy(False)
         self.retry_failed_button.setEnabled(
             self._build_failed_retry_request() is not None
         )
@@ -2727,7 +2729,7 @@ class PostsPage(QWidget):
         self._publishing_completed = 0
         self._publishing_total = len(request.accounts)
 
-        self.post_editor.publish_button.setEnabled(False)
+        self.post_editor.set_publishing_busy(True)
         self.retry_failed_button.setEnabled(False)
 
         self.publish_status.setText(
@@ -2793,7 +2795,7 @@ class PostsPage(QWidget):
         self._begin_wordpress_tag_preparation(request)
 
     def _build_failed_retry_request(self) -> PublishRequest | None:
-        """Build a retry request for the last failed accounts."""
+        """Build a retry request for eligible failed accounts."""
         if self._last_publish_request is None:
             return None
 
@@ -2803,6 +2805,9 @@ class PostsPage(QWidget):
         return BuildRetryRequest.execute(
             self._last_publish_request,
             self._last_publish_results,
+            facebook_assisted_instagram=(
+                self.post_editor.is_facebook_assisted_instagram_enabled()
+            ),
         )
 
     def _on_publish_progress(self, result: PublishResult) -> None:
@@ -2829,11 +2834,41 @@ class PostsPage(QWidget):
             return
 
         self._last_publish_results = results
+
+        retry_request = self._build_failed_retry_request()
+
         self.retry_failed_button.setEnabled(
-            self._build_failed_retry_request() is not None
+            retry_request is not None
         )
 
         self.publish_status.show_results(results)
+
+        if (
+                self._last_publish_request is not None
+                and self.post_editor.is_facebook_assisted_instagram_enabled()
+        ):
+            retry_accounts = (
+                retry_request.accounts
+                if retry_request is not None
+                else ()
+            )
+
+            instagram_retry_blocked = any(
+                not result.succeeded
+                and result.account.destination
+                is PublishingDestination.INSTAGRAM
+                and result.account in self._last_publish_request.accounts
+                and result.account not in retry_accounts
+                for result in results
+            )
+
+            if instagram_retry_blocked:
+                self.publish_status.setText(
+                    f"{self.publish_status.text()}\n\n"
+                    "Instagram cannot be retried without an eligible "
+                    "Facebook photo publication."
+                )
+
         self._notify_publishing_results(results)
         self._refresh_recent_posts()
 
@@ -2860,7 +2895,7 @@ class PostsPage(QWidget):
         if self._wordpress_preparation_shutting_down:
             return
 
-        self.post_editor.publish_button.setEnabled(True)
+        self.post_editor.set_publishing_busy(False)
 
     def shutdown(self) -> None:
         """Stop background operations without restarting queued work."""

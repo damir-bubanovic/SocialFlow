@@ -4927,11 +4927,19 @@ def test_publishing_finished_accepted_before_shutdown(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page.post_editor.publish_button.setEnabled(False)
+        editor = page.post_editor
+        editor.destination_selector._checkboxes[0].setChecked(True)
+        editor.text_editor.setPlainText("Publishing completion test")
+
+        assert editor.publish_button.isEnabled()
+
+        editor.set_publishing_busy(True)
+
+        assert not editor.publish_button.isEnabled()
 
         page._on_publishing_finished()
 
-        assert page.post_editor.publish_button.isEnabled() is True
+        assert editor.publish_button.isEnabled() is True
     finally:
         page.shutdown()
 
@@ -5383,8 +5391,16 @@ def test_cancelled_wordpress_preparation_restores_page_state(
     page._wordpress_tag_creation_completed = True
     page._wordpress_tag_creation_failed = True
 
-    page.post_editor.publish_button.setEnabled(False)
+    editor = page.post_editor
+    editor.destination_selector._checkboxes[0].setChecked(True)
+    editor.text_editor.setPlainText("Publishing cancellation test")
+
+    assert editor.publish_button.isEnabled()
+
+    editor.set_publishing_busy(True)
     page.retry_failed_button.setEnabled(False)
+
+    assert not editor.publish_button.isEnabled()
 
     monkeypatch.setattr(
         page,
@@ -6624,6 +6640,18 @@ def test_wordpress_preparation_failure_notification_is_safe(
 
     page._preparing_wordpress_account = account
 
+    editor = page.post_editor
+    editor.set_accounts((account,))
+    editor.destination_selector._checkboxes[0].setChecked(True)
+    editor.title_editor.setText("Preparation test title")
+    editor.text_editor.setPlainText("Publishing preparation test")
+
+    assert editor.publish_button.isEnabled()
+
+    editor.set_publishing_busy(True)
+
+    assert not editor.publish_button.isEnabled()
+
     received: list[Notification] = []
     page.notification_requested.connect(received.append)
 
@@ -6709,5 +6737,243 @@ def test_post_operation_notification_is_credential_safe(qtbot):
             "The WordPress post could not be updated."
         )
         assert account.name not in notification.message
+    finally:
+        page.shutdown()
+
+def test_publishing_finished_preserves_invalid_draft(qtbot) -> None:
+    """Publishing completion must not enable an invalid draft."""
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        editor = page.post_editor
+        editor.set_publishing_busy(True)
+
+        page._on_publishing_finished()
+
+        assert not editor.publish_button.isEnabled()
+    finally:
+        page.shutdown()
+
+
+def test_wordpress_cancellation_preserves_invalid_draft(qtbot) -> None:
+    """Preparation cancellation must not enable an invalid draft."""
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        editor = page.post_editor
+        editor.set_publishing_busy(True)
+
+        page._cancel_wordpress_tag_preparation()
+
+        assert not editor.publish_button.isEnabled()
+    finally:
+        page.shutdown()
+
+
+def test_publishing_finished_revalidates_modified_draft(qtbot) -> None:
+    """Publishing completion must validate the current draft."""
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        editor = page.post_editor
+        checkboxes = editor.destination_selector.findChildren(QCheckBox)
+
+        assert len(checkboxes) == 1
+
+        checkboxes[0].setChecked(True)
+        editor.text_editor.setPlainText("Initial publishing content")
+
+        assert editor.publish_button.isEnabled()
+
+        editor.set_publishing_busy(True)
+        editor.text_editor.clear()
+
+        assert not editor.publish_button.isEnabled()
+
+        page._on_publishing_finished()
+
+        assert not editor.publish_button.isEnabled()
+
+        editor.text_editor.setPlainText("New publishing content")
+
+        assert editor.publish_button.isEnabled()
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize(
+    ("assisted", "facebook_succeeded", "expected_destinations"),
+    [
+        (True, True, ()),
+        (True, False, ("instagram", "facebook")),
+        (False, True, ("instagram",)),
+        (False, False, ("instagram", "facebook")),
+    ],
+)
+def test_posts_page_retry_respects_instagram_dependency(
+    qtbot,
+    tmp_path,
+    assisted: bool,
+    facebook_succeeded: bool,
+    expected_destinations: tuple[str, ...],
+) -> None:
+    """Retry construction must respect the active publishing mode."""
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        page.post_editor.set_facebook_assisted_instagram_enabled(
+            assisted
+        )
+
+        facebook = Account(
+            name="Main Facebook",
+            destination=PublishingDestination.FACEBOOK,
+        )
+
+        instagram = Account(
+            name="Main Instagram",
+            destination=PublishingDestination.INSTAGRAM,
+        )
+
+        image_path = tmp_path / "photo.jpg"
+        image_path.touch()
+
+        page._last_publish_request = PublishRequest(
+            post=Post(
+                text="Instagram retry integration test",
+                language=Language.ENGLISH,
+                images=(
+                    ImageAttachment(path=image_path),
+                ),
+            ),
+            accounts=(instagram, facebook),
+        )
+
+        page._last_publish_results = (
+            PublishResult(
+                account=facebook,
+                succeeded=facebook_succeeded,
+                error=(
+                    None
+                    if facebook_succeeded
+                    else RuntimeError("Facebook publishing failed.")
+                ),
+            ),
+            PublishResult(
+                account=instagram,
+                succeeded=False,
+                error=RuntimeError("Instagram publishing failed."),
+            ),
+        )
+
+        retry_request = page._build_failed_retry_request()
+
+        if not expected_destinations:
+            assert retry_request is None
+            return
+
+        assert retry_request is not None
+
+        assert tuple(
+            account.destination.value
+            for account in retry_request.accounts
+        ) == expected_destinations
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize(
+    ("assisted", "facebook_succeeded", "wordpress_succeeded"),
+    [
+        (True, True, True),
+        (True, True, False),
+        (True, False, True),
+        (False, True, True),
+    ],
+)
+def test_posts_page_displays_instagram_retry_restriction(
+    qtbot,
+    tmp_path,
+    assisted: bool,
+    facebook_succeeded: bool,
+    wordpress_succeeded: bool,
+) -> None:
+    """Explain when Instagram cannot be included in a retry."""
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        page.post_editor.set_facebook_assisted_instagram_enabled(
+            assisted
+        )
+
+        facebook = Account(
+            name="Main Facebook",
+            destination=PublishingDestination.FACEBOOK,
+        )
+
+        instagram = Account(
+            name="Main Instagram",
+            destination=PublishingDestination.INSTAGRAM,
+        )
+
+        wordpress = Account(
+            name="Main Website",
+            destination=PublishingDestination.WORDPRESS,
+        )
+
+        image_path = tmp_path / "photo.jpg"
+        image_path.touch()
+
+        page._last_publish_request = PublishRequest(
+            post=Post(
+                text="Instagram retry feedback test",
+                title="Publishing test",
+                language=Language.ENGLISH,
+                images=(
+                    ImageAttachment(path=image_path),
+                ),
+            ),
+            accounts=(facebook, instagram, wordpress),
+        )
+
+        results = tuple(
+            PublishResult(
+                account=account,
+                succeeded=succeeded,
+                error=(
+                    None
+                    if succeeded
+                    else RuntimeError("Publishing failed.")
+                ),
+            )
+            for account, succeeded in (
+                (facebook, facebook_succeeded),
+                (instagram, False),
+                (wordpress, wordpress_succeeded),
+            )
+        )
+
+        page._on_publish_results(results)
+
+        instagram_blocked = assisted and facebook_succeeded
+
+        expected_message = (
+            "Instagram cannot be retried without an eligible "
+            "Facebook photo publication."
+        )
+
+        assert (
+            expected_message in page.publish_status.text()
+        ) == instagram_blocked
+
+        assert page.retry_failed_button.isEnabled() == (
+            not instagram_blocked
+            or not wordpress_succeeded
+        )
+
+        assert page._last_publish_results == results
     finally:
         page.shutdown()

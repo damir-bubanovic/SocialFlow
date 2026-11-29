@@ -1,7 +1,7 @@
 from unittest.mock import Mock, patch
 
 import pytest
-from PySide6.QtWidgets import QDialog
+from PySide6.QtWidgets import QCheckBox, QDialog
 
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.tag import Tag
@@ -31,6 +31,29 @@ def make_request(accounts: list[Account]) -> Mock:
     request.post.tags = (Tag("SocialFlow"),)
     return request
 
+def prepare_valid_busy_editor(
+    workflow: PostsPage,
+    account: Account,
+) -> None:
+    """Prepare a valid WordPress draft with publishing in progress."""
+    editor = workflow.post_editor
+
+    editor.set_accounts((account,))
+
+    checkboxes = editor.destination_selector.findChildren(QCheckBox)
+
+    assert len(checkboxes) == 1
+
+    checkboxes[0].setChecked(True)
+
+    editor.title_editor.setText("WordPress workflow test")
+    editor.text_editor.setPlainText("WordPress publishing content")
+
+    assert editor.publish_button.isEnabled()
+
+    editor.set_publishing_busy(True)
+
+    assert not editor.publish_button.isEnabled()
 
 @pytest.fixture
 def workflow(qtbot):
@@ -38,12 +61,18 @@ def workflow(qtbot):
     list_accounts = Mock()
     list_accounts.execute.return_value = ()
 
+    list_tags = Mock()
+    list_tags.execute.return_value = ()
+
+    list_recent_publications = Mock()
+    list_recent_publications.execute.return_value = ()
+
     page = PostsPage(
         publish_post=Mock(),
         list_accounts=list_accounts,
-        list_tags=Mock(),
+        list_tags=list_tags,
         create_tag=Mock(),
-        list_recent_publications=Mock(),
+        list_recent_publications=list_recent_publications,
     )
 
     qtbot.addWidget(page)
@@ -476,6 +505,7 @@ def test_creation_finished_after_success_continues_preparation(
 def test_cancellation_clears_all_wordpress_workflow_state(workflow):
     account = make_account("WordPress A")
     request = make_request([account])
+    prepare_valid_busy_editor(workflow, account)
 
     workflow._pending_publish_request = request
     workflow._pending_wordpress_accounts = [account]
@@ -496,6 +526,7 @@ def test_cancellation_clears_all_wordpress_workflow_state(workflow):
 
 def test_repeated_cancellation_preserves_clean_workflow_state(workflow):
     account = make_account("WordPress A")
+    prepare_valid_busy_editor(workflow, account)
 
     workflow._pending_publish_request = make_request([account])
     workflow._pending_wordpress_accounts = [account]
@@ -518,6 +549,7 @@ def test_repeated_cancellation_preserves_clean_workflow_state(workflow):
 def test_creation_error_followed_by_finished_preserves_error(workflow):
     account = make_account("WordPress A")
     request = make_request([account])
+    prepare_valid_busy_editor(workflow, account)
 
     workflow._pending_publish_request = request
     workflow._preparing_wordpress_account = account
