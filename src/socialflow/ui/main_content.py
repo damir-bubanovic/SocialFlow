@@ -5,6 +5,9 @@ from socialflow.modules.accounts.services.add_account import AddAccount
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.services.remove_account import RemoveAccount
 from socialflow.modules.accounts.services.update_account import UpdateAccount
+from socialflow.modules.accounts.services.update_instagram_account_identity import (
+    UpdateInstagramAccountIdentity,
+)
 from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
     UpdateAccountWithInstagramCleanup,
 )
@@ -162,6 +165,9 @@ from socialflow.modules.accounts.services.get_instagram_credentials import (
 )
 from socialflow.modules.accounts.services.delete_instagram_credentials import (
     DeleteInstagramCredentials,
+)
+from socialflow.modules.accounts.services.migrate_instagram_credentials import (
+    MigrateInstagramCredentials,
 )
 from socialflow.modules.instagram.services.instagram_image_provider_config import (
     InstagramImageProviderConfig,
@@ -368,7 +374,25 @@ class MainContent(QWidget):
         # Recovery failures abort initialization rather than risking data loss.
         remove_account_with_credential_cleanup.recover_pending()
 
+        # Migrate legacy Instagram credentials after pending cleanup
+        # recovery and before exposing account operations.
+        migrate_instagram_credentials = MigrateInstagramCredentials(
+            credential_store=credential_store,
+        )
+
+        for stored_account in account_repository.all():
+            migrate_instagram_credentials.execute(stored_account)
+
         update_account = UpdateAccount(account_repository)
+
+        update_instagram_account_identity = (
+            UpdateInstagramAccountIdentity(
+                update_account=update_account,
+                account_repository=account_repository,
+                cleanup_repository=cleanup_repository,
+                credential_store=credential_store,
+            )
+        )
 
         update_account_with_instagram_cleanup = (
             UpdateAccountWithInstagramCleanup(
@@ -699,6 +723,9 @@ class MainContent(QWidget):
                 delete_instagram_credentials=delete_instagram_credentials,
                 update_account_with_instagram_cleanup=(
                     update_account_with_instagram_cleanup
+                ),
+                update_instagram_account_identity=(
+                    update_instagram_account_identity
                 ),
                 facebook_page_discovery_service=facebook_page_discovery_service,
                 credential_revision_provider=credential_store.stable_revision,

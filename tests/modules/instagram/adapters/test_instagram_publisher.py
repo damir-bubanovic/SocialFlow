@@ -104,7 +104,25 @@ def test_instagram_publisher_rejects_missing_configuration() -> None:
 
 @pytest.mark.parametrize(
     "instagram_user_id",
-    ["", " ", "\t\n"],
+    [
+        "",
+        " ",
+        "\t\n",
+        "me",
+        "example_account",
+        "123abc",
+        "123/456",
+        "123?fields=id",
+        "123#fragment",
+        "123 456",
+        "123\n456",
+        "+123456",
+        "-123456",
+        "123.456",
+        "１２３４５６",
+        "١٢٣٤٥٦",
+        "²",
+    ],
 )
 def test_instagram_publisher_rejects_incomplete_configuration(
     instagram_user_id: str,
@@ -119,20 +137,23 @@ def test_instagram_publisher_rejects_incomplete_configuration(
     )
     credentials = Mock()
     publishing_service = Mock()
+    image_url_provider = Mock()
 
     publisher = InstagramPublisher(
         account=account,
         credential_store=credentials,
         publishing_service=publishing_service,
+        image_url_provider=image_url_provider,
     )
 
     with pytest.raises(
         PublisherNotConfiguredError,
-        match="Instagram",
+        match="Instagram account connection settings are incomplete",
     ):
         publisher.publish(Mock())
 
     credentials.get.assert_not_called()
+    image_url_provider.get_public_url.assert_not_called()
     publishing_service.publish_image.assert_not_called()
 
 
@@ -163,7 +184,7 @@ def test_instagram_publisher_rejects_missing_access_token(
         publisher.publish(post)
 
     credentials.get.assert_called_once_with(
-        InstagramCredentialKeys.access_token(account)
+        InstagramCredentialKeys.identity_bound_access_token(account)
     )
     publishing_service.publish_image.assert_not_called()
 
@@ -192,7 +213,7 @@ def test_instagram_publisher_retrieves_account_access_token() -> None:
         publisher.publish(post)
 
     credentials.get.assert_called_once_with(
-        InstagramCredentialKeys.access_token(account)
+        InstagramCredentialKeys.identity_bound_access_token(account)
     )
     publishing_service.publish_image.assert_not_called()
 
@@ -616,7 +637,7 @@ def test_instagram_publisher_delegates_image_to_publishing_service() -> None:
     publisher.publish(post)
 
     credentials.get.assert_called_once_with(
-        InstagramCredentialKeys.access_token(account)
+        InstagramCredentialKeys.identity_bound_access_token(account)
     )
 
     image_url_provider.get_public_url.assert_called_once_with(

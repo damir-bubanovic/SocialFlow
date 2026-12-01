@@ -109,7 +109,7 @@ def test_verification_respects_original_credential_revision(
         PublishingDestination.FACEBOOK:
             FacebookCredentialKeys.page_access_token,
         PublishingDestination.INSTAGRAM:
-            InstagramCredentialKeys.access_token,
+            InstagramCredentialKeys.identity_bound_access_token,
     }
 
     account = Account(

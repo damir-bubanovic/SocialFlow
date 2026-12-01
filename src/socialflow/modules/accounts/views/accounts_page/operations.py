@@ -12,6 +12,10 @@ from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.services.remove_account import RemoveAccount
 from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.update_account import UpdateAccount
+from socialflow.modules.accounts.services.update_instagram_account_identity import (
+    InstagramIdentityCleanupIncompleteError,
+    UpdateInstagramAccountIdentity,
+)
 from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import InstagramConversionCleanupIncompleteError, UpdateAccountWithInstagramCleanup
 from socialflow.modules.accounts.services.delete_wordpress_credentials import DeleteWordPressCredentials
 from socialflow.modules.accounts.services.credential_errors import CredentialStorageError
@@ -54,6 +58,9 @@ class AccountOperationsCoordinator:
         get_facebook_credentials: Callable[[], GetFacebookCredentials | None],
         remove_account_with_credential_cleanup: Callable[[], RemoveAccountWithCredentialCleanup | None],
         update_account_with_instagram_cleanup: Callable[[], UpdateAccountWithInstagramCleanup | None],
+        update_instagram_account_identity: Callable[
+            [], UpdateInstagramAccountIdentity | None
+        ],
     ) -> None:
         self.account_form = account_form
         self.account_list = account_list
@@ -74,6 +81,9 @@ class AccountOperationsCoordinator:
         self._resolve_get_facebook_credentials = get_facebook_credentials
         self._resolve_remove_account_with_credential_cleanup = remove_account_with_credential_cleanup
         self._resolve_update_account_with_instagram_cleanup = update_account_with_instagram_cleanup
+        self._resolve_update_instagram_account_identity = (
+            update_instagram_account_identity
+        )
 
     def _notify_outcome(
         self,
@@ -142,6 +152,12 @@ class AccountOperationsCoordinator:
     @property
     def _update_account_with_instagram_cleanup(self) -> UpdateAccountWithInstagramCleanup | None:
         return self._resolve_update_account_with_instagram_cleanup()
+
+    @property
+    def _update_instagram_account_identity(
+        self,
+    ) -> UpdateInstagramAccountIdentity | None:
+        return self._resolve_update_instagram_account_identity()
 
     def _save_selected_facebook_page_token(
         self,
@@ -300,6 +316,64 @@ class AccountOperationsCoordinator:
             'The account was added successfully.',
         )
 
+    def _handle_instagram_identity_replacement(
+        self,
+        current: Account,
+        updated: Account,
+        access_token: str,
+    ) -> None:
+        service = self._update_instagram_account_identity
+
+        if service is None:
+            self.account_status.show_error()
+            self._notify_outcome(
+                NotificationSeverity.ERROR,
+                "Account update failed",
+                "Instagram identity replacement is unavailable.",
+            )
+            return
+
+        try:
+            service.execute(current, updated, access_token)
+
+        except InstagramIdentityCleanupIncompleteError:
+            self._refresh_accounts()
+            self.account_status.show_error()
+            self._accounts_changed()
+            self._notify_outcome(
+                NotificationSeverity.WARNING,
+                "Account updated with cleanup warning",
+                "The account was updated, but credential cleanup is incomplete.",
+            )
+            return
+
+        except (
+            AccountNotFoundError,
+            DuplicateAccountError,
+            InvalidAccountError,
+            AccountStorageError,
+            CredentialStorageError,
+            OSError,
+        ):
+            self._refresh_accounts()
+            self.account_status.show_error()
+            self._accounts_changed()
+            self._notify_outcome(
+                NotificationSeverity.ERROR,
+                "Account update failed",
+                "The Instagram identity replacement did not complete successfully.",
+            )
+            return
+
+        self._refresh_accounts()
+        self.account_status.show_updated()
+        self._accounts_changed()
+        self._notify_outcome(
+            NotificationSeverity.SUCCESS,
+            "Account updated",
+            "The account was updated successfully.",
+        )
+
     def _handle_update_account(self) -> None:
         """Update an account and manage its WordPress credentials."""
         current = self.account_list.selected_account()
@@ -311,6 +385,51 @@ class AccountOperationsCoordinator:
         password = self.account_form.wordpress_application_password()
         instagram_token = self.account_form.instagram_access_token()
         self.account_form.instagram_access_token_input.clear()
+
+        if (
+                current.destination == PublishingDestination.INSTAGRAM
+                and updated.destination == PublishingDestination.INSTAGRAM
+        ):
+            if (
+                updated.instagram_config is None
+                or not updated.instagram_config.is_complete()
+            ):
+                self.account_status.show_error()
+                self._notify_outcome(
+                    NotificationSeverity.ERROR,
+                    "Account update failed",
+                    "A valid Instagram user ID is required.",
+                )
+                return
+
+            old_instagram_user_id = (
+                current.instagram_config.instagram_user_id.strip()
+                if current.instagram_config is not None
+                else ""
+            )
+            new_instagram_user_id = (
+                updated.instagram_config.instagram_user_id.strip()
+                if updated.instagram_config is not None
+                else ""
+            )
+
+            if old_instagram_user_id != new_instagram_user_id:
+                if not instagram_token.strip():
+                    self.account_status.show_error()
+                    self._notify_outcome(
+                        NotificationSeverity.ERROR,
+                        "Account update failed",
+                        "Changing the Instagram user ID requires "
+                        "a replacement access token.",
+                    )
+                    return
+
+                self._handle_instagram_identity_replacement(
+                    current,
+                    updated,
+                    instagram_token,
+                )
+                return
 
         if (
                 current.destination == PublishingDestination.FACEBOOK

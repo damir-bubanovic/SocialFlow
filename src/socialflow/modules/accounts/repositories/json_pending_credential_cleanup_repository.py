@@ -59,31 +59,46 @@ class JsonPendingCredentialCleanupRepository:
 
     @staticmethod
     def _is_valid_key(key: str) -> bool:
+        """Validate legacy and identity-bound credential cleanup keys."""
         if not isinstance(key, str):
             return False
 
         parts = key.split(":")
 
-        if len(parts) != 3:
-            return False
+        if len(parts) == 3:
+            platform, account_id, credential_type = parts
 
-        platform, account_id, credential_type = parts
+            expected_types = {
+                "wordpress": "application_password",
+                "facebook": "page_access_token",
+                "instagram": "access_token",
+            }
 
-        expected_types = {
-            "facebook": "page_access_token",
-            "wordpress": "application_password",
-            "instagram": "access_token",
-        }
+            if expected_types.get(platform) != credential_type:
+                return False
 
-        if expected_types.get(platform) != credential_type:
+        elif len(parts) == 4:
+            platform, account_id, instagram_user_id, credential_type = parts
+
+            if platform != "instagram":
+                return False
+
+            if credential_type != "access_token":
+                return False
+
+            if not (
+                    instagram_user_id.isascii()
+                    and instagram_user_id.isdecimal()
+            ):
+                return False
+
+        else:
             return False
 
         try:
-            parsed_id = UUID(account_id)
-        except (ValueError, AttributeError):
+            return str(UUID(account_id)) == account_id
+        except ValueError:
             return False
-
-        return str(parsed_id) == account_id
 
     def _save(self, pending: list[str]) -> None:
         self._file_path.parent.mkdir(

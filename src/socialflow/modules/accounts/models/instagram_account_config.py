@@ -16,5 +16,7 @@ class InstagramAccountConfig:
         )
 
     def is_complete(self) -> bool:
-        """Return whether the required Instagram user ID is present."""
-        return bool(self.instagram_user_id.strip())
+        """Return whether the Instagram user ID contains ASCII digits only."""
+        user_id = self.instagram_user_id.strip()
+
+        return user_id.isascii() and user_id.isdecimal()

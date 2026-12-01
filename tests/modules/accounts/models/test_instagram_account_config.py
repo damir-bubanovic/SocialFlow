@@ -1,3 +1,5 @@
+import pytest
+
 from socialflow.modules.accounts.models.instagram_account_config import (
     InstagramAccountConfig,
 )
@@ -32,11 +34,59 @@ def test_instagram_account_config_accepts_user_id() -> None:
 
     assert config.is_complete()
 
+@pytest.mark.parametrize(
+    "instagram_user_id",
+    [
+        "",
+        "   ",
+        "me",
+        "example_account",
+        "123abc",
+        "123/456",
+        "123?fields=id",
+        "123#fragment",
+        "123 456",
+        "123\n456",
+        "+123456",
+        "-123456",
+        "123.456",
+        "１２３４５６",
+        "١٢٣٤٥٦",
+        "²",
+    ],
+)
+def test_instagram_account_config_rejects_invalid_user_id(
+    instagram_user_id: str,
+) -> None:
+    config = InstagramAccountConfig(
+        instagram_user_id=instagram_user_id,
+        username="example_account",
+    )
+
+    assert not config.is_complete()
+
+
+@pytest.mark.parametrize(
+    "instagram_user_id",
+    [
+        "123456789",
+        "17841400000000000",
+        " 123456789 ",
+        "\t123456789\n",
+    ],
+)
+def test_instagram_account_config_accepts_ascii_decimal_user_id(
+    instagram_user_id: str,
+) -> None:
+    config = InstagramAccountConfig(
+        instagram_user_id=instagram_user_id,
+        username="",
+    )
+
+    assert config.is_complete()
 
 def test_instagram_account_config_is_immutable() -> None:
     from dataclasses import FrozenInstanceError
-
-    import pytest
 
     config = InstagramAccountConfig(
         instagram_user_id="17841400000000000",

@@ -53,7 +53,9 @@ class InstagramConnectionVerifier(ConnectionVerifier):
 
         try:
             token = self._credential_store.get(
-                InstagramCredentialKeys.access_token(account)
+                InstagramCredentialKeys.identity_bound_access_token(
+                    account
+                )
             )
         except (KeyringError, OSError, RuntimeError):
             return ConnectionResult(

@@ -175,7 +175,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     facebook_key = FacebookCredentialKeys.page_access_token(
         facebook_account
     )
-    instagram_key = InstagramCredentialKeys.access_token(
+    instagram_key = InstagramCredentialKeys.identity_bound_access_token(
         instagram_account
     )
 

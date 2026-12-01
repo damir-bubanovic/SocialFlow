@@ -2,9 +2,9 @@ from socialflow.core.destination import PublishingDestination
 from .helpers import FakeCredentialStore, create_page, select_platform, create_instagram_account
 
 
-def test_create_clears_token_from_form(qtbot) -> None:
+def test_create_clears_token_from_form(qtbot, tmp_path) -> None:
     store = FakeCredentialStore()
-    page, _repository = create_page(store)
+    page, _repository = create_page(store, tmp_path)
     qtbot.addWidget(page)
 
     create_instagram_account(page)
@@ -12,9 +12,9 @@ def test_create_clears_token_from_form(qtbot) -> None:
     assert page.account_form.instagram_access_token() == ""
 
 
-def test_update_clears_token_from_form(qtbot) -> None:
+def test_update_clears_token_from_form(qtbot, tmp_path) -> None:
     store = FakeCredentialStore()
-    page, _repository = create_page(store)
+    page, _repository = create_page(store, tmp_path)
     qtbot.addWidget(page)
 
     create_instagram_account(page)
@@ -30,9 +30,10 @@ def test_update_clears_token_from_form(qtbot) -> None:
 
 def test_switching_to_facebook_does_not_save_instagram_token(
     qtbot,
+    tmp_path,
 ) -> None:
     store = FakeCredentialStore()
-    page, repository = create_page(store)
+    page, repository = create_page(store, tmp_path)
     qtbot.addWidget(page)
 
     select_platform(page, PublishingDestination.INSTAGRAM)

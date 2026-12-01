@@ -1040,7 +1040,7 @@ def test_main_content_instagram_publisher_rejects_missing_image_provider(
         publisher.publish(post)
 
     credential_get.assert_called_once_with(
-        InstagramCredentialKeys.access_token(account)
+        InstagramCredentialKeys.identity_bound_access_token(account)
     )
     graph_post.assert_not_called()
 
@@ -2905,3 +2905,199 @@ def test_main_content_snapshot_preserves_facebook_provider_factory(
 
     assert original_snapshot.facebook_assisted_instagram is True
     assert replacement_snapshot.facebook_assisted_instagram is False
+
+@pytest.mark.parametrize(
+    "existing_identity_token",
+    [None, "existing-identity-token"],
+)
+@pytest.mark.parametrize(
+    "pending_cleanup",
+    [True, False],
+)
+def test_main_content_migrates_instagram_credentials_on_startup(
+    qtbot,
+    monkeypatch,
+    existing_identity_token,
+    pending_cleanup: bool,
+) -> None:
+    paths = AppPaths(data_directory())
+
+    account = Account(
+        name="Existing Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="example_user",
+        ),
+    )
+
+    repository = JsonAccountRepository(paths.accounts_file)
+    repository.add(account)
+
+    legacy_key = InstagramCredentialKeys.access_token(account)
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(account)
+    )
+
+    journal = JsonPendingCredentialCleanupRepository(
+        paths.pending_credential_cleanup_file,
+    )
+
+    secrets = {
+        legacy_key: "legacy-token",
+    }
+
+    if existing_identity_token is not None:
+        secrets[identity_key] = existing_identity_token
+
+    if pending_cleanup:
+        journal.add(legacy_key)
+
+    def get_secret(_store, key: str):
+        assert journal.all() == ()
+        return secrets.get(key)
+
+    def save_secret(_store, key: str, secret: str) -> None:
+        assert journal.all() == ()
+        secrets[key] = secret
+
+    def delete_secret(_store, key: str) -> None:
+        secrets.pop(key, None)
+
+    store_path = (
+        "socialflow.infrastructure.credentials."
+        "keyring_credential_store.KeyringCredentialStore"
+    )
+
+    monkeypatch.setattr(f"{store_path}.get", get_secret)
+    monkeypatch.setattr(f"{store_path}.save", save_secret)
+    monkeypatch.setattr(f"{store_path}.delete", delete_secret)
+
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    expected_token = existing_identity_token or "legacy-token"
+
+    assert secrets == {
+        identity_key: expected_token,
+    }
+    assert repository.all() == (account,)
+    assert journal.all() == ()
+
+    # Repeated startup must preserve the migrated credential.
+    second_content = MainContent()
+    qtbot.addWidget(second_content)
+
+    assert secrets == {
+        identity_key: expected_token,
+    }
+    assert repository.all() == (account,)
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        InstagramAccountConfig("", ""),
+        InstagramAccountConfig("me", ""),
+    ],
+)
+def test_main_content_skips_incomplete_instagram_migration(
+    qtbot,
+    monkeypatch,
+    config,
+) -> None:
+    paths = AppPaths(data_directory())
+
+    account = Account(
+        name="Incomplete Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=config,
+    )
+
+    repository = JsonAccountRepository(paths.accounts_file)
+    repository.add(account)
+
+    credential_get = Mock(return_value="legacy-token")
+    credential_save = Mock()
+    credential_delete = Mock()
+
+    store_path = (
+        "socialflow.infrastructure.credentials."
+        "keyring_credential_store.KeyringCredentialStore"
+    )
+
+    monkeypatch.setattr(f"{store_path}.get", credential_get)
+    monkeypatch.setattr(f"{store_path}.save", credential_save)
+    monkeypatch.setattr(f"{store_path}.delete", credential_delete)
+
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    credential_get.assert_not_called()
+    credential_save.assert_not_called()
+    credential_delete.assert_not_called()
+
+    assert repository.all() == (account,)
+
+
+def test_main_content_aborts_startup_when_instagram_migration_fails(
+    qtbot,
+    monkeypatch,
+) -> None:
+    assert qtbot is not None
+
+    paths = AppPaths(data_directory())
+
+    account = Account(
+        name="Existing Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="example_user",
+        ),
+    )
+
+    repository = JsonAccountRepository(paths.accounts_file)
+    repository.add(account)
+
+    legacy_key = InstagramCredentialKeys.access_token(account)
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(account)
+    )
+
+    secrets = {
+        legacy_key: "legacy-token",
+    }
+
+    def get_secret(_store, key: str):
+        return secrets.get(key)
+
+    def fail_save(_store, key: str, secret: str) -> None:
+        assert key == identity_key
+        assert secret == "legacy-token"
+        raise OSError("Simulated keyring save failure")
+
+    credential_delete = Mock()
+
+    store_path = (
+        "socialflow.infrastructure.credentials."
+        "keyring_credential_store.KeyringCredentialStore"
+    )
+
+    monkeypatch.setattr(f"{store_path}.get", get_secret)
+    monkeypatch.setattr(f"{store_path}.save", fail_save)
+    monkeypatch.setattr(f"{store_path}.delete", credential_delete)
+
+    with pytest.raises(
+        CredentialStorageError,
+        match="Could not securely migrate Instagram credentials",
+    ):
+        MainContent()
+
+    credential_delete.assert_not_called()
+
+    assert secrets == {
+        legacy_key: "legacy-token",
+    }
+    assert repository.all() == (account,)

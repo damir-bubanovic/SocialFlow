@@ -349,6 +349,7 @@ class VerificationCoordinator:
             )
         )
 
+    # noinspection PyUnusedLocal
     def handle_credential_revision_changed(
         self,
         key: str,
@@ -458,7 +459,14 @@ class VerificationCoordinator:
             return FacebookCredentialKeys.page_access_token(account)
 
         if account.destination == PublishingDestination.INSTAGRAM:
-            return InstagramCredentialKeys.access_token(account)
+            config = account.instagram_config
+
+            if config is None or not config.is_complete():
+                return None
+
+            return InstagramCredentialKeys.identity_bound_access_token(
+                account
+            )
 
         return None
 
@@ -469,6 +477,7 @@ class VerificationCoordinator:
         if provider is None:
             return None
 
+        # noinspection PyBroadException
         try:
             revision = provider(key)
         except Exception:

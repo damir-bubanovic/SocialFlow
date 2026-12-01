@@ -107,7 +107,7 @@ def test_verification_outcomes_during_active_credential_mutation(
         PublishingDestination.FACEBOOK:
             FacebookCredentialKeys.page_access_token,
         PublishingDestination.INSTAGRAM:
-            InstagramCredentialKeys.access_token,
+            InstagramCredentialKeys.identity_bound_access_token,
     }
 
     account = Account(

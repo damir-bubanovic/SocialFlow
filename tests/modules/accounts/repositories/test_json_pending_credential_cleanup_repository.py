@@ -207,3 +207,68 @@ def test_journal_rejects_invalid_instagram_keys(tmp_path, key) -> None:
 
     with pytest.raises(ValueError, match="Invalid credential cleanup key"):
         repository.add(key)
+
+@pytest.mark.parametrize(
+    "instagram_user_id",
+    [
+        "123456789",
+        "17841400000000000",
+    ],
+)
+def test_cleanup_journal_accepts_identity_bound_instagram_key(
+    tmp_path,
+    instagram_user_id: str,
+) -> None:
+    repository = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_cleanup.json"
+    )
+
+    key = (
+        "instagram:12345678-1234-5678-1234-567812345678:"
+        f"{instagram_user_id}:access_token"
+    )
+
+    repository.add(key)
+
+    reloaded = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_cleanup.json"
+    )
+
+    assert reloaded.all() == (key,)
+
+    reloaded.remove(key)
+
+    assert repository.all() == ()
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "instagram:12345678-1234-5678-1234-567812345678::access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:me:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:123abc:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678: 123 :access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:123/456:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:123:456:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:１２３:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:١٢٣:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:+123:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:-123:access_token",
+        "instagram:not-a-uuid:123456789:access_token",
+        "instagram:12345678-1234-5678-1234-567812345678:123:page_access_token",
+        "facebook:12345678-1234-5678-1234-567812345678:123:page_access_token",
+        "wordpress:12345678-1234-5678-1234-567812345678:123:application_password",
+    ],
+)
+def test_cleanup_journal_rejects_invalid_identity_bound_keys(
+    tmp_path,
+    key: str,
+) -> None:
+    repository = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_cleanup.json"
+    )
+
+    with pytest.raises(ValueError):
+        repository.add(key)
+
+    assert repository.all() == ()

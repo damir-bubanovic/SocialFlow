@@ -24,7 +24,7 @@ class SaveInstagramCredentials:
         if not access_token.strip():
             return False
 
-        key = InstagramCredentialKeys.access_token(account)
+        key = InstagramCredentialKeys.identity_bound_access_token(account)
 
         try:
             self._credential_store.save(

@@ -111,7 +111,7 @@ def test_verification_preserves_reentrant_selection_feedback(
         PublishingDestination.FACEBOOK:
             FacebookCredentialKeys.page_access_token,
         PublishingDestination.INSTAGRAM:
-            InstagramCredentialKeys.access_token,
+            InstagramCredentialKeys.identity_bound_access_token,
     }
 
     account = Account(

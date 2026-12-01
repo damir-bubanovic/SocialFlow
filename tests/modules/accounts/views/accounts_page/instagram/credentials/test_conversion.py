@@ -27,7 +27,7 @@ def test_gui_conversion_deletes_instagram_token_and_clears_journal(
 
     create_instagram_account(page)
     original = repository.all()[0]
-    key = InstagramCredentialKeys.access_token(original)
+    key = InstagramCredentialKeys.identity_bound_access_token(original)
 
     page.account_list.setCurrentRow(0)
     select_platform(page, PublishingDestination.FACEBOOK)
@@ -72,7 +72,7 @@ def test_gui_conversion_retains_journal_when_token_deletion_fails(
 
     create_instagram_account(page)
     original = repository.all()[0]
-    key = InstagramCredentialKeys.access_token(original)
+    key = InstagramCredentialKeys.identity_bound_access_token(original)
 
     def fail_delete(_key: str) -> None:
         raise OSError("Simulated credential deletion failure")
@@ -89,7 +89,10 @@ def test_gui_conversion_retains_journal_when_token_deletion_fails(
 
     assert repository.all()[0].destination == PublishingDestination.FACEBOOK
     assert store.secrets[key] == "original-secret-token"
-    assert journal.all() == (key,)
+    assert set(journal.all()) == {
+        InstagramCredentialKeys.access_token(original),
+        key,
+    }
     assert page.account_status.property("status") == "error"
 
     assert len(received) == 1
@@ -119,7 +122,7 @@ def test_gui_conversion_preserves_instagram_token_when_update_fails(
 
     create_instagram_account(page)
     original = repository.all()[0]
-    key = InstagramCredentialKeys.access_token(original)
+    key = InstagramCredentialKeys.identity_bound_access_token(original)
 
     from socialflow.modules.accounts.services.errors import (
         InvalidAccountError,
@@ -178,7 +181,7 @@ def test_gui_conversion_rolls_back_facebook_token_when_journal_write_fails(
     create_instagram_account(page)
 
     original = repository.all()[0]
-    instagram_key = InstagramCredentialKeys.access_token(original)
+    instagram_key = InstagramCredentialKeys.identity_bound_access_token(original)
     facebook_key = f"facebook:{original.id}:page_access_token"
 
     def fail_journal_add(_key: str) -> None:
@@ -236,7 +239,7 @@ def test_gui_conversion_preserves_facebook_token_when_update_persists_then_fails
     create_instagram_account(page)
 
     original = repository.all()[0]
-    instagram_key = InstagramCredentialKeys.access_token(original)
+    instagram_key = InstagramCredentialKeys.identity_bound_access_token(original)
     facebook_key = f"facebook:{original.id}:page_access_token"
 
     # Allow the real update to persist metadata before simulating
@@ -288,7 +291,10 @@ def test_gui_conversion_preserves_facebook_token_when_update_persists_then_fails
     # Instagram cleanup was interrupted, so its original token
     # and pending cleanup intent must remain for startup recovery.
     assert store.secrets[instagram_key] == "original-secret-token"
-    assert journal.all() == (instagram_key,)
+    assert set(journal.all()) == {
+        InstagramCredentialKeys.access_token(original),
+        instagram_key,
+    }
 
     # The GUI reports the failure rather than claiming success.
     assert page.account_status.property("status") == "error"

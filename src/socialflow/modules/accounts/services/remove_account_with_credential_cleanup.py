@@ -48,9 +48,9 @@ class RemoveAccountWithCredentialCleanup:
 
     def execute(self, account: Account) -> None:
         """Remove an account and clean up its stored credentials."""
-        key = self._credential_key(account)
+        keys = self._credential_keys(account)
 
-        if key is None:
+        if not keys:
             self._remove_account.execute(account)
             return
 
@@ -59,34 +59,66 @@ class RemoveAccountWithCredentialCleanup:
             self._remove_account.execute(account)
             return
 
-        self._cleanup_repository.add(key)
+        # Record all cleanup intents before removing account metadata.
+        for key in keys:
+            self._cleanup_repository.add(key)
+
         self._remove_account.execute(account)
 
         try:
-            self._delete_credential(key)
-            self._cleanup_repository.remove(key)
+            for key in keys:
+                self._delete_credential(key)
+                self._cleanup_repository.remove(key)
         except Exception as exc:
             raise AccountCredentialCleanupIncompleteError(
                 "Account removed, but credential cleanup is incomplete."
             ) from exc
 
     def recover_pending(self) -> None:
+        """Recover pending cleanup without deleting active credentials."""
         pending = self._cleanup_repository.all()
 
         for key in pending:
             # Recheck the repository before every deletion.
             accounts = self._account_repository.all()
 
-            platform, account_id_text, _credential_type = key.split(":")
-            account_id = UUID(account_id_text)
+            parts = key.split(":")
+            platform = parts[0]
+            account_id = UUID(parts[1])
 
-            if any(
-                    account.id.value == account_id
-                    and account.destination.value == platform
-                    for account in accounts
-            ):
-                # The credential still belongs to an active account.
-                # Preserve it and clear stale cleanup intent.
+            credential_is_active = False
+
+            for account in accounts:
+                if (
+                        account.id.value != account_id
+                        or account.destination.value != platform
+                ):
+                    continue
+
+                if len(parts) == 3:
+                    # Preserve existing legacy credential behavior.
+                    credential_is_active = True
+                    break
+
+                config = account.instagram_config
+
+                if config is None or not config.is_complete():
+                    # An incomplete account has no active bound identity.
+                    # Journaled replacement credentials can be discarded.
+                    continue
+
+                active_key = (
+                    InstagramCredentialKeys.identity_bound_access_token(
+                        account
+                    )
+                )
+
+                if key == active_key:
+                    credential_is_active = True
+                    break
+
+            if credential_is_active:
+                # Preserve the active credential and clear stale intent.
                 self._cleanup_repository.remove(key)
                 continue
 
@@ -102,14 +134,30 @@ class RemoveAccountWithCredentialCleanup:
             ) from exc
 
     @staticmethod
-    def _credential_key(account: Account) -> str | None:
+    def _credential_keys(account: Account) -> tuple[str, ...]:
         if account.destination == PublishingDestination.FACEBOOK:
-            return FacebookCredentialKeys.page_access_token(account)
+            return (
+                FacebookCredentialKeys.page_access_token(account),
+            )
 
         if account.destination == PublishingDestination.WORDPRESS:
-            return WordPressCredentialKeys.application_password(account)
+            return (
+                WordPressCredentialKeys.application_password(account),
+            )
 
         if account.destination == PublishingDestination.INSTAGRAM:
-            return InstagramCredentialKeys.access_token(account)
+            legacy_key = InstagramCredentialKeys.access_token(account)
+            config = account.instagram_config
 
-        return None
+            if config is None or not config.is_complete():
+                return (legacy_key,)
+
+            identity_key = (
+                InstagramCredentialKeys.identity_bound_access_token(
+                    account
+                )
+            )
+
+            return legacy_key, identity_key
+
+        return ()

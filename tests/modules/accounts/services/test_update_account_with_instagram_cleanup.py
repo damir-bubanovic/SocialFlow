@@ -6,6 +6,12 @@ from socialflow.application.credentials.credential_store import (
 )
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.models.account import Account
+from socialflow.modules.accounts.models.instagram_account_config import (
+    InstagramAccountConfig,
+)
+from socialflow.modules.accounts.services.instagram_credential_keys import (
+    InstagramCredentialKeys,
+)
 from socialflow.modules.accounts.repositories.in_memory_account_repository import (
     InMemoryAccountRepository,
 )
@@ -270,4 +276,270 @@ def test_regular_instagram_update_does_not_delete_token(tmp_path) -> None:
 
     assert repository.all()[0].name == "Renamed Instagram Account"
     assert store.secrets[key] == "secret-instagram-token"
+    assert journal.all() == ()
+
+def setup_identity_conversion(tmp_path):
+    repository, current, journal, store, legacy_key, service, recovery = (
+        setup_conversion(tmp_path)
+    )
+
+    active_account = Account(
+        name=current.name,
+        destination=PublishingDestination.INSTAGRAM,
+        id=current.id,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="example_user",
+        ),
+    )
+    repository.update(current, active_account)
+
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            active_account
+        )
+    )
+    store.save(identity_key, "identity-token")
+
+    return (
+        repository,
+        active_account,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        recovery,
+    )
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.WORDPRESS,
+    ],
+)
+@pytest.mark.parametrize(
+    "legacy_token_exists",
+    [True, False],
+)
+def test_conversion_removes_identity_bound_credentials(
+    tmp_path,
+    destination: PublishingDestination,
+    legacy_token_exists: bool,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        _,
+    ) = setup_identity_conversion(tmp_path)
+
+    if not legacy_token_exists:
+        store.delete(legacy_key)
+
+    service.execute(
+        current,
+        Account(
+            name="Converted Account",
+            destination=destination,
+        ),
+    )
+
+    assert repository.all()[0].destination == destination
+    assert repository.all()[0].id == current.id
+    assert legacy_key not in store.secrets
+    assert identity_key not in store.secrets
+    assert journal.all() == ()
+
+
+def test_conversion_recovers_both_credentials_after_failure(
+    tmp_path,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        recovery,
+    ) = setup_identity_conversion(tmp_path)
+
+    store.fail_delete = True
+
+    with pytest.raises(InstagramConversionCleanupIncompleteError):
+        service.execute(
+            current,
+            Account(
+                name="Converted Account",
+                destination=PublishingDestination.FACEBOOK,
+            ),
+        )
+
+    assert (
+        repository.all()[0].destination
+        == PublishingDestination.FACEBOOK
+    )
+    assert set(journal.all()) == {
+        legacy_key,
+        identity_key,
+    }
+    assert store.secrets == {
+        legacy_key: "secret-instagram-token",
+        identity_key: "identity-token",
+    }
+
+    store.fail_delete = False
+    recovery.recover_pending()
+
+    assert store.secrets == {}
+    assert journal.all() == ()
+
+
+def test_conversion_records_both_keys_before_metadata_update(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        _,
+    ) = setup_identity_conversion(tmp_path)
+
+    original_update = repository.update
+
+    def checked_update(old: Account, new: Account) -> None:
+        assert set(journal.all()) == {
+            legacy_key,
+            identity_key,
+        }
+        assert legacy_key in store.secrets
+        assert identity_key in store.secrets
+
+        original_update(old, new)
+
+    monkeypatch.setattr(repository, "update", checked_update)
+
+    service.execute(
+        current,
+        Account(
+            name="Converted Account",
+            destination=PublishingDestination.WORDPRESS,
+        ),
+    )
+
+    assert store.secrets == {}
+    assert journal.all() == ()
+
+
+def test_conversion_update_failure_preserves_both_credentials(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        recovery,
+    ) = setup_identity_conversion(tmp_path)
+
+    def fail_update(_current, _updated) -> None:
+        raise OSError("Simulated account update failure")
+
+    monkeypatch.setattr(repository, "update", fail_update)
+
+    with pytest.raises(
+        OSError,
+        match="Simulated account update failure",
+    ):
+        service.execute(
+            current,
+            Account(
+                name="Converted Account",
+                destination=PublishingDestination.FACEBOOK,
+            ),
+        )
+
+    assert repository.all() == (current,)
+    assert store.secrets == {
+        legacy_key: "secret-instagram-token",
+        identity_key: "identity-token",
+    }
+    assert journal.all() == ()
+
+    recovery.recover_pending()
+
+    assert store.secrets == {
+        legacy_key: "secret-instagram-token",
+        identity_key: "identity-token",
+    }
+
+
+def test_conversion_failure_after_metadata_write_is_recoverable(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        legacy_key,
+        identity_key,
+        service,
+        recovery,
+    ) = setup_identity_conversion(tmp_path)
+
+    original_update = repository.update
+
+    def update_then_fail(old: Account, new: Account) -> None:
+        original_update(old, new)
+        raise OSError("Simulated post-persistence failure")
+
+    monkeypatch.setattr(repository, "update", update_then_fail)
+
+    with pytest.raises(
+        OSError,
+        match="Simulated post-persistence failure",
+    ):
+        service.execute(
+            current,
+            Account(
+                name="Converted Account",
+                destination=PublishingDestination.WORDPRESS,
+            ),
+        )
+
+    assert (
+        repository.all()[0].destination
+        == PublishingDestination.WORDPRESS
+    )
+    assert set(journal.all()) == {
+        legacy_key,
+        identity_key,
+    }
+    assert store.secrets == {
+        legacy_key: "secret-instagram-token",
+        identity_key: "identity-token",
+    }
+
+    recovery.recover_pending()
+
+    assert store.secrets == {}
     assert journal.all() == ()

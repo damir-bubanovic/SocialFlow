@@ -114,7 +114,7 @@ def test_verification_status_respects_cross_provider_switching(
         PublishingDestination.FACEBOOK:
             FacebookCredentialKeys.page_access_token,
         PublishingDestination.INSTAGRAM:
-            InstagramCredentialKeys.access_token,
+            InstagramCredentialKeys.identity_bound_access_token,
     }
 
     account = Account(

@@ -45,19 +45,20 @@ class UpdateAccountWithInstagramCleanup:
 
     def execute(self, current: Account, updated: Account) -> None:
         converting = (
-            current.destination == PublishingDestination.INSTAGRAM
-            and updated.destination != PublishingDestination.INSTAGRAM
+                current.destination == PublishingDestination.INSTAGRAM
+                and updated.destination != PublishingDestination.INSTAGRAM
         )
 
         if not converting:
             self._update_account.execute(current, updated)
             return
 
-        key = InstagramCredentialKeys.access_token(current)
+        keys = self._credential_keys(current)
 
-        # Persist intent before changing account metadata.
+        # Persist all cleanup intents before changing account metadata.
         # A failed journal write must prevent the account update.
-        self._cleanup_repository.add(key)
+        for key in keys:
+            self._cleanup_repository.add(key)
 
         try:
             self._update_account.execute(current, updated)
@@ -76,7 +77,8 @@ class UpdateAccountWithInstagramCleanup:
 
                 if instagram_account_still_exists:
                     # No obsolete Instagram credential needs deletion.
-                    self._cleanup_repository.remove(key)
+                    for key in keys:
+                        self._cleanup_repository.remove(key)
             except (OSError, AccountStorageError, ValueError):
                 # Preserve the original update failure. If account-state
                 # verification or journal removal fails, startup recovery
@@ -86,12 +88,30 @@ class UpdateAccountWithInstagramCleanup:
             # Preserve the original account update failure.
             raise
 
-        # The account now uses another platform. Retain the journal
-        # until both credential deletion and journal clearing succeed.
+        # The account now uses another platform. Retain each cleanup
+        # intent until credential deletion and journal clearing succeed.
         try:
-            self._credential_store.delete(key)
-            self._cleanup_repository.remove(key)
+            for key in keys:
+                self._credential_store.delete(key)
+                self._cleanup_repository.remove(key)
         except Exception as exc:
             raise InstagramConversionCleanupIncompleteError(
                 "Account updated, but Instagram credential cleanup is incomplete."
             ) from exc
+
+    @staticmethod
+    def _credential_keys(account: Account) -> tuple[str, ...]:
+        """Resolve legacy and identity-bound Instagram credential keys."""
+        legacy_key = InstagramCredentialKeys.access_token(account)
+        config = account.instagram_config
+
+        if config is None or not config.is_complete():
+            return (legacy_key,)
+
+        identity_key = (
+            InstagramCredentialKeys.identity_bound_access_token(
+                account
+            )
+        )
+
+        return legacy_key, identity_key

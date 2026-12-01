@@ -62,7 +62,7 @@ def test_valid_instagram_connection() -> None:
     assert result.is_connected
 
     credentials.get.assert_called_once_with(
-        InstagramCredentialKeys.access_token(account)
+        InstagramCredentialKeys.identity_bound_access_token(account)
     )
 
     client.get.assert_called_once_with(
@@ -146,14 +146,42 @@ def test_unexpected_instagram_account_id() -> None:
     assert result.status == ConnectionStatus.ERROR
 
 
-def test_invalid_instagram_configuration() -> None:
+@pytest.mark.parametrize(
+    "instagram_user_id",
+    [
+        "",
+        " ",
+        "me",
+        "example_account",
+        "123abc",
+        "123/456",
+        "123?fields=id",
+        "123#fragment",
+        "123 456",
+        "123\n456",
+        "+123456",
+        "-123456",
+        "123.456",
+        "１２３４５６",
+        "١٢٣٤٥٦",
+        "²",
+    ],
+)
+def test_invalid_instagram_configuration(
+    instagram_user_id: str,
+) -> None:
     verifier, credentials, client = make_verifier()
 
     result = verifier.verify(
-        make_account(instagram_user_id=" ")
+        make_account(instagram_user_id=instagram_user_id)
     )
 
     assert result.status == ConnectionStatus.ERROR
+    assert not result.is_connected
+    assert result.message == (
+        "Instagram account configuration is incomplete."
+    )
+
     credentials.get.assert_not_called()
     client.get.assert_not_called()
 

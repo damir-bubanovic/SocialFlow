@@ -21,6 +21,9 @@ from socialflow.modules.accounts.services.add_account import AddAccount
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.services.remove_account import RemoveAccount
 from socialflow.modules.accounts.services.update_account import UpdateAccount
+from socialflow.modules.accounts.services.update_instagram_account_identity import (
+    UpdateInstagramAccountIdentity,
+)
 from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
     UpdateAccountWithInstagramCleanup,
 )
@@ -120,6 +123,9 @@ class AccountsPage(QWidget):
         update_account_with_instagram_cleanup: (
                 UpdateAccountWithInstagramCleanup | None
         ) = None,
+        update_instagram_account_identity: (
+                UpdateInstagramAccountIdentity | None
+        ) = None,
         credential_revision_provider: (
             Callable[[str], int | None] | None
         ) = None,
@@ -155,6 +161,9 @@ class AccountsPage(QWidget):
         self._delete_instagram_credentials = delete_instagram_credentials
         self._update_account_with_instagram_cleanup = (
             update_account_with_instagram_cleanup
+        )
+        self._update_instagram_account_identity = (
+            update_instagram_account_identity
         )
         self._verification_controller = (
             WordPressVerificationController(
@@ -216,6 +225,9 @@ class AccountsPage(QWidget):
             get_facebook_credentials=lambda: self._get_facebook_credentials,
             remove_account_with_credential_cleanup=lambda: self._remove_account_with_credential_cleanup,
             update_account_with_instagram_cleanup=lambda: self._update_account_with_instagram_cleanup,
+            update_instagram_account_identity=(
+                lambda: self._update_instagram_account_identity
+            ),
         )
         self._facebook_discovery = FacebookDiscoveryCoordinator(
             account_list=self.account_list,

@@ -5,6 +5,9 @@ from socialflow.application.credentials.credential_store import (
 )
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.models.account import Account
+from socialflow.modules.accounts.models.instagram_account_config import (
+    InstagramAccountConfig,
+)
 from socialflow.modules.accounts.services.credential_errors import (
     CredentialStorageError,
 )
@@ -54,6 +57,10 @@ def instagram_account() -> Account:
     return Account(
         name="Instagram Test Account",
         destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="example_user",
+        ),
     )
 
 
@@ -62,31 +69,39 @@ def store() -> FakeCredentialStore:
     return FakeCredentialStore()
 
 
-def test_instagram_credential_key_uses_account_uuid(
+def test_instagram_credential_key_uses_account_uuid_and_identity(
     instagram_account: Account,
 ) -> None:
-    assert InstagramCredentialKeys.access_token(
+    assert InstagramCredentialKeys.identity_bound_access_token(
         instagram_account
-    ) == f"instagram:{instagram_account.id}:access_token"
+    ) == f"instagram:{instagram_account.id}:123456789:access_token"
 
 
 def test_instagram_keys_are_stable_and_unique() -> None:
     first = Account(
         name="First Instagram",
         destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="first_user",
+        ),
     )
     second = Account(
         name="Second Instagram",
         destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="second_user",
+        ),
     )
 
-    assert InstagramCredentialKeys.access_token(
+    assert InstagramCredentialKeys.identity_bound_access_token(
         first
-    ) == InstagramCredentialKeys.access_token(first)
+    ) == InstagramCredentialKeys.identity_bound_access_token(first)
 
-    assert InstagramCredentialKeys.access_token(
+    assert InstagramCredentialKeys.identity_bound_access_token(
         first
-    ) != InstagramCredentialKeys.access_token(second)
+    ) != InstagramCredentialKeys.identity_bound_access_token(second)
 
 
 def test_save_and_retrieve_token(
@@ -259,10 +274,18 @@ def test_multiple_instagram_accounts_have_independent_tokens(
     first = Account(
         name="First Instagram",
         destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="123456789",
+            username="first_user",
+        ),
     )
     second = Account(
         name="Second Instagram",
         destination=PublishingDestination.INSTAGRAM,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="987654321",
+            username="second_user",
+        ),
     )
 
     save = SaveInstagramCredentials(store)
@@ -278,3 +301,212 @@ def test_multiple_instagram_accounts_have_independent_tokens(
 
     assert get.execute(first) is None
     assert get.execute(second) == "second-token"
+
+
+def test_save_uses_identity_bound_key(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            instagram_account
+        )
+    )
+
+    SaveInstagramCredentials(store).execute(
+        instagram_account,
+        "test-token",
+    )
+
+    assert store.secrets == {
+        identity_key: "test-token",
+    }
+
+
+def test_get_uses_identity_bound_key(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            instagram_account
+        )
+    )
+
+    store.save(identity_key, "identity-token")
+
+    assert GetInstagramCredentials(store).execute(
+        instagram_account
+    ) == "identity-token"
+
+
+def test_get_does_not_fall_back_to_legacy_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    legacy_key = InstagramCredentialKeys.access_token(
+        instagram_account
+    )
+
+    store.save(legacy_key, "legacy-token")
+
+    assert GetInstagramCredentials(store).execute(
+        instagram_account
+    ) is None
+
+    assert store.secrets == {
+        legacy_key: "legacy-token",
+    }
+
+
+def test_get_prefers_identity_bound_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    legacy_key = InstagramCredentialKeys.access_token(
+        instagram_account
+    )
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            instagram_account
+        )
+    )
+
+    store.save(legacy_key, "legacy-token")
+    store.save(identity_key, "identity-token")
+
+    assert GetInstagramCredentials(store).execute(
+        instagram_account
+    ) == "identity-token"
+
+
+def test_delete_removes_only_identity_bound_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    legacy_key = InstagramCredentialKeys.access_token(
+        instagram_account
+    )
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            instagram_account
+        )
+    )
+
+    store.save(legacy_key, "legacy-token")
+    store.save(identity_key, "identity-token")
+
+    DeleteInstagramCredentials(store).execute(
+        instagram_account
+    )
+
+    assert store.secrets == {
+        legacy_key: "legacy-token",
+    }
+
+
+def test_save_does_not_overwrite_legacy_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    legacy_key = InstagramCredentialKeys.access_token(
+        instagram_account
+    )
+    identity_key = (
+        InstagramCredentialKeys.identity_bound_access_token(
+            instagram_account
+        )
+    )
+
+    store.save(legacy_key, "legacy-token")
+
+    SaveInstagramCredentials(store).execute(
+        instagram_account,
+        "replacement-token",
+    )
+
+    assert store.secrets == {
+        legacy_key: "legacy-token",
+        identity_key: "replacement-token",
+    }
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["save", "get", "delete"],
+)
+@pytest.mark.parametrize(
+    "user_id",
+    [None, "", "me", "123:456", "１２３"],
+)
+def test_credential_services_reject_incomplete_identity(
+    store: FakeCredentialStore,
+    operation: str,
+    user_id: str | None,
+) -> None:
+    account = Account(
+        name="Incomplete Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=(
+            InstagramAccountConfig(
+                instagram_user_id=user_id,
+                username="example_user",
+            )
+            if user_id is not None
+            else None
+        ),
+    )
+
+    legacy_key = InstagramCredentialKeys.access_token(account)
+    store.save(legacy_key, "legacy-token")
+
+    with pytest.raises(
+        ValueError,
+        match="configuration is incomplete",
+    ):
+        if operation == "save":
+            SaveInstagramCredentials(store).execute(
+                account,
+                "replacement-token",
+            )
+        elif operation == "get":
+            GetInstagramCredentials(store).execute(account)
+        else:
+            DeleteInstagramCredentials(store).execute(account)
+
+    assert store.secrets == {
+        legacy_key: "legacy-token",
+    }
+
+
+def test_credentials_are_isolated_after_identity_change(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    replacement = Account(
+        name=instagram_account.name,
+        destination=PublishingDestination.INSTAGRAM,
+        id=instagram_account.id,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="987654321",
+            username="replacement_user",
+        ),
+    )
+
+    save = SaveInstagramCredentials(store)
+    get = GetInstagramCredentials(store)
+    delete = DeleteInstagramCredentials(store)
+
+    save.execute(instagram_account, "original-token")
+
+    assert get.execute(replacement) is None
+
+    save.execute(replacement, "replacement-token")
+
+    assert get.execute(instagram_account) == "original-token"
+    assert get.execute(replacement) == "replacement-token"
+
+    delete.execute(instagram_account)
+
+    assert get.execute(instagram_account) is None
+    assert get.execute(replacement) == "replacement-token"

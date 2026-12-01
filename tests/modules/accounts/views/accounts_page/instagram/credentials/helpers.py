@@ -27,6 +27,9 @@ from socialflow.modules.accounts.services.get_facebook_credentials import (
     GetFacebookCredentials,
 )
 from socialflow.modules.accounts.services.update_account import UpdateAccount
+from socialflow.modules.accounts.services.update_instagram_account_identity import (
+    UpdateInstagramAccountIdentity,
+)
 from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_repository import (
     JsonPendingCredentialCleanupRepository,
 )
@@ -55,17 +58,31 @@ class FakeCredentialStore(CredentialStore):
 
 def create_page(
     store: FakeCredentialStore,
+    tmp_path,
 ) -> tuple[AccountsPage, InMemoryAccountRepository]:
     repository = InMemoryAccountRepository()
+
+    journal = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_credential_cleanup.json",
+    )
+    update_account = UpdateAccount(repository)
 
     page = AccountsPage(
         add_account=AddAccount(repository),
         list_accounts=ListAccounts(repository),
         remove_account=RemoveAccount(repository),
-        update_account=UpdateAccount(repository),
+        update_account=update_account,
         save_instagram_credentials=SaveInstagramCredentials(store),
         get_instagram_credentials=GetInstagramCredentials(store),
         delete_instagram_credentials=DeleteInstagramCredentials(store),
+        update_instagram_account_identity=(
+            UpdateInstagramAccountIdentity(
+                update_account=update_account,
+                account_repository=repository,
+                cleanup_repository=journal,
+                credential_store=store,
+            )
+        ),
     )
     return page, repository
 

@@ -87,7 +87,9 @@ class InstagramPublisher(Publisher):
 
         token = self._credential_store.get(
 
-            InstagramCredentialKeys.access_token(self._account)
+            InstagramCredentialKeys.identity_bound_access_token(
+                self._account
+            )
         )
 
 

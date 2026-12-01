@@ -21,7 +21,7 @@ class GetInstagramCredentials:
         if account.destination != PublishingDestination.INSTAGRAM:
             raise ValueError("Account must be an Instagram account.")
 
-        key = InstagramCredentialKeys.access_token(account)
+        key = InstagramCredentialKeys.identity_bound_access_token(account)
 
         try:
             return self._credential_store.get(key)
