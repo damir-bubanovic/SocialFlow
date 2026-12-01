@@ -195,7 +195,7 @@ def test_verification_rejects_credential_mutation_after_validation(
     assert original_revision is not None
 
     original_validation = (
-        coordinator._active_verification_account_exists
+        coordinator.active_verification_account_exists
     )
 
     mutation_performed = False
@@ -220,7 +220,7 @@ def test_verification_rejects_credential_mutation_after_validation(
 
     monkeypatch.setattr(
         coordinator,
-        "_active_verification_account_exists",
+        "active_verification_account_exists",
         validate_then_mutate,
     )
 

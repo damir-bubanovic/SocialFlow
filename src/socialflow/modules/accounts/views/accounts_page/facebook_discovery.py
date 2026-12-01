@@ -34,7 +34,25 @@ class FacebookDiscoveryCoordinator:
         self._facebook_discovery_context: tuple | None = None
         self._facebook_discovery_generation = 0
 
-    def _current_facebook_discovery_context(self) -> tuple:
+    @property
+    def discovery_context(self) -> tuple | None:
+        """Return the active discovery request context."""
+        return self._facebook_discovery_context
+
+    @discovery_context.setter
+    def discovery_context(self, value: tuple | None) -> None:
+        self._facebook_discovery_context = value
+
+    @property
+    def discovery_generation(self) -> int:
+        """Return the current discovery generation."""
+        return self._facebook_discovery_generation
+
+    @discovery_generation.setter
+    def discovery_generation(self, value: int) -> None:
+        self._facebook_discovery_generation = value
+
+    def current_discovery_context(self) -> tuple:
         """Identify the account and form context for discovery."""
         account = self.account_list.selected_account()
 
@@ -44,7 +62,7 @@ class FacebookDiscoveryCoordinator:
             self._facebook_discovery_generation,
         )
 
-    def _invalidate_facebook_discovery(self, *_args) -> None:
+    def invalidate_discovery(self, *_args) -> None:
         """Invalidate results from an earlier form context."""
         self._facebook_discovery_generation += 1
         self._facebook_discovery_context = None
@@ -54,7 +72,7 @@ class FacebookDiscoveryCoordinator:
         if controller is not None and controller.is_running:
             self.account_form.set_facebook_discovery_running(True)
 
-    def _handle_facebook_discovery_requested(
+    def handle_discovery_requested(
         self,
         user_access_token: str,
     ) -> None:
@@ -71,7 +89,7 @@ class FacebookDiscoveryCoordinator:
             return
 
         self._facebook_discovery_context = (
-            self._current_facebook_discovery_context()
+            self.current_discovery_context()
         )
 
         controller.start(user_access_token)
@@ -85,14 +103,14 @@ class FacebookDiscoveryCoordinator:
             )
         )
 
-    def _handle_facebook_pages_discovered(self, pages: list) -> None:
+    def handle_pages_discovered(self, pages: list) -> None:
         """Display Pages only for the originating form context."""
         if self._facebook_discovery_context is None:
             return
 
         if (
                 self._facebook_discovery_context
-                != self._current_facebook_discovery_context()
+                != self.current_discovery_context()
         ):
             return
 
@@ -118,14 +136,14 @@ class FacebookDiscoveryCoordinator:
             )
         )
 
-    def _handle_facebook_discovery_error(self, _message: str) -> None:
+    def handle_discovery_error(self, _message: str) -> None:
         """Report credential-safe errors for the originating form context."""
         if self._facebook_discovery_context is None:
             return
 
         if (
                 self._facebook_discovery_context
-                != self._current_facebook_discovery_context()
+                != self.current_discovery_context()
         ):
             return
 
@@ -145,7 +163,7 @@ class FacebookDiscoveryCoordinator:
             )
         )
 
-    def _handle_facebook_discovery_finished(self) -> None:
+    def handle_discovery_finished(self) -> None:
         """Clear request context and restore discovery controls."""
         self._facebook_discovery_context = None
         self.account_form.set_facebook_discovery_running(False)

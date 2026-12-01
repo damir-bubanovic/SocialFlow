@@ -361,27 +361,27 @@ class AccountsPage(QWidget):
 
     @property
     def _facebook_discovery_context(self) -> tuple | None:
-        return self._facebook_discovery._facebook_discovery_context
+        return self._facebook_discovery.discovery_context
 
     @_facebook_discovery_context.setter
     def _facebook_discovery_context(self, value: tuple | None) -> None:
-        self._facebook_discovery._facebook_discovery_context = value
+        self._facebook_discovery.discovery_context = value
 
     @property
     def _facebook_discovery_generation(self) -> int:
-        return self._facebook_discovery._facebook_discovery_generation
+        return self._facebook_discovery.discovery_generation
 
     @_facebook_discovery_generation.setter
     def _facebook_discovery_generation(self, value: int) -> None:
-        self._facebook_discovery._facebook_discovery_generation = value
+        self._facebook_discovery.discovery_generation = value
 
     def _current_facebook_discovery_context(self) -> tuple:
         """Identify the account and form context for discovery."""
-        return self._facebook_discovery._current_facebook_discovery_context()
+        return self._facebook_discovery.current_discovery_context()
 
     def _invalidate_facebook_discovery(self, *_args) -> None:
         """Invalidate results from an earlier form context."""
-        return self._facebook_discovery._invalidate_facebook_discovery(*_args)
+        return self._facebook_discovery.invalidate_discovery(*_args)
 
 
     def _handle_facebook_discovery_requested(
@@ -389,19 +389,19 @@ class AccountsPage(QWidget):
         user_access_token: str,
     ) -> None:
         """Start Facebook Page discovery outside the UI thread."""
-        return self._facebook_discovery._handle_facebook_discovery_requested(user_access_token)
+        return self._facebook_discovery.handle_discovery_requested(user_access_token)
 
     def _handle_facebook_pages_discovered(self, pages: list) -> None:
         """Display Pages only for the originating form context."""
-        return self._facebook_discovery._handle_facebook_pages_discovered(pages)
+        return self._facebook_discovery.handle_pages_discovered(pages)
 
     def _handle_facebook_discovery_error(self, message: str) -> None:
         """Report errors only for the originating form context."""
-        return self._facebook_discovery._handle_facebook_discovery_error(message)
+        return self._facebook_discovery.handle_discovery_error(message)
 
     def _handle_facebook_discovery_finished(self) -> None:
         """Clear request context and restore discovery controls."""
-        return self._facebook_discovery._handle_facebook_discovery_finished()
+        return self._facebook_discovery.handle_discovery_finished()
 
     def _enter_new_account_mode(self) -> None:
         """Show a blank form for creating an account."""
@@ -450,7 +450,7 @@ class AccountsPage(QWidget):
         account: Account,
     ) -> None:
         """Store a selected Facebook Page token securely."""
-        return self._operations._save_selected_facebook_page_token(account)
+        return self._operations.save_selected_facebook_page_token(account)
 
     def _save_instagram_access_token(
         self,
@@ -458,119 +458,119 @@ class AccountsPage(QWidget):
         access_token: str,
     ) -> bool:
         """Save a supplied Instagram token securely."""
-        return self._operations._save_instagram_access_token(account, access_token)
+        return self._operations.save_instagram_access_token(account, access_token)
 
     def _handle_add_account(self) -> None:
         """Add an account and then save its WordPress credentials."""
-        return self._operations._handle_add_account()
+        return self._operations.handle_add_account()
 
     def _handle_update_account(self) -> None:
         """Update an account and manage its WordPress credentials."""
-        return self._operations._handle_update_account()
+        return self._operations.handle_update_account()
 
     def _handle_remove_account(self) -> None:
         """Remove the selected account and clean up WordPress credentials."""
-        return self._operations._handle_remove_account()
+        return self._operations.handle_remove_account()
 
     @property
     def _active_verification_account_id(self):
-        return self._verification._active_verification_account_id
+        return self._verification.active_verification_account_id
 
     @_active_verification_account_id.setter
     def _active_verification_account_id(self, value) -> None:
-        self._verification._active_verification_account_id = value
+        self._verification.active_verification_account_id = value
 
     @property
     def _active_verification_destination(self) -> PublishingDestination | None:
-        return self._verification._active_verification_destination
+        return self._verification.active_verification_destination
 
     @_active_verification_destination.setter
     def _active_verification_destination(self, value: PublishingDestination | None) -> None:
-        self._verification._active_verification_destination = value
+        self._verification.active_verification_destination = value
 
     @property
     def _active_verification_account(self) -> Account | None:
-        return self._verification._active_verification_account
+        return self._verification.active_verification_account
 
     @_active_verification_account.setter
     def _active_verification_account(self, value: Account | None) -> None:
-        self._verification._active_verification_account = value
+        self._verification.active_verification_account = value
 
     def _notify_wordpress_verification_error(
         self,
         _message: str,
     ) -> None:
         """Publish a safe notification for a WordPress verification error."""
-        return self._verification._notify_wordpress_verification_error(_message)
+        return self._verification.notify_wordpress_verification_error(_message)
 
     def _notify_wordpress_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish a WordPress verification outcome."""
-        return self._verification._notify_wordpress_verification_result(result)
+        return self._verification.notify_wordpress_verification_result(result)
 
     def _notify_facebook_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish a Facebook verification result."""
-        return self._verification._notify_facebook_verification_result(result)
+        return self._verification.notify_facebook_verification_result(result)
 
     def _notify_facebook_verification_error(
             self,
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        return self._verification._notify_facebook_verification_error(_message)
+        return self._verification.notify_facebook_verification_error(_message)
 
     def _notify_instagram_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish an Instagram verification result."""
-        return self._verification._notify_instagram_verification_result(result)
+        return self._verification.notify_instagram_verification_result(result)
 
     def _notify_instagram_verification_error(
             self,
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        return self._verification._notify_instagram_verification_error(_message)
+        return self._verification.notify_instagram_verification_error(_message)
 
     def _active_verification_account_exists(
             self,
             destination: PublishingDestination | None = None,
     ) -> bool:
         """Validate the original verification account and configuration."""
-        return self._verification._active_verification_account_exists(destination)
+        return self._verification.active_verification_account_exists(destination)
 
     def _active_verification_account_is_selected(self) -> bool:
         """Check whether the original verification account is selected."""
-        return self._verification._active_verification_account_is_selected()
+        return self._verification.active_verification_account_is_selected()
 
     def _handle_wordpress_verification_finished(self) -> None:
         """Complete verification originating from WordPress."""
-        return self._verification._handle_wordpress_verification_finished()
+        return self._verification.handle_wordpress_verification_finished()
 
     def _handle_facebook_verification_finished(self) -> None:
         """Complete verification originating from Facebook."""
-        return self._verification._handle_facebook_verification_finished()
+        return self._verification.handle_facebook_verification_finished()
 
     def _handle_instagram_verification_finished(self) -> None:
         """Complete verification originating from Instagram."""
-        return self._verification._handle_instagram_verification_finished()
+        return self._verification.handle_instagram_verification_finished()
 
     def _handle_verification_finished(
             self,
             destination: PublishingDestination,
     ) -> None:
         """Clear context only for the originating verification provider."""
-        return self._verification._handle_verification_finished(destination)
+        return self._verification.handle_verification_finished(destination)
 
     def _handle_verify_connection(self) -> None:
         """Start verification of the selected publishing account."""
-        return self._verification._handle_verify_connection()
+        return self._verification.handle_verify_connection()
 
     def _load_selected_account(self) -> None:
         """Load the selected account and its saved WordPress password."""

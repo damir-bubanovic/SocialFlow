@@ -195,7 +195,7 @@ def test_verification_protects_inline_status_after_acceptance(
     assert original_revision is not None
 
     original_validation = (
-        coordinator._active_verification_account_is_selected
+        coordinator.active_verification_account_is_selected
     )
 
     mutation_performed = False
@@ -220,7 +220,7 @@ def test_verification_protects_inline_status_after_acceptance(
 
     monkeypatch.setattr(
         coordinator,
-        "_active_verification_account_is_selected",
+        "active_verification_account_is_selected",
         validate_then_mutate,
     )
 

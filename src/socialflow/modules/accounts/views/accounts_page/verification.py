@@ -62,6 +62,30 @@ class VerificationCoordinator:
         self._active_verification_account: Account | None = None
 
     @property
+    def active_verification_account_id(self):
+        return self._active_verification_account_id
+
+    @active_verification_account_id.setter
+    def active_verification_account_id(self, value) -> None:
+        self._active_verification_account_id = value
+
+    @property
+    def active_verification_destination(self) -> PublishingDestination | None:
+        return self._active_verification_destination
+
+    @active_verification_destination.setter
+    def active_verification_destination(self, value: PublishingDestination | None) -> None:
+        self._active_verification_destination = value
+
+    @property
+    def active_verification_account(self) -> Account | None:
+        return self._active_verification_account
+
+    @active_verification_account.setter
+    def active_verification_account(self, value: Account | None) -> None:
+        self._active_verification_account = value
+
+    @property
     def _verification_controller(self):
         return self._wordpress_controller()
 
@@ -73,12 +97,12 @@ class VerificationCoordinator:
     def _instagram_verification_controller(self):
         return self._instagram_controller()
 
-    def _notify_wordpress_verification_error(
+    def notify_wordpress_verification_error(
         self,
         _message: str,
     ) -> None:
         """Publish a safe notification for a WordPress verification error."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.WORDPRESS
         ):
             return
@@ -88,7 +112,7 @@ class VerificationCoordinator:
             return
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -109,12 +133,12 @@ class VerificationCoordinator:
             )
         )
 
-    def _notify_wordpress_verification_result(
+    def notify_wordpress_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish a WordPress verification outcome."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.WORDPRESS
         ):
             return
@@ -126,7 +150,7 @@ class VerificationCoordinator:
         connected = result.is_connected
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -165,12 +189,12 @@ class VerificationCoordinator:
             )
         )
 
-    def _notify_facebook_verification_result(
+    def notify_facebook_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish a Facebook verification result."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.FACEBOOK
         ):
             return
@@ -182,7 +206,7 @@ class VerificationCoordinator:
         connected = result.is_connected
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -221,12 +245,12 @@ class VerificationCoordinator:
             )
         )
 
-    def _notify_facebook_verification_error(
+    def notify_facebook_verification_error(
             self,
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.FACEBOOK
         ):
             return
@@ -236,7 +260,7 @@ class VerificationCoordinator:
             return
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -257,12 +281,12 @@ class VerificationCoordinator:
             )
         )
 
-    def _notify_instagram_verification_result(
+    def notify_instagram_verification_result(
         self,
         result: ConnectionResult,
     ) -> None:
         """Display and publish an Instagram verification result."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.INSTAGRAM
         ):
             return
@@ -274,7 +298,7 @@ class VerificationCoordinator:
         connected = result.is_connected
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -313,12 +337,12 @@ class VerificationCoordinator:
             )
         )
 
-    def _notify_instagram_verification_error(
+    def notify_instagram_verification_error(
             self,
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        if not self._active_verification_account_exists(
+        if not self.active_verification_account_exists(
                 PublishingDestination.INSTAGRAM
         ):
             return
@@ -328,7 +352,7 @@ class VerificationCoordinator:
             return
 
         if (
-            self._active_verification_account_is_selected()
+            self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
         ):
             self._present_verification_feedback(
@@ -505,7 +529,7 @@ class VerificationCoordinator:
             == original_revision
         )
 
-    def _active_verification_account_exists(
+    def active_verification_account_exists(
             self,
             destination: PublishingDestination | None = None,
     ) -> bool:
@@ -551,7 +575,7 @@ class VerificationCoordinator:
             and self._active_credential_revision_matches()
         )
 
-    def _active_verification_account_is_selected(self) -> bool:
+    def active_verification_account_is_selected(self) -> bool:
         """Check whether the original verification account is selected."""
         account_id = self._active_verification_account_id
         destination = self._active_verification_destination
@@ -578,25 +602,25 @@ class VerificationCoordinator:
             and selected_account.destination == destination
         )
 
-    def _handle_wordpress_verification_finished(self) -> None:
+    def handle_wordpress_verification_finished(self) -> None:
         """Complete verification originating from WordPress."""
-        self._handle_verification_finished(
+        self.handle_verification_finished(
             PublishingDestination.WORDPRESS
         )
 
-    def _handle_facebook_verification_finished(self) -> None:
+    def handle_facebook_verification_finished(self) -> None:
         """Complete verification originating from Facebook."""
-        self._handle_verification_finished(
+        self.handle_verification_finished(
             PublishingDestination.FACEBOOK
         )
 
-    def _handle_instagram_verification_finished(self) -> None:
+    def handle_instagram_verification_finished(self) -> None:
         """Complete verification originating from Instagram."""
-        self._handle_verification_finished(
+        self.handle_verification_finished(
             PublishingDestination.INSTAGRAM
         )
 
-    def _handle_verification_finished(
+    def handle_verification_finished(
             self,
             destination: PublishingDestination,
     ) -> None:
@@ -615,7 +639,7 @@ class VerificationCoordinator:
         self._update_buttons()
         self._finished()
 
-    def _handle_verify_connection(self) -> None:
+    def handle_verify_connection(self) -> None:
         """Start verification of the selected publishing account."""
         account = self.account_list.selected_account()
         if account is None:

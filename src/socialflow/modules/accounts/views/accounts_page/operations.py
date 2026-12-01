@@ -159,7 +159,7 @@ class AccountOperationsCoordinator:
     ) -> UpdateInstagramAccountIdentity | None:
         return self._resolve_update_instagram_account_identity()
 
-    def _save_selected_facebook_page_token(
+    def save_selected_facebook_page_token(
         self,
         account: Account,
     ) -> None:
@@ -179,7 +179,7 @@ class AccountOperationsCoordinator:
 
         service.execute(account, token)
 
-    def _save_instagram_access_token(
+    def save_instagram_access_token(
         self,
         account: Account,
         access_token: str,
@@ -199,7 +199,7 @@ class AccountOperationsCoordinator:
 
         return service.execute(account, access_token)
 
-    def _handle_add_account(self) -> None:
+    def handle_add_account(self) -> None:
         """Add an account and then save its WordPress credentials."""
         if self.account_form.selected_destination() is None:
             self.account_status.show_error()
@@ -254,7 +254,7 @@ class AccountOperationsCoordinator:
 
         if account.destination == PublishingDestination.FACEBOOK:
             try:
-                self._save_selected_facebook_page_token(account)
+                self.save_selected_facebook_page_token(account)
             except CredentialStorageError:
                 # Attempt to roll back account creation when the
                 # Facebook Page token could not be saved.
@@ -291,7 +291,7 @@ class AccountOperationsCoordinator:
 
         if account.destination == PublishingDestination.INSTAGRAM:
             try:
-                self._save_instagram_access_token(
+                self.save_instagram_access_token(
                     account,
                     instagram_token,
                 )
@@ -374,7 +374,7 @@ class AccountOperationsCoordinator:
             "The account was updated successfully.",
         )
 
-    def _handle_update_account(self) -> None:
+    def handle_update_account(self) -> None:
         """Update an account and manage its WordPress credentials."""
         current = self.account_list.selected_account()
 
@@ -564,7 +564,7 @@ class AccountOperationsCoordinator:
                 )
 
                 try:
-                    self._save_selected_facebook_page_token(
+                    self.save_selected_facebook_page_token(
                         facebook_account
                     )
                     replacement_facebook_token_saved = True
@@ -798,7 +798,7 @@ class AccountOperationsCoordinator:
             )
 
             try:
-                self._save_instagram_access_token(
+                self.save_instagram_access_token(
                     instagram_account,
                     instagram_token,
                 )
@@ -893,7 +893,7 @@ class AccountOperationsCoordinator:
             'The account was updated successfully.',
         )
 
-    def _handle_remove_account(self) -> None:
+    def handle_remove_account(self) -> None:
         """Remove the selected account and clean up WordPress credentials."""
         account = self.account_list.selected_account()
 
