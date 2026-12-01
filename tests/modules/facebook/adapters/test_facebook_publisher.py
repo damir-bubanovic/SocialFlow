@@ -61,7 +61,7 @@ def make_post(text: str = "Hello Facebook!") -> PreparedPost:
 
 def make_publisher(
     account=None,
-    token: str | None = "page-secret-token",
+    token: object = "page-secret-token",
 ):
     account = account if account is not None else make_account()
 
@@ -132,7 +132,10 @@ def test_rejects_incomplete_facebook_configuration() -> None:
     service.publish_text.assert_not_called()
 
 
-@pytest.mark.parametrize("token", [None, "", "   "])
+@pytest.mark.parametrize(
+    "token",
+    [None, "", "   ", 123, True, b"token", ["token"], {"token": "value"}],
+)
 def test_rejects_missing_facebook_access_token(token) -> None:
     publisher, credentials, service = make_publisher(
         token=token,

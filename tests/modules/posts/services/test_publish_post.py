@@ -1810,3 +1810,134 @@ def test_wordpress_tag_resolution_failure_preserves_other_publications() -> None
     assert facebook_publisher.published_posts[0].source is post
 
     assert progress == list(results)
+
+@pytest.mark.parametrize(
+    "assisted_mode",
+    [False, True],
+)
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_publish_post_rejects_duplicate_accounts_in_all_modes(
+    assisted_mode: bool,
+    destination: PublishingDestination,
+) -> None:
+    """Reject duplicate account IDs before publishing."""
+    publisher = RecordingPublisher()
+
+    service = PublishPost(
+        publisher_router=PublisherRouter(
+            {destination: publisher},
+        ),
+        publication_id_generator=create_publication_id_generator(),
+        facebook_assisted_instagram=assisted_mode,
+    )
+
+    account = Account(
+        name="Publishing account",
+        destination=destination,
+    )
+
+    request = PublishRequest(
+        post=Post(
+            text="Duplicate account protection",
+            language=Language.ENGLISH,
+        ),
+        accounts=(account, account),
+    )
+
+    progress = []
+
+    with pytest.raises(
+        ValueError,
+        match="Duplicate publishing accounts",
+    ):
+        service.execute(
+            request,
+            on_progress=progress.append,
+        )
+
+    assert publisher.published_posts == []
+    assert progress == []
+
+
+@pytest.mark.parametrize(
+    "first_publication_fails",
+    [False, True],
+)
+def test_progress_callback_failure_does_not_interrupt_publishing(
+    caplog,
+    first_publication_fails: bool,
+) -> None:
+    """Preserve publication results when progress reporting fails."""
+    facebook_publisher = (
+        FailingPublisher()
+        if first_publication_fails
+        else RecordingPublisher()
+    )
+    wordpress_publisher = RecordingPublisher()
+
+    service = PublishPost(
+        publisher_router=PublisherRouter(
+            {
+                PublishingDestination.FACEBOOK: facebook_publisher,
+                PublishingDestination.WORDPRESS: wordpress_publisher,
+            },
+        ),
+        publication_id_generator=create_publication_id_generator(),
+    )
+
+    accounts = (
+        Account(
+            name="Facebook Page",
+            destination=PublishingDestination.FACEBOOK,
+        ),
+        Account(
+            name="WordPress Website",
+            destination=PublishingDestination.WORDPRESS,
+        ),
+    )
+
+    request = PublishRequest(
+        post=Post(
+            text="Progress callback isolation",
+            language=Language.ENGLISH,
+        ),
+        accounts=accounts,
+    )
+
+    progress = []
+
+    def report_progress(result) -> None:
+        progress.append(result)
+
+        if len(progress) == 1:
+            raise RuntimeError("sensitive-callback-details")
+
+    results = service.execute(
+        request,
+        on_progress=report_progress,
+    )
+
+    assert len(results) == 2
+    assert tuple(result.account for result in results) == accounts
+
+    assert results[0].succeeded is not first_publication_fails
+    assert results[1].succeeded
+
+    if first_publication_fails:
+        assert isinstance(results[0].error, RuntimeError)
+    else:
+        assert results[0].error is None
+
+    assert results[1].error is None
+    assert len(wordpress_publisher.published_posts) == 1
+    assert progress == list(results)
+
+    assert "Progress callback failed" in caplog.text
+    assert "sensitive-callback-details" not in caplog.text

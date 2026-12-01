@@ -102,7 +102,7 @@ class FacebookPublisher(Publisher):
             FacebookCredentialKeys.page_access_token(self._account)
         )
 
-        if not token or not token.strip():
+        if not isinstance(token, str) or not token.strip():
             raise ValueError("Facebook Page access token is missing.")
 
         if len(attachments) > 1:

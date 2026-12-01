@@ -92,8 +92,7 @@ class InstagramPublisher(Publisher):
             )
         )
 
-
-        if not token or not token.strip():
+        if not isinstance(token, str) or not token.strip():
             raise ValueError(
                 "Instagram access token is missing."
             )

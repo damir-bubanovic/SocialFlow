@@ -159,10 +159,10 @@ def test_instagram_publisher_rejects_incomplete_configuration(
 
 @pytest.mark.parametrize(
     "token",
-    [None, "", " ", "\t\n"],
+    [None, "", " ", "\t\n", 123, True, b"token", ["token"], {"token": "value"}],
 )
 def test_instagram_publisher_rejects_missing_access_token(
-    token: str | None,
+    token: object,
 ) -> None:
     account = make_instagram_account()
     credentials = Mock()

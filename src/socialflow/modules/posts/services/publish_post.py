@@ -116,6 +116,16 @@ class PublishPost:
                 "Image preparation must be configured before publishing images."
             )
 
+        account_ids = [
+            account.id
+            for account in request.accounts
+        ]
+
+        if len(account_ids) != len(set(account_ids)):
+            raise ValueError(
+                "Duplicate publishing accounts are not allowed."
+            )
+
         operation_snapshot = self._resolve_operation_snapshot()
         operation_router = operation_snapshot.publisher_router
 
@@ -136,16 +146,6 @@ class PublishPost:
         )
 
         if assisted_publishing:
-            account_ids = [
-                account.id
-                for account in request.accounts
-            ]
-
-            if len(account_ids) != len(set(account_ids)):
-                raise ValueError(
-                    "Duplicate publishing accounts are not allowed."
-                )
-
             try:
                 if len(request.post.images) != 1:
 
@@ -346,7 +346,15 @@ class PublishPost:
                         )
 
             if on_progress is not None:
-                on_progress(results[-1])
+                try:
+                    on_progress(results[-1])
+                except Exception as error:
+                    logger.warning(
+                        "Progress callback failed for account %s (%s): %s",
+                        account.name,
+                        account.destination,
+                        type(error).__name__,
+                    )
 
 
         if assisted_publishing and facebook_account is not None:
