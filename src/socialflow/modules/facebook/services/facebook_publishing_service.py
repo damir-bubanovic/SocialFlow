@@ -123,10 +123,13 @@ class FacebookPublishingService:
             image_data=image_data,
         )
 
-
         photo_id = response.get("id")
 
-        if not isinstance(photo_id, str) or not photo_id.strip():
+        if (
+                not isinstance(photo_id, str)
+                or not photo_id.strip().isascii()
+                or not photo_id.strip().isdecimal()
+        ):
             raise ValueError(
                 "Facebook did not return a valid photo ID."
             )
@@ -395,6 +398,11 @@ class FacebookPublishingService:
         ):
             raise ValueError(
                 "At least two Facebook photo IDs are required."
+            )
+
+        if len(photo_ids) > 10:
+            raise ValueError(
+                "A Facebook Page post supports at most 10 photos."
             )
 
         if any(

@@ -115,7 +115,10 @@ class InstagramPublishingService:
 
         container_id = response.get("id")
 
-        if not isinstance(container_id, str) or not container_id.strip():
+        if (
+            not isinstance(container_id, str)
+            or not re.fullmatch(r"[0-9]+", container_id.strip())
+        ):
             raise ValueError(
                 "Instagram API response is missing a valid container ID."
             )

@@ -73,6 +73,15 @@ def test_create_image_container_rejects_invalid_inputs(
         {"id": ""},
         {"id": None},
         {"id": 12345},
+        {"id": "   "},
+        {"id": "abc"},
+        {"id": "123_456"},
+        {"id": "123/456"},
+        {"id": "123?fields=id"},
+        {"id": "123 456"},
+        {"id": "+123"},
+        {"id": "-123"},
+        {"id": "１２３"},
     ],
 )
 def test_create_image_container_rejects_invalid_response(

@@ -31,7 +31,7 @@ from socialflow.modules.posts.models.image_attachment import (
 class RecordingPhotoTransport(FacebookHttpTransport):
     def __init__(
         self,
-        response_body: bytes = b'{"id":"123_789"}',
+        response_body: bytes = b'{"id":"789"}',
         status_code: int = 200,
     ) -> None:
         self.requests: list[
@@ -91,7 +91,7 @@ def test_publish_photo_sends_multipart_request(
         caption="My photo",
     )
 
-    assert photo_id == "123_789"
+    assert photo_id == "789"
     assert len(transport.requests) == 1
 
     url, headers, body, _timeout = transport.requests[0]
@@ -118,7 +118,7 @@ def test_publish_photo_accepts_empty_caption(tmp_path: Path) -> None:
         make_attachment(tmp_path),
     )
 
-    assert result == "123_789"
+    assert result == "789"
 
 
 @pytest.mark.parametrize(
@@ -217,14 +217,39 @@ def test_rejects_oversized_file(tmp_path: Path) -> None:
     assert transport.requests == []
 
 
-def test_rejects_missing_photo_id(tmp_path: Path) -> None:
-    transport = RecordingPhotoTransport(response_body=b"{}")
+@pytest.mark.parametrize(
+    "response_body",
+    [
+        b"{}",
+        b'{"id":null}',
+        b'{"id":123}',
+        b'{"id":""}',
+        b'{"id":"   "}',
+        b'{"id":"abc"}',
+        b'{"id":"123_789"}',
+        b'{"id":"123/456"}',
+        b'{"id":"123?fields=id"}',
+        b'{"id":"123 456"}',
+        b'{"id":"+123"}',
+        b'{"id":"-123"}',
+        b'{"id":"\\uff11\\uff12\\uff13"}',
+    ],
+)
+def test_rejects_invalid_photo_id(
+    tmp_path: Path,
+    response_body: bytes,
+) -> None:
+    transport = RecordingPhotoTransport(
+        response_body=response_body,
+    )
     service = make_service(transport)
 
     with pytest.raises(ValueError, match="photo ID"):
         service.publish_photo(
             "123", "token", make_attachment(tmp_path)
         )
+
+    assert len(transport.requests) == 1
 
 
 def test_preserves_graph_api_error(tmp_path: Path) -> None:
@@ -332,7 +357,7 @@ def test_upload_uses_validated_image_bytes(
         caption="Validated image",
     )
 
-    assert result == "123_789"
+    assert result == "789"
     assert len(transport.requests) == 1
 
     _url, _headers, body, _timeout = transport.requests[0]
@@ -418,7 +443,7 @@ def test_publishes_images_with_unsafe_local_filenames(
         caption="Filename compatibility test",
     )
 
-    assert photo_id == "123_789"
+    assert photo_id == "789"
     assert len(transport.requests) == 1
 
     _url, _headers, body, _timeout = transport.requests[0]
@@ -445,7 +470,7 @@ def test_publish_photo_defaults_to_published(
         attachment=make_attachment(tmp_path),
     )
 
-    assert photo_id == "123_789"
+    assert photo_id == "789"
     assert len(transport.requests) == 1
 
     _url, _headers, body, _timeout = transport.requests[0]
@@ -467,7 +492,7 @@ def test_publish_photo_can_upload_unpublished_media(
         published=False,
     )
 
-    assert photo_id == "123_789"
+    assert photo_id == "789"
     assert len(transport.requests) == 1
 
     url, headers, body, _timeout = transport.requests[0]

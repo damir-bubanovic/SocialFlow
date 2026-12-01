@@ -79,7 +79,7 @@ class RecordingTransport(FacebookHttpTransport):
         )
         return FacebookHttpResponse(
             status_code=200,
-            body=b'{"id":"123456789_987654321"}',
+            body=b'{"id":"987654321"}',
         )
 
 

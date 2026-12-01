@@ -250,3 +250,44 @@ def test_rejects_invalid_post_id(
         )
 
     assert len(transport.requests) == 1
+
+def test_accepts_ten_photo_ids() -> None:
+    transport = RecordingAlbumTransport()
+    service = make_service(transport)
+
+    photo_ids = tuple(str(index) for index in range(1, 11))
+
+    result = service.publish_photo_album(
+        page_id="123",
+        access_token="token",
+        message="Photos",
+        photo_ids=photo_ids,
+    )
+
+    assert result == "123_456"
+    assert len(transport.requests) == 1
+
+    _, _, body, _ = transport.requests[0]
+    fields = parse_qs(body.decode("utf-8"))
+
+    for index, photo_id in enumerate(photo_ids):
+        assert json.loads(
+            fields[f"attached_media[{index}]"][0]
+        ) == {"media_fbid": photo_id}
+
+
+def test_rejects_eleven_photo_ids_before_http() -> None:
+    transport = RecordingAlbumTransport()
+    service = make_service(transport)
+
+    photo_ids = tuple(str(index) for index in range(1, 12))
+
+    with pytest.raises(ValueError, match="at most 10"):
+        service.publish_photo_album(
+            page_id="123",
+            access_token="token",
+            message="Photos",
+            photo_ids=photo_ids,
+        )
+
+    assert transport.requests == []
