@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
+> **Current checkpoint — December 4, 2026:** Phase 25.9D-3 complete. Facebook-assisted single-image Instagram publishing, identity-bound Instagram credentials, publication outcome safety and image validation/profile hardening are implemented and covered by offline tests. Branch `feature/instagram-integration`, pushed code commit `d3635b3bd6ac339be7356a09e28ce41a24fd41bc`; developer-reported full regression **5,719 passed in 15.27s**, clean diff and matching local/remote hashes. Next planned phase: 25.9D-4A (image processing and conversion inventory). Live end-to-end verification remains pending. Earlier dated sections are historical; the December 4 section below supersedes their status, defaults and next-step instructions.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2093,7 +2093,7 @@ and the working tree was clean. Phase 25.7 has not begun.
 
 **Consequence:** Users receive actionable outcomes without misclassifying remote success or leaking sensitive details. This extends, rather than replaces, ADR-082.
 
-## November 26, 2026 — Verified Decision Handoff
+## November 26, 2026 — Verified Decision Handoff (Historical)
 
 - Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
 - Branch: `feature/instagram-integration`.
@@ -2108,3 +2108,88 @@ and the working tree was clean. Phase 25.7 has not begun.
 3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
 4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
 5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
+
+---
+
+## ADR-091 — Reuse a Published Facebook Photo for Instagram
+
+**Status:** Accepted and implemented offline; live verification pending.
+
+**Decision:** Use Facebook-backed, operation-context-bound image URL resolution as the runtime default for assisted single-image publishing. Require exactly one Facebook account and one image when Instagram is selected. Preserve the visible Facebook publication and validate receipt identity and trusted CDN URLs. No external online hosting vendor is selected. This supersedes the unconfigured runtime default in ADR-085/086, not the standalone configuration model's safe default or provider abstraction.
+
+**Context and consequences:** The developer rejected external online hosting and accepted publishing to Facebook first. Reuse avoids a separate hosting service but introduces a Facebook dependency and potential CDN expiration/recompression. Meta acceptance must be verified live. Instagram-only staging and durable receipt reuse are deferred, not approved by this decision.
+
+## ADR-092 — Bind Instagram Credentials to Remote Identity
+
+**Status:** Accepted and implemented offline.
+
+**Decision:** Bind credentials to local UUID and remote Instagram identity; use verified migration and journaled replacement/cleanup, preserving account UUID. Discard unverified legacy credentials during incomplete-identity repair before metadata persistence. Recover according to persisted identity and guard pending cleanup.
+
+**Consequences:** Tokens cannot be silently reused for a different identity through the normal workflow. Keyring and JSON are not a single atomic transaction; recovery and verification remain necessary. Use public coordinator interfaces rather than protected-member access.
+
+## ADR-093 — Snapshot Publication Configuration and Validate Dependencies
+
+**Status:** Accepted and implemented offline.
+
+**Decision:** Capture routing and assisted-mode configuration per operation, reject duplicate accounts, validate remote media identifiers and album limits, isolate progress callback failures, and preserve per-account outcomes. Retry only eligible failed accounts; assisted Instagram requires an eligible Facebook dependency.
+
+**Consequences:** A successful Facebook post is not repeated automatically to satisfy Instagram. Configuration changes do not replace the operation's captured routing policy. This is not a durable publication transaction.
+
+## ADR-094 — Treat Unconfirmed Final Publication as a Distinct Outcome
+
+**Status:** Accepted and implemented offline.
+
+**Decision:** Distinguish uncertain final remote publication from ordinary failure and exclude it from Retry Failed. Preserve confirmed remote success across local persistence/cleanup failures. Advise users to inspect destinations before submitting again. Do not automatically clean up remote media after an uncertain final visible publication.
+
+**Consequences:** Reduces unsafe retries but cannot guarantee exactly-once publication. Persistent reconciliation, fresh manual submission protection and orphan media handling remain future audit concerns. WordPress status-only classification has limitations.
+
+## ADR-095 — Validate Image Contracts and Decode Before Acceptance
+
+**Status:** Accepted and implemented offline.
+
+**Decision:** Enforce model/profile types, positive integer dimensions, finite ordered positive aspect ratios and supported formats. Copy profile configuration and validate enum keys. Verify image structure, matching format and pixel decoding; treat Pillow decompression warnings/errors as validation failures. Preserve Facebook metadata-only validation as a separate contract.
+
+**Consequences:** Invalid inputs fail early and consistently; no new arbitrary platform file-size limits. Python 3.12 warning-filter concurrency, mutable source paths, direct processing and output ownership remain audit items. No guarantee of full animated-frame validation.
+
+## December 4, 2026 — Verified Decision Handoff
+
+### Verified checkpoint
+
+- Source archive: `SocialFlow_Python Pycharm(7).zip` (630 entries, 623 Python files, 295 `test_*.py` files, six Markdown files and `pyproject.toml`; CRC check passed).
+- Branch: `feature/instagram-integration`.
+- Code commit: `d3635b3bd6ac339be7356a09e28ce41a24fd41bc` — `fix(images): harden image validation and destination profiles`.
+- Push advanced `188c322` to `d3635b3`; developer confirmed matching HEAD and remote-tracking hashes and clean working tree before documentation edits.
+- Latest commit: 16 files, 1,394 insertions, 40 deletions; 251 additional passing tests relative to `188c322`.
+- Developer-reported final full regression: `QT_QPA_PLATFORM=offscreen pytest -q --tb=short` — **5,719 passed in 15.27s**. Facebook module: 855 passed; Facebook image validators: 90 passed (before final formatting cleanup). No failures or warnings reported in final run.
+- Documentation review is not a new test execution, desktop smoke test or live API verification.
+
+### Development milestones since November 26
+
+| Code checkpoint | Milestone |
+|---|---|
+| `14d7578e` / `fe2a0c11` | Facebook-assisted publishing and runtime default |
+| `2980c319` | Assisted dependency and retry validation |
+| `e597d55b` | Identity-bound Instagram credentials and secure identity replacement |
+| `166c15d2` | Public account coordinator interfaces |
+| `43698e25` | Publishing orchestration and credential validation |
+| `b8d124c` | Remote media IDs and album limits |
+| `188c322` | Unconfirmed publication and unsafe retry protection; 5,468 passing tests |
+| `d3635b3` | Image validation and destination profiles; 5,719 passing tests |
+
+### Remaining roadmap
+
+| Phase | Status / scope |
+|---|---|
+| 25.9A–C | Complete: inventory, credential/architecture safety, publishing pipeline audit |
+| 25.9D-1–3 | Complete: image inventory, models, validation and destination profiles |
+| 25.9D-4 | Next: processing and conversion audit |
+| 25.9D-5 | Preparation, output ownership and failure cleanup |
+| 25.9D-6 | Publishing lifecycle and temporary files |
+| 25.9D-7 | Image selector and GUI |
+| 25.9D-8 | Image pipeline regression |
+| 25.9E | Publication history and persistence |
+| 25.9F | Security and architecture review |
+| 25.9G | Final offline regression |
+| 25.9H | Live-testing preparation, followed by controlled live verification and corrections |
+
+Do not expand the release scope before completing the agreed work. Live WordPress, Facebook and Instagram verification is planned at the end; Instagram account creation is deferred until that stage. Earlier WordPress live checks are historical and do not certify the current release. Instagram-only assisted upload, carousel/video/tag publishing and additional hosting backends are not approved implementations for this checkpoint.

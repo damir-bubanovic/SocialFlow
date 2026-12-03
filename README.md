@@ -1,6 +1,6 @@
 # SocialFlow
 
-> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
+> **Current checkpoint — December 4, 2026:** Phase 25.9D-3 complete. Facebook-assisted single-image Instagram publishing, identity-bound Instagram credentials, publication outcome safety and image validation/profile hardening are implemented and covered by offline tests. Branch `feature/instagram-integration`, pushed code commit `d3635b3bd6ac339be7356a09e28ce41a24fd41bc`; developer-reported full regression **5,719 passed in 15.27s**, clean diff and matching local/remote hashes. Next planned phase: 25.9D-4A (image processing and conversion inventory). Live end-to-end verification remains pending. Earlier dated sections are historical; the December 4 section below supersedes their status, defaults and next-step instructions.
 
 **Historical status (October 31, 2026):** WordPress implementation includes category publishing/editing, remote title/excerpt/status/media editing, and Trash/Restore. See the final section for the latest checkpoint and pending live verification; earlier phase summaries below are historical.
 
@@ -406,7 +406,7 @@ historical.
 
 ---
 
-## November 26, 2026 — Current Development Handoff
+## November 26, 2026 — Current Development Handoff (Historical)
 
 - Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
 - Branch: `feature/instagram-integration`.
@@ -432,3 +432,58 @@ historical.
 3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
 4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
 5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
+
+---
+
+## December 4, 2026 — Current Development Status
+
+### Implemented and offline-tested
+
+- [x] Facebook photo publication receipts carry account, Page and photo identity; Facebook photo URL retrieval supports trusted signed CDN URLs.
+- [x] Facebook-backed Instagram provider, context-aware factory and runtime composition. Default runtime configuration is `FACEBOOK_BACKED`; the standalone configuration model still defaults to `UNCONFIGURED`.
+- [x] Assisted publishing requires one image and exactly one selected Facebook account when Instagram is selected. Facebook publishes first; Instagram uses its receipt and hosted image URL. Facebook success is preserved if Instagram fails. Results retain original account order.
+- [x] Dependency-aware retry selection; no automatic repeat of a successful Facebook publication to satisfy an Instagram retry.
+- [x] Instagram identity-bound credential keys, verified legacy migration, journaled identity replacement and recovery, pending-cleanup guards and public account coordinator interfaces.
+- [x] Duplicate account rejection, operation-scoped routing/configuration snapshot and protected progress callbacks.
+- [x] Remote media ID and album limit validation; Facebook albums use two to ten images.
+- [x] Unconfirmed final publication outcomes distinguished from ordinary failures; excluded from Retry Failed, with explicit destination-check guidance.
+- [x] ImageAttachment and PreparedImage field type validation; positive integer dimensions; finite positive aspect ratio bounds and supported output formats.
+- [x] Defensive copying and validation of destination profile mappings; default profile coverage for every publishing destination.
+- [x] Posts and Facebook content validation checks format, structural integrity, pixel decoding and Pillow pixel safety threshold; Facebook byte validation rejects invalid argument types and unsupported extensions.
+
+### Boundaries
+
+- [ ] Live Meta acceptance of Facebook-hosted signed URLs and required permissions. No external online hosting vendor is selected or required by the implemented assisted path.
+- [ ] Instagram-only unpublished Facebook upload and cleanup workflow; not implemented or approved for this checkpoint.
+- [ ] Persistent reconciliation of unconfirmed publications; current retry protection is operation/UI scoped, not durable duplicate prevention.
+- [ ] Remaining processing, filesystem ownership, cleanup and concurrency audits.
+
+A successful offline test suite does not establish live platform compatibility. Facebook CDN URLs can expire; Facebook may recompress images. Do not promise Instagram publication or independent Instagram retry from a prior receipt.
+
+### Verified checkpoint
+
+- Source archive: `SocialFlow_Python Pycharm(7).zip` (630 entries, 623 Python files, 295 `test_*.py` files, six Markdown files and `pyproject.toml`; CRC check passed).
+- Branch: `feature/instagram-integration`.
+- Code commit: `d3635b3bd6ac339be7356a09e28ce41a24fd41bc` — `fix(images): harden image validation and destination profiles`.
+- Push advanced `188c322` to `d3635b3`; developer confirmed matching HEAD and remote-tracking hashes and clean working tree before documentation edits.
+- Latest commit: 16 files, 1,394 insertions, 40 deletions; 251 additional passing tests relative to `188c322`.
+- Developer-reported final full regression: `QT_QPA_PLATFORM=offscreen pytest -q --tb=short` — **5,719 passed in 15.27s**. Facebook module: 855 passed; Facebook image validators: 90 passed (before final formatting cleanup). No failures or warnings reported in final run.
+- Documentation review is not a new test execution, desktop smoke test or live API verification.
+
+### Remaining roadmap
+
+| Phase | Status / scope |
+|---|---|
+| 25.9A–C | Complete: inventory, credential/architecture safety, publishing pipeline audit |
+| 25.9D-1–3 | Complete: image inventory, models, validation and destination profiles |
+| 25.9D-4 | Next: processing and conversion audit |
+| 25.9D-5 | Preparation, output ownership and failure cleanup |
+| 25.9D-6 | Publishing lifecycle and temporary files |
+| 25.9D-7 | Image selector and GUI |
+| 25.9D-8 | Image pipeline regression |
+| 25.9E | Publication history and persistence |
+| 25.9F | Security and architecture review |
+| 25.9G | Final offline regression |
+| 25.9H | Live-testing preparation, followed by controlled live verification and corrections |
+
+Do not expand the release scope before completing the agreed work. Live WordPress, Facebook and Instagram verification is planned at the end; Instagram account creation is deferred until that stage. Earlier WordPress live checks are historical and do not certify the current release. Instagram-only assisted upload, carousel/video/tag publishing and additional hosting backends are not approved implementations for this checkpoint.

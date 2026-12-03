@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
+> **Current checkpoint — December 4, 2026:** Phase 25.9D-3 complete. Facebook-assisted single-image Instagram publishing, identity-bound Instagram credentials, publication outcome safety and image validation/profile hardening are implemented and covered by offline tests. Branch `feature/instagram-integration`, pushed code commit `d3635b3bd6ac339be7356a09e28ce41a24fd41bc`; developer-reported full regression **5,719 passed in 15.27s**, clean diff and matching local/remote hashes. Next planned phase: 25.9D-4A (image processing and conversion inventory). Live end-to-end verification remains pending. Earlier dated sections are historical; the December 4 section below supersedes their status, defaults and next-step instructions.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1618,7 +1618,7 @@ during Phase 25.7.
 
 ---
 
-## 48. Unified Notifications, Verification Safety and AccountsPage Ownership — November 26, 2026
+## 48. Unified Notifications, Verification Safety and AccountsPage Ownership — November 26, 2026 (Historical)
 
 ### Shared notification boundary
 
@@ -1670,3 +1670,61 @@ The developer scanned 608 Python files for 12 obsolete namespaces before cleanup
 3. Plan actual public HTTPS hosting, credential/configuration handling, upload failure behavior and resource lifetime/cleanup; implement only the agreed backend in test-first increments. Default `UNCONFIGURED` must remain safe. No vendor or hosting strategy has been selected here.
 4. Perform controlled live Meta verification when credentials, hosting and permissions are available. Facebook live Page publication is separately pending. Do not equate mocked transport tests with live success.
 5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
+
+---
+
+## 49. December 4, 2026 — Publishing, Credential and Image Safety Architecture
+
+### Facebook-assisted Instagram publication
+
+`MainContent` selects `FACEBOOK_BACKED` at runtime and builds an operation-specific `PublicationOperationSnapshot` containing the router and assisted-mode flag. The configuration model's default remains `UNCONFIGURED`; external and self-hosted categories remain extension points, not deployed backends.
+
+`PublishPost` validates duplicate accounts and assisted dependencies before remote work, processes Facebook before Instagram, and returns results in original request order. `FacebookPublisher` returns a `FacebookPhotoPublicationReceipt`; the operation-local receipt tracker and `FacebookAssistedPublicationContext` connect it to the Instagram publisher. The factory creates a context-bound `FacebookBackedInstagramImageUrlProvider`, not a static registered instance. The provider checks account/Page/photo identity and the expected image path, reads the Facebook Page token through the credential store, retrieves the photo URL through `FacebookPublishingService`, and validates the trusted CDN URL. The Instagram service creates a container, polls readiness and performs final publication. Signed trusted Facebook CDN query parameters are supported; arbitrary query-bearing URLs are not accepted by that exception.
+
+The Facebook post remains published. Instagram failure does not roll back Facebook success. Assisted retry requires exactly one retry-eligible Facebook account and one original image; otherwise Instagram is excluded. No persistent receipt reuse or Instagram-only staging workflow is established. The URL check is syntactic/trust-policy validation, not proof of reachability or Meta acceptance.
+
+### Credential identity and recovery
+
+Instagram credential keys bind tokens to local account UUID and remote identity. Legacy migration and replacement are separate services; `UpdateInstagramAccountIdentity` preserves the UUID, records cleanup intents before staging a new token, persists replacement metadata, then removes obsolete credentials/intents. Incomplete identity repair discards unverified legacy tokens before metadata persistence. Recovery uses persisted identity to decide which journaled credentials to preserve; pending cleanup guards prevent unsafe use. Account GUI verification and credential revision guards remain in force. This is recoverable staging, not an atomic transaction spanning keyring and JSON. Public coordinator interfaces replace cross-component protected-member access.
+
+### Publication outcome boundary
+
+Final visible publication calls (Facebook text/published photo/album feed, Instagram media_publish, WordPress create_post) distinguish confirmed rejection from uncertain outcomes. Missing/invalid success IDs where required, transport failures, unexpected statuses and ambiguous server responses can produce `PublicationOutcomeUnknownError`. `ErrorClassifier`, `PublishResult.outcome_unknown` and `retry_eligible`, `BuildRetryRequest`, status presentation and notifications propagate that distinction. WordPress final creation uses HTTP status (201 success); its rejection classification is status-based. Facebook/Instagram structured rejection classification is more specific. Intermediate media upload/container operations retain their existing behavior. Do not delete staged remote media after an uncertain final publication merely to retry. Local persistence and cleanup failures remain separate from confirmed remote success.
+
+No durable unknown-outcome ledger, automatic reconciliation or prevention of a fresh manual submission is implemented. A subsequent retry of other accounts may replace the displayed previous results. Remote orphan media remain possible.
+
+### Image validation and profile contracts
+
+Under `modules/posts`, `ImageAttachment` requires a Path and supported extension/existing file; `PreparedImage` validates source, destination and path types without requiring output existence. `ImageDimensions` requires positive exact integers (not bool). `ImageProfile` requires dimensions, JPEG/PNG/WEBP output and finite positive ordered optional aspect ratios. `ImageProfileProvider` copies its dictionary and validates destination/profile types at construction and lookup. Default profile coverage is tested against the destination enum; defaults are application policy, not independently verified platform limits.
+
+`ImageValidator` verifies format against extension, runs Pillow verify and reopens for load, rejecting decompression warnings/errors. Facebook `FacebookImageValidator.validate` remains a metadata/path check; `validate_content` reads bytes and delegates to `validate_bytes`, which enforces immutable bytes, string extension, JPEG/PNG support, verify/load and format matching. Both validators convert Pillow pixel warnings/errors to ValueError without changing the configured global pixel threshold.
+
+Remaining risks: Python 3.12 warning filters are temporarily process-wide; Posts reopens a path that may change; full animated-frame validation is not guaranteed. Direct processing entry points, output ownership, collision/rollback and cleanup need the D-4–D-6 audits. No arbitrary new file-size limit or complete filesystem safety claim is made.
+
+### Verified checkpoint
+
+- Source archive: `SocialFlow_Python Pycharm(7).zip` (630 entries, 623 Python files, 295 `test_*.py` files, six Markdown files and `pyproject.toml`; CRC check passed).
+- Branch: `feature/instagram-integration`.
+- Code commit: `d3635b3bd6ac339be7356a09e28ce41a24fd41bc` — `fix(images): harden image validation and destination profiles`.
+- Push advanced `188c322` to `d3635b3`; developer confirmed matching HEAD and remote-tracking hashes and clean working tree before documentation edits.
+- Latest commit: 16 files, 1,394 insertions, 40 deletions; 251 additional passing tests relative to `188c322`.
+- Developer-reported final full regression: `QT_QPA_PLATFORM=offscreen pytest -q --tb=short` — **5,719 passed in 15.27s**. Facebook module: 855 passed; Facebook image validators: 90 passed (before final formatting cleanup). No failures or warnings reported in final run.
+- Documentation review is not a new test execution, desktop smoke test or live API verification.
+
+### Remaining roadmap
+
+| Phase | Status / scope |
+|---|---|
+| 25.9A–C | Complete: inventory, credential/architecture safety, publishing pipeline audit |
+| 25.9D-1–3 | Complete: image inventory, models, validation and destination profiles |
+| 25.9D-4 | Next: processing and conversion audit |
+| 25.9D-5 | Preparation, output ownership and failure cleanup |
+| 25.9D-6 | Publishing lifecycle and temporary files |
+| 25.9D-7 | Image selector and GUI |
+| 25.9D-8 | Image pipeline regression |
+| 25.9E | Publication history and persistence |
+| 25.9F | Security and architecture review |
+| 25.9G | Final offline regression |
+| 25.9H | Live-testing preparation, followed by controlled live verification and corrections |
+
+Do not expand the release scope before completing the agreed work. Live WordPress, Facebook and Instagram verification is planned at the end; Instagram account creation is deferred until that stage. Earlier WordPress live checks are historical and do not certify the current release. Instagram-only assisted upload, carousel/video/tag publishing and additional hosting backends are not approved implementations for this checkpoint.

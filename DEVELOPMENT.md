@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — November 26, 2026:** Unified application-wide notifications, AccountsPage restructuring, credential verification revision protection and legacy-directory cleanup are complete. Branch `feature/instagram-integration`, pushed code commit `fc0c17eeade59e4d4148e78b139ec3b93d9a8e5b`; developer reported **4,616 passed in 13.12s**, clean diff, successful desktop smoke check and matching local/remote hashes. Instagram provider composition is already implemented, but no concrete hosting backend is registered by default. Next: resume Instagram hosting implementation planning, not notification work. Live Meta publishing remains unverified. Earlier dated checkpoints and phase plans are historical; the final November 26 section supersedes them.
+> **Current checkpoint — December 4, 2026:** Phase 25.9D-3 complete. Facebook-assisted single-image Instagram publishing, identity-bound Instagram credentials, publication outcome safety and image validation/profile hardening are implemented and covered by offline tests. Branch `feature/instagram-integration`, pushed code commit `d3635b3bd6ac339be7356a09e28ce41a24fd41bc`; developer-reported full regression **5,719 passed in 15.27s**, clean diff and matching local/remote hashes. Next planned phase: 25.9D-4A (image processing and conversion inventory). Live end-to-end verification remains pending. Earlier dated sections are historical; the December 4 section below supersedes their status, defaults and next-step instructions.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -1324,7 +1324,7 @@ Phase 25.7 (concrete hosting or its security/configuration groundwork) has
 
 ---
 
-## 40. November 26, 2026 — Notification Milestone and Next Session
+## 40. November 26, 2026 — Notification Milestone and Next Session (Historical)
 
 - Source snapshot: `SocialFlow_Python Pycharm(20261126-194622).zip`.
 - Branch: `feature/instagram-integration`.
@@ -1368,3 +1368,70 @@ Relevant tests: `tests/application/test_notification.py`, `test_notification_man
 5. Defer dedicated architecture refinement until Instagram integration is complete. Do not reopen completed notification work or perform unrelated refactoring. No merge to `main` without explicit approval.
 
 Use the latest source, exact paths and unique FIND/REPLACE/INSERT snippets; for larger mechanical changes use complete guarded terminal Python scripts or downloadable scripts when requested. Back up before destructive changes, validate before applying, and wait for actual test results. Group related tests rather than multiplying tiny phases. Keep Markdown updates until the end of the coding day. Stage only reviewed files; AGENTS.md is local-only.
+
+---
+
+## 42. December 4, 2026 — Current Development Handoff
+
+### Verified checkpoint
+
+- Source archive: `SocialFlow_Python Pycharm(7).zip` (630 entries, 623 Python files, 295 `test_*.py` files, six Markdown files and `pyproject.toml`; CRC check passed).
+- Branch: `feature/instagram-integration`.
+- Code commit: `d3635b3bd6ac339be7356a09e28ce41a24fd41bc` — `fix(images): harden image validation and destination profiles`.
+- Push advanced `188c322` to `d3635b3`; developer confirmed matching HEAD and remote-tracking hashes and clean working tree before documentation edits.
+- Latest commit: 16 files, 1,394 insertions, 40 deletions; 251 additional passing tests relative to `188c322`.
+- Developer-reported final full regression: `QT_QPA_PLATFORM=offscreen pytest -q --tb=short` — **5,719 passed in 15.27s**. Facebook module: 855 passed; Facebook image validators: 90 passed (before final formatting cleanup). No failures or warnings reported in final run.
+- Documentation review is not a new test execution, desktop smoke test or live API verification.
+
+### Development milestones since November 26
+
+| Code checkpoint | Milestone |
+|---|---|
+| `14d7578e` / `fe2a0c11` | Facebook-assisted publishing and runtime default |
+| `2980c319` | Assisted dependency and retry validation |
+| `e597d55b` | Identity-bound Instagram credentials and secure identity replacement |
+| `166c15d2` | Public account coordinator interfaces |
+| `43698e25` | Publishing orchestration and credential validation |
+| `b8d124c` | Remote media IDs and album limits |
+| `188c322` | Unconfirmed publication and unsafe retry protection; 5,468 passing tests |
+| `d3635b3` | Image validation and destination profiles; 5,719 passing tests |
+
+### Reproduce and resume
+
+From the project root in the active `.venv` on Linux Mint:
+
+```bash
+QT_QPA_PLATFORM=offscreen pytest -q --tb=short
+QT_QPA_PLATFORM=offscreen pytest tests/modules/facebook -q --tb=short
+QT_QPA_PLATFORM=offscreen pytest tests/modules/facebook/services/test_facebook_image_validator.py tests/modules/facebook/services/test_facebook_image_validator_bytes.py -q --tb=short
+git diff --check
+git status --short
+git branch --show-current
+git log -1 --oneline
+```
+
+Next inspect `src/socialflow/modules/posts/services/image_processor.py`, `destination_image_processor.py` and corresponding tests under `tests/modules/posts/services/`. Review direct entry-point validation, conversion and resize behavior, decoding and concurrency before modifying code. Then inspect `image_preparation_service.py`, `prepared_image.py`, `publish_post.py` and GUI image selector in the subsequent phases. Preserve existing behavior unless a specific defect and test justify change. Do not restart completed provider or credential work.
+
+Use test-first RED/GREEN batches, exact paths and unique FIND/REPLACE anchors; group relevant regressions and wait for actual output. Full regression and clean diff are required before a meaningful checkpoint commit. Use terminal commands for simple file operations and PyCharm for manual code edits. No commit, push or merge without approval. Public documentation updates occur on explicit request; `AGENTS.md` is local-only.
+
+### Documentation-only commit procedure
+
+After replacing the root Markdown files, inspect `git status --short`, `git diff --check` and the documentation diff. Verify `AGENTS.md` is not tracked (`git ls-files -- AGENTS.md` should be empty). Stage only `README.md FEATURES.md DEVELOPMENT.md ARCHITECTURE.md DECISIONS.md`; inspect the staged diff and file list. Commit and push only after explicit approval. Do not use `git add .` for this update. No source changes are required by the documentation update.
+
+### Remaining roadmap
+
+| Phase | Status / scope |
+|---|---|
+| 25.9A–C | Complete: inventory, credential/architecture safety, publishing pipeline audit |
+| 25.9D-1–3 | Complete: image inventory, models, validation and destination profiles |
+| 25.9D-4 | Next: processing and conversion audit |
+| 25.9D-5 | Preparation, output ownership and failure cleanup |
+| 25.9D-6 | Publishing lifecycle and temporary files |
+| 25.9D-7 | Image selector and GUI |
+| 25.9D-8 | Image pipeline regression |
+| 25.9E | Publication history and persistence |
+| 25.9F | Security and architecture review |
+| 25.9G | Final offline regression |
+| 25.9H | Live-testing preparation, followed by controlled live verification and corrections |
+
+Do not expand the release scope before completing the agreed work. Live WordPress, Facebook and Instagram verification is planned at the end; Instagram account creation is deferred until that stage. Earlier WordPress live checks are historical and do not certify the current release. Instagram-only assisted upload, carousel/video/tag publishing and additional hosting backends are not approved implementations for this checkpoint.
