@@ -1,3 +1,4 @@
+from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 from typing import Any, Mapping
 from urllib.error import URLError
 
@@ -133,6 +134,9 @@ def test_rejects_unexpected_http_status(status: int) -> None:
         TimeoutError("secret-token"),
         URLError("secret-token"),
         OSError("secret-token"),
+        IncompleteRead(b"secret-token"),
+        BadStatusLine("secret-token"),
+        RemoteDisconnected("secret-token"),
     ],
 )
 def test_get_network_failures_are_safe(
@@ -161,6 +165,9 @@ def test_get_network_failures_are_safe(
         TimeoutError("secret-token"),
         URLError("secret-token"),
         OSError("secret-token"),
+        IncompleteRead(b"secret-token"),
+        BadStatusLine("secret-token"),
+        RemoteDisconnected("secret-token"),
     ],
 )
 def test_post_network_failures_are_safe(

@@ -12,6 +12,9 @@ from socialflow.modules.posts.components.publishing_error_formatter import (
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
 )
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 
 
 @pytest.mark.parametrize(
@@ -101,4 +104,37 @@ def test_formats_facebook_api_errors(
     formatted = PublishingErrorFormatter.format(result)
 
     assert formatted == expected_message
+    assert "secret-token-123" not in formatted
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+        PublishingDestination.WORDPRESS,
+    ],
+)
+def test_formats_uncertain_publication_outcome(
+    destination: PublishingDestination,
+) -> None:
+    account = Account(
+        name="Publishing account",
+        destination=destination,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=False,
+        error=PublicationOutcomeUnknownError(
+            "Sensitive diagnostic: secret-token-123"
+        ),
+    )
+
+    formatted = PublishingErrorFormatter.format(result)
+
+    assert formatted == (
+        "Publication could not be confirmed. "
+        "Check the destination account before publishing again "
+        "to avoid duplicate posts."
+    )
     assert "secret-token-123" not in formatted

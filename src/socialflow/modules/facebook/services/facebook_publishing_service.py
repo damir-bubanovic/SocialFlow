@@ -1,6 +1,9 @@
 import json
+from http.client import HTTPException
 
-
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
 )
@@ -25,8 +28,8 @@ class FacebookPublishingService:
     """Publish text posts and photos to a Facebook Page."""
 
     def __init__(
-        self,
-        client: FacebookGraphClient,
+            self,
+            client: FacebookGraphClient,
     ) -> None:
         if not isinstance(client, FacebookGraphClient):
             raise ValueError(
@@ -34,6 +37,19 @@ class FacebookPublishingService:
             )
 
         self._client = client
+
+    @staticmethod
+    def _is_publication_outcome_unknown(
+            error: FacebookApiError,
+    ) -> bool:
+        status = error.status_code
+
+        return (
+                status is None
+                or status == 408
+                or not 400 <= status < 500
+                or error.code is None
+        )
 
     def publish_photo(
         self,
@@ -112,16 +128,34 @@ class FacebookPublishingService:
         upload_filename = f"facebook-photo{upload_extension}"
 
         # The multipart encoder enforces the final encoded-body limit.
-        response = self._client.post_multipart(
-            path=f"{page_id}/photos",
-            access_token=access_token,
-            fields={
-                "caption": caption,
-                "published": "true" if published else "false",
-            },
-            filename=upload_filename,
-            image_data=image_data,
-        )
+        try:
+            response = self._client.post_multipart(
+                path=f"{page_id}/photos",
+                access_token=access_token,
+                fields={
+                    "caption": caption,
+                    "published": "true" if published else "false",
+                },
+                filename=upload_filename,
+                image_data=image_data,
+            )
+        except FacebookApiError as error:
+            if (
+                published
+                and self._is_publication_outcome_unknown(error)
+            ):
+                raise PublicationOutcomeUnknownError(
+                    "Facebook photo publication could not be confirmed."
+                ) from None
+
+            raise
+        except HTTPException:
+            if published:
+                raise PublicationOutcomeUnknownError(
+                    "Facebook photo publication could not be confirmed."
+                ) from None
+
+            raise
 
         photo_id = response.get("id")
 
@@ -130,6 +164,11 @@ class FacebookPublishingService:
                 or not photo_id.strip().isascii()
                 or not photo_id.strip().isdecimal()
         ):
+            if published:
+                raise PublicationOutcomeUnknownError(
+                    "Facebook did not return a valid photo ID."
+                )
+
             raise ValueError(
                 "Facebook did not return a valid photo ID."
             )
@@ -255,16 +294,28 @@ class FacebookPublishingService:
         if not isinstance(message, str) or not message.strip():
             raise ValueError("A non-empty post message is required.")
 
-        response = self._client.post(
-            path=f"{page_id}/feed",
-            access_token=access_token,
-            params={"message": message},
-        )
+        try:
+            response = self._client.post(
+                path=f"{page_id}/feed",
+                access_token=access_token,
+                params={"message": message},
+            )
+        except FacebookApiError as error:
+            if self._is_publication_outcome_unknown(error):
+                raise PublicationOutcomeUnknownError(
+                    "Facebook text publication could not be confirmed."
+                ) from None
+
+            raise
+        except HTTPException:
+            raise PublicationOutcomeUnknownError(
+                "Facebook text publication could not be confirmed."
+            ) from None
 
         post_id = response.get("id")
 
         if not isinstance(post_id, str) or not post_id.strip():
-            raise ValueError(
+            raise PublicationOutcomeUnknownError(
                 "Facebook did not return a valid post ID."
             )
 
@@ -425,16 +476,28 @@ class FacebookPublishingService:
                 separators=(",", ":"),
             )
 
-        response = self._client.post(
-            path=f"{page_id}/feed",
-            access_token=access_token,
-            params=params,
-        )
+        try:
+            response = self._client.post(
+                path=f"{page_id}/feed",
+                access_token=access_token,
+                params=params,
+            )
+        except FacebookApiError as error:
+            if self._is_publication_outcome_unknown(error):
+                raise PublicationOutcomeUnknownError(
+                    "Facebook album publication could not be confirmed."
+                ) from None
+
+            raise
+        except HTTPException:
+            raise PublicationOutcomeUnknownError(
+                "Facebook album publication could not be confirmed."
+            ) from None
 
         post_id = response.get("id")
 
         if not isinstance(post_id, str) or not post_id.strip():
-            raise ValueError(
+            raise PublicationOutcomeUnknownError(
                 "Facebook did not return a valid post ID."
             )
 

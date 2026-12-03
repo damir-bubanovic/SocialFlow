@@ -6,6 +6,9 @@ from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.modules.posts.services.build_retry_request import (
     BuildRetryRequest,
 )
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.language import Language
@@ -325,3 +328,110 @@ def test_retry_request_validates_facebook_assisted_dependency_boundaries(
     assert retry_request is not None
     assert retry_request.post is request.post
     assert retry_request.accounts == expected_accounts
+
+@pytest.mark.parametrize("uncertain_index", [0, 1])
+def test_retry_excludes_uncertain_publication(
+    uncertain_index: int,
+) -> None:
+    request = create_request()
+
+    results = tuple(
+        PublishResult(
+            account=account,
+            succeeded=False,
+            error=(
+                PublicationOutcomeUnknownError(
+                    "Remote publication could not be confirmed."
+                )
+                if index == uncertain_index
+                else RuntimeError("Publishing failed.")
+            ),
+        )
+        for index, account in enumerate(request.accounts)
+    )
+
+    retry_request = BuildRetryRequest.execute(request, results)
+
+    assert retry_request is not None
+    assert retry_request.post is request.post
+    assert retry_request.accounts == (
+        request.accounts[1 - uncertain_index],
+    )
+
+
+def test_retry_is_none_when_all_outcomes_are_uncertain() -> None:
+    request = create_request()
+
+    results = tuple(
+        PublishResult(
+            account=account,
+            succeeded=False,
+            error=PublicationOutcomeUnknownError(
+                "Remote publication could not be confirmed."
+            ),
+        )
+        for account in request.accounts
+    )
+
+    assert BuildRetryRequest.execute(request, results) is None
+
+
+def test_uncertain_facebook_blocks_assisted_instagram_retry(
+    tmp_path: Path,
+) -> None:
+    image_path = tmp_path / "photo.jpg"
+    image_path.touch()
+
+    facebook = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    instagram = Account(
+        name="Main Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    wordpress = Account(
+        name="Main WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    request = PublishRequest(
+        post=Post(
+            text="Retry safety test",
+            language=Language.ENGLISH,
+            images=(ImageAttachment(path=image_path),),
+        ),
+        accounts=(instagram, facebook, wordpress),
+    )
+
+    results = (
+        PublishResult(
+            account=facebook,
+            succeeded=False,
+            error=PublicationOutcomeUnknownError(
+                "Facebook publication could not be confirmed."
+            ),
+        ),
+        PublishResult(
+            account=instagram,
+            succeeded=False,
+            error=RuntimeError("Facebook dependency unavailable."),
+        ),
+        PublishResult(
+            account=wordpress,
+            succeeded=False,
+            error=RuntimeError("WordPress publishing failed."),
+        ),
+    )
+
+    retry_request = BuildRetryRequest.execute(
+        request,
+        results,
+        facebook_assisted_instagram=True,
+    )
+
+    assert retry_request is not None
+    assert retry_request.post is request.post
+    assert retry_request.accounts == (wordpress,)

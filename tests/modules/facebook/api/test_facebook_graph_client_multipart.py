@@ -1,6 +1,4 @@
-
-"""Tests for Graph API multipart image uploads."""
-
+from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 from typing import Mapping
 from urllib.error import URLError
 
@@ -158,6 +156,9 @@ def test_multipart_rejects_invalid_tokens(token: str | None) -> None:
         TimeoutError("timeout"),
         URLError("connection failed"),
         OSError("network unavailable"),
+        IncompleteRead(b"secret-token"),
+        BadStatusLine("secret-token"),
+        RemoteDisconnected("secret-token"),
     ],
 )
 def test_multipart_network_failures_are_transient(

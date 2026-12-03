@@ -3,6 +3,7 @@ import re
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlencode
+from http.client import HTTPException
 
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
@@ -87,7 +88,7 @@ class FacebookGraphClient:
                 },
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise FacebookApiError(
                 message="Facebook network request failed.",
                 is_transient=True,
@@ -132,7 +133,7 @@ class FacebookGraphClient:
                 body=body,
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise FacebookApiError(
                 message="Facebook network request failed.",
                 is_transient=True,
@@ -166,7 +167,7 @@ class FacebookGraphClient:
                 },
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise FacebookApiError(
                 message="Facebook network request failed.",
                 is_transient=True,
@@ -211,7 +212,7 @@ class FacebookGraphClient:
                 body=payload.body,
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise FacebookApiError(
                 message="Facebook network request failed.",
                 is_transient=True,

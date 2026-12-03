@@ -9,3 +9,6 @@ class PublisherNotConfiguredError(PublishingError):
 
 class ImagePreparationNotConfiguredError(PublishingError, RuntimeError):
     """Raised when image publishing is attempted without image preparation."""
+
+class PublicationOutcomeUnknownError(PublishingError):
+    """Raised when remote publication success cannot be determined."""

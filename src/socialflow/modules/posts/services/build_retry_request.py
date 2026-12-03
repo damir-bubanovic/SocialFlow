@@ -14,16 +14,16 @@ class BuildRetryRequest:
         facebook_assisted_instagram: bool = False,
     ) -> PublishRequest | None:
         """Return a retry request containing eligible failed accounts."""
-        failed_accounts = {
+        retry_eligible_accounts = {
             result.account
             for result in results
-            if not result.succeeded
+            if result.retry_eligible
         }
 
         accounts_to_retry = tuple(
             account
             for account in original_request.accounts
-            if account in failed_accounts
+            if account in retry_eligible_accounts
         )
 
         if facebook_assisted_instagram:

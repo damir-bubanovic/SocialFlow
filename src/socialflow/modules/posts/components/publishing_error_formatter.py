@@ -16,6 +16,13 @@ class PublishingErrorFormatter:
         """Return a safe message for a publishing result."""
         error = result.error
 
+        if result.outcome_unknown:
+            return (
+                "Publication could not be confirmed. "
+                "Check the destination account before publishing again "
+                "to avoid duplicate posts."
+            )
+
         if isinstance(error, FacebookApiError):
             if error.code == 190:
                 return (

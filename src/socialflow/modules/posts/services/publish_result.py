@@ -25,3 +25,16 @@ class PublishResult:
             return None
 
         return ErrorClassifier.classify(self.error)
+
+    @property
+    def outcome_unknown(self) -> bool:
+        """Return whether remote publication could not be confirmed."""
+        return (
+            not self.succeeded
+            and self.error_category is ErrorCategory.OUTCOME_UNKNOWN
+        )
+
+    @property
+    def retry_eligible(self) -> bool:
+        """Return whether this publication is eligible for retry."""
+        return not self.succeeded and not self.outcome_unknown

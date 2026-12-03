@@ -33,6 +33,12 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.posts.services.error_classifier import (
     ErrorCategory,
 )
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
+from socialflow.modules.posts.services.build_retry_request import (
+    BuildRetryRequest,
+)
 
 
 def test_facebook_text_publishing_end_to_end() -> None:
@@ -189,6 +195,8 @@ def test_facebook_api_rejection_returns_failed_result() -> None:
     assert result.succeeded is False
     assert isinstance(result.error, FacebookApiError)
     assert result.error_category is ErrorCategory.PERMANENT
+    assert result.outcome_unknown is False
+    assert result.retry_eligible is True
 
     transport.post.assert_called_once()
     credential_store.get.assert_called_once_with(
@@ -196,7 +204,7 @@ def test_facebook_api_rejection_returns_failed_result() -> None:
     )
 
 
-def test_facebook_transient_api_failure_returns_transient_result() -> None:
+def test_facebook_transient_api_failure_returns_unconfirmed_result() -> None:
     account = Account(
         name="Temporary Failure Facebook Page",
         destination=PublishingDestination.FACEBOOK,
@@ -260,10 +268,18 @@ def test_facebook_transient_api_failure_returns_transient_result() -> None:
 
     assert result.account is account
     assert result.succeeded is False
-    assert isinstance(result.error, FacebookApiError)
-    assert result.error.status_code == 503
-    assert result.error.is_transient is True
-    assert result.error_category is ErrorCategory.TRANSIENT
+    assert isinstance(
+        result.error,
+        PublicationOutcomeUnknownError,
+    )
+    assert result.error_category is ErrorCategory.OUTCOME_UNKNOWN
+    assert result.outcome_unknown is True
+    assert result.retry_eligible is False
+
+    assert BuildRetryRequest.execute(
+        original_request=request,
+        results=results,
+    ) is None
 
     transport.post.assert_called_once()
     credential_store.get.assert_called_once_with(

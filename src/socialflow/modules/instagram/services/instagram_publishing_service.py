@@ -3,13 +3,20 @@ import math
 import re
 import time
 from collections.abc import Callable
+from http.client import HTTPException
 from urllib.parse import urlsplit
 
 from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
     is_trusted_facebook_cdn_url,
 )
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
 )
 
 
@@ -18,6 +25,19 @@ class InstagramPublishingService:
 
     def __init__(self, graph_client: InstagramGraphClient) -> None:
         self._graph_client = graph_client
+
+    @staticmethod
+    def _is_publication_outcome_unknown(
+            error: InstagramApiError,
+    ) -> bool:
+        status = error.status_code
+
+        return (
+                status is None
+                or status == 408
+                or not 400 <= status < 500
+                or error.code is None
+        )
 
     def create_image_container(
         self,
@@ -213,13 +233,25 @@ class InstagramPublishingService:
                 "before publishing."
             )
 
-        response = self._graph_client.post(
-            path=f"{normalized_user_id}/media_publish",
-            access_token=normalized_access_token,
-            params={
-                "creation_id": normalized_container_id,
-            },
-        )
+        try:
+            response = self._graph_client.post(
+                path=f"{normalized_user_id}/media_publish",
+                access_token=normalized_access_token,
+                params={
+                    "creation_id": normalized_container_id,
+                },
+            )
+        except InstagramApiError as error:
+            if self._is_publication_outcome_unknown(error):
+                raise PublicationOutcomeUnknownError(
+                    "Instagram publication could not be confirmed."
+                ) from None
+
+            raise
+        except HTTPException:
+            raise PublicationOutcomeUnknownError(
+                "Instagram publication could not be confirmed."
+            ) from None
 
         media_id = response.get("id")
 
@@ -227,7 +259,7 @@ class InstagramPublishingService:
             not isinstance(media_id, str)
             or not re.fullmatch(r"[0-9]+", media_id.strip())
         ):
-            raise ValueError(
+            raise PublicationOutcomeUnknownError(
                 "Instagram API response is missing a valid media ID."
             )
 

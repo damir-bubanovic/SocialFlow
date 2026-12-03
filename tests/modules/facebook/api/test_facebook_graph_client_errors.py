@@ -1,7 +1,8 @@
-
+from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 import json
 from typing import Mapping
 from urllib.error import URLError
+from unittest.mock import Mock
 
 import pytest
 
@@ -197,6 +198,9 @@ def test_graph_error_inside_successful_http_response() -> None:
         TimeoutError("timeout with secret-token"),
         URLError("network error with secret-token"),
         ConnectionError("connection failed with secret-token"),
+        IncompleteRead(b"secret-token"),
+        BadStatusLine("secret-token"),
+        RemoteDisconnected("secret-token"),
     ],
 )
 def test_network_failures_are_safe_and_transient(
@@ -313,3 +317,47 @@ def test_graph_error_ignores_invalid_optional_fields() -> None:
     assert exc_info.value.subcode is None
     assert exc_info.value.error_type is None
     assert exc_info.value.is_transient is False
+
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        IncompleteRead(b"secret-token"),
+        BadStatusLine("secret-token"),
+        RemoteDisconnected("secret-token"),
+    ],
+)
+def test_delete_network_failures_are_safe_and_transient(
+    failure: Exception,
+) -> None:
+    transport = Mock(spec=FacebookHttpTransport)
+    transport.delete.side_effect = failure
+
+    client = FacebookGraphClient(
+        "v24.0",
+        transport=transport,
+    )
+
+    with pytest.raises(FacebookApiError) as caught:
+        client.delete(
+            path="123456789",
+            access_token="secret-token",
+        )
+
+    error = caught.value
+
+    assert error.is_transient is True
+    assert error.status_code is None
+    assert error.code is None
+    assert error.subcode is None
+    assert error.__cause__ is None
+    assert error.__suppress_context__ is True
+
+    assert "secret-token" not in str(error)
+    assert "secret-token" not in repr(error)
+    assert "secret-token" not in error.message
+
+    transport.delete.assert_called_once()
+    transport.get.assert_not_called()
+    transport.post.assert_not_called()

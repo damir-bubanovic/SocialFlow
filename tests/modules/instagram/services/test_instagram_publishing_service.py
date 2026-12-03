@@ -1,9 +1,16 @@
 from collections.abc import Callable
+from http.client import IncompleteRead
 from typing import cast
 from unittest.mock import Mock, call
 
 import pytest
 
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
@@ -492,7 +499,10 @@ def test_publish_media_container_rejects_invalid_response(
 
     service = InstagramPublishingService(client)
 
-    with pytest.raises(ValueError, match="media ID"):
+    with pytest.raises(
+            PublicationOutcomeUnknownError,
+            match="media ID",
+    ):
         service.publish_media_container(
             instagram_user_id="123456789",
             container_id="17890000000000001",
@@ -529,33 +539,54 @@ def test_publish_media_container_propagates_status_api_error() -> None:
     client.post.assert_not_called()
 
 
-def test_publish_media_container_propagates_publish_api_error() -> None:
-    from socialflow.modules.instagram.api.instagram_api_error import (
-        InstagramApiError,
-    )
-
+@pytest.mark.parametrize(
+    "status_code,code",
+    [
+        (None, None),
+        (500, 2),
+        (502, None),
+        (503, 4),
+        (504, None),
+        (408, None),
+        (200, None),
+        (200, 100),
+        (201, None),
+        (400, None),
+        (401, None),
+        (403, None),
+        (429, None),
+    ],
+)
+def test_publish_media_container_reports_uncertain_api_outcome(
+    status_code: int | None,
+    code: int | None,
+) -> None:
     client = Mock(spec=InstagramGraphClient)
     client.get.return_value = {"status_code": "FINISHED"}
 
-    error = InstagramApiError(
-        message="Publishing failed.",
-        status_code=500,
-        is_transient=True,
+    client.post.side_effect = InstagramApiError(
+        message="Sensitive diagnostic: secret-access-token",
+        status_code=status_code,
+        code=code,
     )
-    client.post.side_effect = error
 
     service = InstagramPublishingService(client)
 
-    with pytest.raises(InstagramApiError) as caught:
+    with pytest.raises(PublicationOutcomeUnknownError) as caught:
         service.publish_media_container(
             instagram_user_id="123456789",
             container_id="17890000000000001",
-            access_token="test-access-token",
+            access_token="secret-access-token",
         )
 
-    assert caught.value is error
+    assert "secret-access-token" not in str(caught.value)
+
     client.get.assert_called_once()
-    client.post.assert_called_once()
+    client.post.assert_called_once_with(
+        path="123456789/media_publish",
+        access_token="secret-access-token",
+        params={"creation_id": "17890000000000001"},
+    )
 
 
 def test_publish_image_success() -> None:
@@ -703,12 +734,9 @@ def test_publish_image_propagates_status_api_error() -> None:
     client.post.assert_called_once()
 
 
-def test_publish_image_propagates_publish_api_error() -> None:
-    from socialflow.modules.instagram.api.instagram_api_error import (
-        InstagramApiError,
-    )
-
+def test_publish_image_reports_uncertain_publication() -> None:
     client = Mock(spec=InstagramGraphClient)
+
     error = InstagramApiError(
         message="Publishing failed.",
         status_code=500,
@@ -723,15 +751,13 @@ def test_publish_image_propagates_publish_api_error() -> None:
 
     service = InstagramPublishingService(client)
 
-
-    with pytest.raises(InstagramApiError) as caught:
+    with pytest.raises(PublicationOutcomeUnknownError):
         service.publish_image(
             instagram_user_id="123456789",
             access_token="test-access-token",
             image_url="https://example.com/photo.jpg",
         )
 
-    assert caught.value is error
     assert client.get.call_count == 2
     assert client.post.call_count == 2
 
@@ -1364,3 +1390,63 @@ def test_publish_image_rejects_invalid_sleep_before_api() -> None:
 
     client.get.assert_not_called()
     client.post.assert_not_called()
+
+
+
+@pytest.mark.parametrize(
+    "status_code,code",
+    [
+        (400, 100),
+        (401, 190),
+        (403, 200),
+        (429, 4),
+    ],
+)
+def test_publish_media_container_preserves_confirmed_api_rejection(
+    status_code: int,
+    code: int,
+) -> None:
+    client = Mock(spec=InstagramGraphClient)
+    client.get.return_value = {"status_code": "FINISHED"}
+
+    error = InstagramApiError(
+        message="Instagram publication rejected.",
+        status_code=status_code,
+        code=code,
+    )
+
+    client.post.side_effect = error
+
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(InstagramApiError) as caught:
+        service.publish_media_container(
+            instagram_user_id="123456789",
+            container_id="17890000000000001",
+            access_token="test-access-token",
+        )
+
+    assert caught.value is error
+    assert caught.value.status_code == status_code
+    assert caught.value.code == code
+
+    client.get.assert_called_once()
+    client.post.assert_called_once()
+
+
+def test_publish_media_container_reports_interrupted_response() -> None:
+    client = Mock(spec=InstagramGraphClient)
+    client.get.return_value = {"status_code": "FINISHED"}
+    client.post.side_effect = IncompleteRead(b'{"id":')
+
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(PublicationOutcomeUnknownError):
+        service.publish_media_container(
+            instagram_user_id="123456789",
+            container_id="17890000000000001",
+            access_token="test-access-token",
+        )
+
+    client.get.assert_called_once()
+    client.post.assert_called_once()

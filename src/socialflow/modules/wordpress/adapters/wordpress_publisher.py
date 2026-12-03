@@ -1,8 +1,12 @@
 import logging
 from html import escape
+from http.client import HTTPException
 from urllib.parse import urlsplit
 
 from socialflow.application.credentials.credential_store import CredentialStore
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publisher import Publisher
 from socialflow.modules.accounts.models.account import Account
@@ -136,17 +140,36 @@ class WordPressPublisher(Publisher):
 
             raise
 
-        status = self._post_client.create_post(
-            site_url=config.site_url,
-            username=config.username,
-            application_password=password,
-            content=content,
-            tags=tag_ids,
-            title=post.source.title.strip(),
-            categories=post.source.category_ids,
-        )
+        # Keep final publication outside the media cleanup block.
+        # Uploaded media may belong to a successfully created post.
+        try:
+            status = self._post_client.create_post(
+                site_url=config.site_url,
+                username=config.username,
+                application_password=password,
+                content=content,
+                tags=tag_ids,
+                title=post.source.title.strip(),
+                categories=post.source.category_ids,
+            )
+        except (OSError, HTTPException):
+            raise PublicationOutcomeUnknownError(
+                "WordPress publication could not be confirmed."
+            ) from None
 
-        if status != 201:
+        if type(status) is not int:
+            raise PublicationOutcomeUnknownError(
+                "WordPress returned an invalid publication status."
+            )
+
+        if status == 201:
+            return
+
+        if 400 <= status < 500 and status != 408:
             raise RuntimeError(
                 f"WordPress publishing failed (HTTP {status})."
             )
+
+        raise PublicationOutcomeUnknownError(
+            "WordPress publication could not be confirmed."
+        )

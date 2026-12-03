@@ -1,3 +1,5 @@
+from http.client import IncompleteRead, RemoteDisconnected
+from urllib.error import URLError
 from types import SimpleNamespace
 from unittest.mock import Mock
 from pathlib import Path
@@ -6,6 +8,9 @@ import pytest
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.wordpress.adapters.wordpress_publisher import (
     WordPressPublisher,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
 )
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.models.language import Language
@@ -130,11 +135,22 @@ def test_missing_application_password():
     client.create_post.assert_not_called()
 
 
-def test_rejects_http_failure():
-    publisher, credentials, client = make_publisher(status=401)
+@pytest.mark.parametrize(
+    "status_code",
+    [400, 401, 403, 404, 409, 422, 429],
+)
+def test_rejects_http_failure(status_code: int) -> None:
+    publisher, _, client = make_publisher(status=status_code)
 
-    with pytest.raises(RuntimeError, match="HTTP 401"):
+    with pytest.raises(
+        RuntimeError,
+        match=f"HTTP {status_code}",
+    ):
         publisher.publish(make_post())
+
+    client.create_post.assert_called_once()
+    client.upload_media.assert_not_called()
+    client.delete_media.assert_not_called()
 
 
 def test_rejects_insecure_wordpress_url():
@@ -605,7 +621,20 @@ def test_does_not_delete_media_after_successful_publishing():
 
     client.delete_media.assert_not_called()
 
-def test_does_not_delete_media_when_post_creation_raises():
+@pytest.mark.parametrize(
+    "network_error",
+    [
+        OSError("Connection lost while creating WordPress post."),
+        TimeoutError("Request timed out."),
+        ConnectionResetError("Connection reset."),
+        RemoteDisconnected("Remote connection closed."),
+        IncompleteRead(b'{"id":'),
+        URLError("Network unavailable."),
+    ],
+)
+def test_does_not_delete_media_when_post_creation_raises(
+    network_error: Exception,
+) -> None:
     publisher, credentials, client = make_publisher()
 
     image = Mock()
@@ -625,14 +654,9 @@ def test_does_not_delete_media_when_post_creation_raises():
         source_url="https://example.com/uploads/photo.jpg",
     )
 
-    client.create_post.side_effect = OSError(
-        "Connection lost while creating WordPress post."
-    )
+    client.create_post.side_effect = network_error
 
-    with pytest.raises(
-        OSError,
-        match="Connection lost while creating WordPress post",
-    ):
+    with pytest.raises(PublicationOutcomeUnknownError):
         publisher.publish(post)
 
     client.upload_media.assert_called_once()
@@ -640,12 +664,26 @@ def test_does_not_delete_media_when_post_creation_raises():
     client.delete_media.assert_not_called()
 
 @pytest.mark.parametrize(
-    "status_code",
-    [400, 401, 403, 500],
+    "status_code,expected_error",
+    [
+        (400, RuntimeError),
+        (401, RuntimeError),
+        (403, RuntimeError),
+        (429, RuntimeError),
+        (408, PublicationOutcomeUnknownError),
+        (500, PublicationOutcomeUnknownError),
+        (502, PublicationOutcomeUnknownError),
+        (503, PublicationOutcomeUnknownError),
+        (504, PublicationOutcomeUnknownError),
+        (200, PublicationOutcomeUnknownError),
+        (202, PublicationOutcomeUnknownError),
+        (302, PublicationOutcomeUnknownError),
+    ],
 )
 def test_does_not_delete_media_when_post_creation_returns_error(
-    status_code,
-):
+    status_code: int,
+    expected_error: type[Exception],
+) -> None:
     publisher, credentials, client = make_publisher()
 
     image = Mock()
@@ -667,10 +705,7 @@ def test_does_not_delete_media_when_post_creation_returns_error(
 
     client.create_post.return_value = status_code
 
-    with pytest.raises(
-        RuntimeError,
-        match=f"WordPress publishing failed \\(HTTP {status_code}\\)",
-    ):
+    with pytest.raises(expected_error):
         publisher.publish(post)
 
     client.upload_media.assert_called_once()
@@ -1075,3 +1110,90 @@ def test_publisher_passes_empty_categories_by_default():
     publisher.publish(make_post())
 
     assert client.create_post.call_args.kwargs["categories"] == ()
+
+
+
+@pytest.mark.parametrize(
+    "status_code",
+    [
+        100,
+        200,
+        202,
+        204,
+        301,
+        302,
+        307,
+        308,
+        408,
+        500,
+        502,
+        503,
+        504,
+        599,
+        99,
+        600,
+        None,
+        True,
+        False,
+        "201",
+        201.0,
+        "secret-application-password",
+    ],
+)
+def test_reports_uncertain_publication_status(
+    status_code: object,
+) -> None:
+    publisher, _, client = make_publisher()
+
+    client.create_post.return_value = status_code
+
+    with pytest.raises(PublicationOutcomeUnknownError) as caught:
+        publisher.publish(make_post())
+
+    assert "secret-application-password" not in str(caught.value)
+
+    client.create_post.assert_called_once()
+    client.upload_media.assert_not_called()
+    client.delete_media.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "network_error",
+    [
+        TimeoutError("secret-application-password"),
+        ConnectionResetError("secret-application-password"),
+        RemoteDisconnected("secret-application-password"),
+        IncompleteRead(b"secret-application-password"),
+        URLError("secret-application-password"),
+    ],
+)
+def test_reports_uncertain_publication_network_outcome(
+    network_error: Exception,
+) -> None:
+    publisher, _, client = make_publisher()
+
+    client.create_post.side_effect = network_error
+
+    with pytest.raises(PublicationOutcomeUnknownError) as caught:
+        publisher.publish(make_post())
+
+    assert "secret-application-password" not in str(caught.value)
+
+    client.create_post.assert_called_once()
+    client.upload_media.assert_not_called()
+    client.delete_media.assert_not_called()
+
+
+def test_preserves_publication_validation_error() -> None:
+    publisher, _, client = make_publisher()
+
+    error = ValueError("Invalid WordPress category IDs.")
+    client.create_post.side_effect = error
+
+    with pytest.raises(ValueError) as caught:
+        publisher.publish(make_post())
+
+    assert caught.value is error
+
+    client.create_post.assert_called_once()
+    client.delete_media.assert_not_called()

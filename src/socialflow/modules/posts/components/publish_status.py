@@ -31,7 +31,12 @@ class PublishStatus(QLabel):
         lines = []
 
         for result in results:
-            outcome = "Published" if result.succeeded else "Failed"
+            if result.succeeded:
+                outcome = "Published"
+            elif result.outcome_unknown:
+                outcome = "Unconfirmed"
+            else:
+                outcome = "Failed"
 
             if result.succeeded and result.persistence_error is not None:
                 outcome = (
@@ -47,10 +52,14 @@ class PublishStatus(QLabel):
 
         self.setText("\n".join(lines))
 
-        if any(not result.succeeded for result in results):
+        if any(
+            not result.succeeded and not result.outcome_unknown
+            for result in results
+        ):
             self.setProperty("status", "error")
         elif any(
-            result.persistence_error is not None
+            result.outcome_unknown
+            or result.persistence_error is not None
             for result in results
         ):
             self.setProperty("status", "warning")

@@ -54,6 +54,9 @@ from socialflow.modules.posts.models.remote_tag import RemoteTag
 from socialflow.modules.posts.components.remote_media_selection_dialog import (
     RemoteMediaSelectionDialog,
 )
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 
 
 class InMemoryAccountRepository(AccountRepository):
@@ -6975,5 +6978,226 @@ def test_posts_page_displays_instagram_retry_restriction(
         )
 
         assert page._last_publish_results == results
+    finally:
+        page.shutdown()
+
+def test_publish_progress_displays_uncertain_outcome(qtbot):
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        account = page.post_editor.destination_selector._accounts[0]
+
+        result = PublishResult(
+            account=account,
+            succeeded=False,
+            error=PublicationOutcomeUnknownError(
+                "Sensitive diagnostic: secret-token"
+            ),
+        )
+
+        page._publishing_completed = 0
+        page._publishing_total = 1
+
+        page._on_publish_progress(result)
+
+        assert page._publishing_completed == 1
+        assert (
+            f"{account.name} — Unconfirmed"
+            in page.publish_status.text()
+        )
+        assert "Failed" not in page.publish_status.text()
+        assert "secret-token" not in page.publish_status.text()
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize(
+    ("succeeded", "failed", "unconfirmed"),
+    [
+        (0, 0, 1),
+        (1, 0, 1),
+        (0, 1, 1),
+        (1, 1, 1),
+        (0, 0, 2),
+    ],
+)
+def test_publishing_notification_reports_uncertain_outcomes(
+    qtbot,
+    succeeded: int,
+    failed: int,
+    unconfirmed: int,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    total = succeeded + failed + unconfirmed
+
+    accounts = tuple(
+        Account(
+            name=f"Private account {index}",
+            destination=PublishingDestination.FACEBOOK,
+        )
+        for index in range(total)
+    )
+
+    results = tuple(
+        PublishResult(
+            account=account,
+            succeeded=index < succeeded,
+            error=(
+                None
+                if index < succeeded
+                else RuntimeError("Sensitive failure: secret-token")
+                if index < succeeded + failed
+                else PublicationOutcomeUnknownError(
+                    "Sensitive uncertainty: secret-token"
+                )
+            ),
+        )
+        for index, account in enumerate(accounts)
+    )
+
+    try:
+        page._on_publish_results(results)
+
+        assert len(received) == 1
+
+        notification = received[0]
+
+        assert notification.severity == NotificationSeverity.WARNING
+        assert notification.title == "Publishing outcome unconfirmed"
+        assert notification.source == "publishing"
+        assert notification.technical_details is None
+
+        assert (
+            f"Published successfully to {succeeded} of "
+            f"{total} accounts."
+            in notification.message
+        )
+
+        assert (
+            f"Unconfirmed accounts: {unconfirmed}."
+            in notification.message
+        )
+
+        if failed:
+            assert (
+                f"Failed accounts: {failed}."
+                in notification.message
+            )
+        else:
+            assert "Failed accounts:" not in notification.message
+
+        assert (
+            "Check the destination accounts before publishing again "
+            "to avoid duplicate posts."
+            in notification.message
+        )
+
+        assert "secret-token" not in notification.message
+        assert all(
+            account.name not in notification.message
+            for account in accounts
+        )
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize("wordpress_succeeded", [True, False])
+def test_posts_page_uncertain_instagram_retry_restriction(
+    qtbot,
+    tmp_path,
+    wordpress_succeeded: bool,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        page.post_editor.set_facebook_assisted_instagram_enabled(
+            True
+        )
+
+        facebook = Account(
+            name="Main Facebook",
+            destination=PublishingDestination.FACEBOOK,
+        )
+
+        instagram = Account(
+            name="Main Instagram",
+            destination=PublishingDestination.INSTAGRAM,
+        )
+
+        wordpress = Account(
+            name="Main Website",
+            destination=PublishingDestination.WORDPRESS,
+        )
+
+        image_path = tmp_path / "photo.jpg"
+        image_path.touch()
+
+        page._last_publish_request = PublishRequest(
+            post=Post(
+                text="Uncertain Instagram publication test",
+                title="Publishing test",
+                language=Language.ENGLISH,
+                images=(
+                    ImageAttachment(path=image_path),
+                ),
+            ),
+            accounts=(facebook, instagram, wordpress),
+        )
+
+        results = (
+            PublishResult(
+                account=facebook,
+                succeeded=True,
+            ),
+            PublishResult(
+                account=instagram,
+                succeeded=False,
+                error=PublicationOutcomeUnknownError(
+                    "Instagram publication could not be confirmed."
+                ),
+            ),
+            PublishResult(
+                account=wordpress,
+                succeeded=wordpress_succeeded,
+                error=(
+                    None
+                    if wordpress_succeeded
+                    else RuntimeError("WordPress publishing failed.")
+                ),
+            ),
+        )
+
+        page._on_publish_results(results)
+
+        assert page._last_publish_results == results
+
+        status = page.publish_status.text()
+
+        assert "Main Facebook — Published" in status
+        assert "Main Instagram — Unconfirmed" in status
+        assert "avoid duplicate posts." in status
+
+        assert (
+            "Instagram cannot be retried without an eligible "
+            "Facebook photo publication."
+            not in status
+        )
+
+        assert page.retry_failed_button.isEnabled() == (
+            not wordpress_succeeded
+        )
+
+        retry_request = page._build_failed_retry_request()
+
+        if wordpress_succeeded:
+            assert retry_request is None
+        else:
+            assert retry_request is not None
+            assert retry_request.accounts == (wordpress,)
     finally:
         page.shutdown()

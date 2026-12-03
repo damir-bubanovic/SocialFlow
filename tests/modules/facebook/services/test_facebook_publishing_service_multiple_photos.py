@@ -8,6 +8,9 @@ from urllib.parse import parse_qs
 import pytest
 from PIL import Image
 
+from socialflow.modules.facebook.api.facebook_api_error import (
+    FacebookApiError,
+)
 from socialflow.modules.facebook.api.facebook_graph_client import (
     FacebookGraphClient,
 )
@@ -20,6 +23,9 @@ from socialflow.modules.facebook.services.facebook_publishing_service import (
 )
 from socialflow.modules.posts.models.image_attachment import (
     ImageAttachment,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
 )
 
 
@@ -355,13 +361,97 @@ def test_feed_failure_does_not_delete_uploaded_photos(
         record_delete,
     )
 
-    with pytest.raises(Exception):
+    with pytest.raises(FacebookApiError) as exc_info:
         service.publish_multiple_photos(
             page_id="123",
             access_token="token",
             attachments=make_attachments(tmp_path, 3),
         )
 
+    assert exc_info.value.status_code == 400
+    assert exc_info.value.code == 100
     assert deleted_ids == []
     assert len(transport.requests) == 4
+    assert transport.requests[-1][0].endswith("/feed")
+
+@pytest.mark.parametrize(
+    ("status_code", "response_body"),
+    [
+        (500, b'{"error":{"code":2}}'),
+        (503, b"Service Unavailable"),
+        (408, b"Request Timeout"),
+        (200, b"{}"),
+        (200, b"Invalid JSON"),
+    ],
+)
+def test_uncertain_feed_outcome_preserves_uploaded_photos(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+    response_body: bytes,
+) -> None:
+    transport = RecordingMultiplePhotoTransport()
+    service = make_service(transport)
+
+    original_post = transport.post
+    deleted_ids: list[str] = []
+
+    def post(
+        url: str,
+        headers: Mapping[str, str],
+        body: bytes,
+        timeout: float,
+    ) -> FacebookHttpResponse:
+        if url.endswith("/feed"):
+            transport.requests.append(
+                (url, dict(headers), body, timeout)
+            )
+
+            return FacebookHttpResponse(
+                status_code=status_code,
+                body=response_body,
+            )
+
+        return original_post(
+            url=url,
+            headers=headers,
+            body=body,
+            timeout=timeout,
+        )
+
+    def record_delete(
+        photo_id: str,
+        access_token: str,
+    ) -> None:
+        assert access_token == "token"
+        deleted_ids.append(photo_id)
+
+    monkeypatch.setattr(
+        transport,
+        "post",
+        post,
+    )
+    monkeypatch.setattr(
+        service,
+        "delete_unpublished_photo",
+        record_delete,
+    )
+
+    with pytest.raises(PublicationOutcomeUnknownError):
+        service.publish_multiple_photos(
+            page_id="123",
+            access_token="token",
+            attachments=make_attachments(tmp_path, 3),
+            message="Photos",
+        )
+
+    assert deleted_ids == []
+    assert len(transport.requests) == 4
+
+    assert all(
+        url.endswith("/photos")
+        for url, _headers, _body, _timeout
+        in transport.requests[:3]
+    )
+
     assert transport.requests[-1][0].endswith("/feed")

@@ -1,4 +1,5 @@
-from typing import Mapping
+from http.client import IncompleteRead, RemoteDisconnected
+from typing import Mapping, NoReturn
 
 import pytest
 
@@ -14,6 +15,9 @@ from socialflow.modules.facebook.api.facebook_http_transport import (
 )
 from socialflow.modules.facebook.services.facebook_publishing_service import (
     FacebookPublishingService,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
 )
 
 
@@ -177,7 +181,10 @@ def test_publish_text_rejects_invalid_post_id(
         FacebookGraphClient("v24.0", transport=transport)
     )
 
-    with pytest.raises(ValueError, match="post ID"):
+    with pytest.raises(
+            PublicationOutcomeUnknownError,
+            match="post ID",
+    ):
         service.publish_text(
             page_id="123",
             access_token="page-secret-token",
@@ -217,10 +224,68 @@ def test_publish_text_preserves_structured_graph_api_error() -> None:
     assert len(transport.requests) == 1
 
 
-def test_publish_text_preserves_transient_api_error() -> None:
+@pytest.mark.parametrize(
+    ("status_code", "response_body"),
+    [
+        (500, b'{"error":{"code":2}}'),
+        (502, b"Bad Gateway"),
+        (503, b'{"error":{"code":4}}'),
+        (504, b"Gateway Timeout"),
+        (408, b"Request Timeout"),
+        (200, b"Invalid JSON"),
+        (200, b"[]"),
+        (201, b'{"id":"123_456"}'),
+        (400, b"Invalid JSON"),
+        (401, b"Unauthorized"),
+        (403, b"{}"),
+        (429, b"[]"),
+        (400, b'{"error":{}}'),
+        (400, b'{"error":{"code":null}}'),
+        (400, b'{"error":{"code":"100"}}'),
+        (400, b'{"error":{"code":true}}'),
+    ],
+)
+def test_publish_text_reports_uncertain_api_outcome(
+    status_code: int,
+    response_body: bytes,
+) -> None:
     transport = RecordingPublishingTransport()
-    transport.status_code = 503
-    transport.response_body = b'{"error":{"code":4}}'
+    transport.status_code = status_code
+    transport.response_body = response_body
+
+    service = FacebookPublishingService(
+        FacebookGraphClient("v24.0", transport=transport)
+    )
+
+    with pytest.raises(
+        PublicationOutcomeUnknownError,
+    ) as exc_info:
+        service.publish_text(
+            page_id="123",
+            access_token="page-secret-token",
+            message="Hello Facebook!",
+        )
+
+    assert "page-secret-token" not in str(exc_info.value)
+    assert len(transport.requests) == 1
+
+@pytest.mark.parametrize(
+    ("status_code", "response_body", "expected_code"),
+    [
+        (400, b'{"error":{"code":100}}', 100),
+        (401, b'{"error":{"code":190}}', 190),
+        (403, b'{"error":{"code":200}}', 200),
+        (429, b'{"error":{"code":4}}', 4),
+    ],
+)
+def test_publish_text_preserves_confirmed_api_rejection(
+    status_code: int,
+    response_body: bytes,
+    expected_code: int,
+) -> None:
+    transport = RecordingPublishingTransport()
+    transport.status_code = status_code
+    transport.response_body = response_body
 
     service = FacebookPublishingService(
         FacebookGraphClient("v24.0", transport=transport)
@@ -233,8 +298,51 @@ def test_publish_text_preserves_transient_api_error() -> None:
             message="Hello Facebook!",
         )
 
-    error = exc_info.value
-
-    assert error.status_code == 503
-    assert error.is_transient is True
+    assert exc_info.value.status_code == status_code
+    assert exc_info.value.code == expected_code
     assert len(transport.requests) == 1
+
+@pytest.mark.parametrize(
+    "network_error",
+    [
+        TimeoutError("Request timed out"),
+        ConnectionResetError("Connection reset"),
+        RemoteDisconnected("Remote connection closed"),
+        IncompleteRead(b'{"id":'),
+    ],
+)
+def test_publish_text_reports_uncertain_network_outcome(
+    network_error: Exception,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    transport = RecordingPublishingTransport()
+
+    client = FacebookGraphClient(
+        "v24.0",
+        transport=transport,
+    )
+
+    service = FacebookPublishingService(client)
+
+    calls: list[bool] = []
+
+    def interrupted_request(
+            **_kwargs,
+    ) -> NoReturn:
+        calls.append(True)
+        raise network_error
+
+    monkeypatch.setattr(
+        transport,
+        "post",
+        interrupted_request,
+    )
+
+    with pytest.raises(PublicationOutcomeUnknownError):
+        service.publish_text(
+            page_id="123",
+            access_token="page-secret-token",
+            message="Hello Facebook!",
+        )
+
+    assert len(calls) == 1

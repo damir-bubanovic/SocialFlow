@@ -1,3 +1,4 @@
+from http.client import BadStatusLine, IncompleteRead, RemoteDisconnected
 from typing import Mapping
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
@@ -179,6 +180,9 @@ class FailingPostTransport(RecordingPostTransport):
         TimeoutError("page-secret-token"),
         URLError("page-secret-token"),
         OSError("page-secret-token"),
+        IncompleteRead(b"page-secret-token"),
+        BadStatusLine("page-secret-token"),
+        RemoteDisconnected("page-secret-token"),
     ],
 )
 def test_post_network_errors_do_not_expose_credentials(

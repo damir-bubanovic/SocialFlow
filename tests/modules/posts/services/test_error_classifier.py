@@ -9,9 +9,13 @@ from socialflow.modules.posts.services.errors import (
     ImagePreparationNotConfiguredError,
     PublisherNotConfiguredError,
     PublishingError,
+    PublicationOutcomeUnknownError,
 )
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
+)
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
 )
 
 
@@ -69,3 +73,32 @@ def test_classifies_permanent_facebook_api_error() -> None:
     )
 
     assert ErrorClassifier.classify(error) is ErrorCategory.PERMANENT
+
+def test_classifies_uncertain_publication_outcome() -> None:
+    error = PublicationOutcomeUnknownError(
+        "Remote publication could not be confirmed."
+    )
+
+    assert (
+        ErrorClassifier.classify(error)
+        is ErrorCategory.OUTCOME_UNKNOWN
+    )
+
+@pytest.mark.parametrize(
+    ("is_transient", "expected_category"),
+    [
+        (True, ErrorCategory.TRANSIENT),
+        (False, ErrorCategory.PERMANENT),
+    ],
+)
+def test_classifies_instagram_api_error(
+    is_transient: bool,
+    expected_category: ErrorCategory,
+) -> None:
+    error = InstagramApiError(
+        message="Instagram API request failed.",
+        status_code=503 if is_transient else 400,
+        is_transient=is_transient,
+    )
+
+    assert ErrorClassifier.classify(error) is expected_category

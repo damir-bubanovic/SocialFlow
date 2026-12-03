@@ -1,12 +1,15 @@
-
 """Tests for creating a Facebook Page post from uploaded photos."""
 
 import json
-from typing import Any, Mapping
+from http.client import IncompleteRead, RemoteDisconnected
+from typing import Any, Mapping, NoReturn
 from urllib.parse import parse_qs
 
 import pytest
 
+from socialflow.modules.facebook.api.facebook_api_error import (
+    FacebookApiError,
+)
 from socialflow.modules.facebook.api.facebook_graph_client import (
     FacebookGraphClient,
 )
@@ -17,14 +20,19 @@ from socialflow.modules.facebook.api.facebook_http_transport import (
 from socialflow.modules.facebook.services.facebook_publishing_service import (
     FacebookPublishingService,
 )
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 
 
 class RecordingAlbumTransport(FacebookHttpTransport):
     def __init__(
-        self,
-        response_body: bytes = b'{"id":"123_456"}',
+            self,
+            response_body: bytes = b'{"id":"123_456"}',
+            status_code: int = 200,
     ) -> None:
         self.response_body = response_body
+        self.status_code = status_code
         self.requests: list[
             tuple[str, dict[str, str], bytes, float]
         ] = []
@@ -48,7 +56,7 @@ class RecordingAlbumTransport(FacebookHttpTransport):
             (url, dict(headers), body, timeout)
         )
         return FacebookHttpResponse(
-            status_code=200,
+            status_code=self.status_code,
             body=self.response_body,
         )
 
@@ -241,7 +249,10 @@ def test_rejects_invalid_post_id(
     transport = RecordingAlbumTransport(response_body)
     service = make_service(transport)
 
-    with pytest.raises(ValueError, match="post ID"):
+    with pytest.raises(
+            PublicationOutcomeUnknownError,
+            match="post ID",
+    ):
         service.publish_photo_album(
             page_id="123",
             access_token="token",
@@ -291,3 +302,121 @@ def test_rejects_eleven_photo_ids_before_http() -> None:
         )
 
     assert transport.requests == []
+
+@pytest.mark.parametrize(
+    ("status_code", "response_body"),
+    [
+        (500, b'{"error":{"code":2}}'),
+        (502, b"Bad Gateway"),
+        (503, b'{"error":{"code":4}}'),
+        (504, b"Gateway Timeout"),
+        (408, b"Request Timeout"),
+        (200, b"Invalid JSON"),
+        (200, b"[]"),
+        (201, b'{"id":"123_456"}'),
+        (400, b"Invalid JSON"),
+        (401, b"Unauthorized"),
+        (403, b"{}"),
+        (429, b"[]"),
+        (400, b'{"error":{}}'),
+        (400, b'{"error":{"code":null}}'),
+        (400, b'{"error":{"code":"100"}}'),
+        (400, b'{"error":{"code":true}}'),
+    ],
+)
+def test_album_reports_uncertain_api_outcome(
+    status_code: int,
+    response_body: bytes,
+) -> None:
+    transport = RecordingAlbumTransport(
+        response_body=response_body,
+        status_code=status_code,
+    )
+    service = make_service(transport)
+
+    with pytest.raises(
+        PublicationOutcomeUnknownError,
+    ) as exc_info:
+        service.publish_photo_album(
+            page_id="123",
+            access_token="secret-page-token",
+            message="Photos",
+            photo_ids=("111", "222"),
+        )
+
+    assert "secret-page-token" not in str(exc_info.value)
+    assert len(transport.requests) == 1
+
+@pytest.mark.parametrize(
+    ("status_code", "error_code"),
+    [
+        (400, 100),
+        (401, 190),
+        (403, 200),
+        (429, 4),
+    ],
+)
+def test_album_preserves_confirmed_api_rejection(
+    status_code: int,
+    error_code: int,
+) -> None:
+    transport = RecordingAlbumTransport(
+        response_body=(
+            f'{{"error":{{"code":{error_code}}}}}'
+        ).encode("utf-8"),
+        status_code=status_code,
+    )
+    service = make_service(transport)
+
+    with pytest.raises(FacebookApiError) as exc_info:
+        service.publish_photo_album(
+            page_id="123",
+            access_token="secret-page-token",
+            message="Photos",
+            photo_ids=("111", "222"),
+        )
+
+    assert exc_info.value.status_code == status_code
+    assert exc_info.value.code == error_code
+    assert "secret-page-token" not in str(exc_info.value)
+    assert len(transport.requests) == 1
+
+@pytest.mark.parametrize(
+    "network_error",
+    [
+        TimeoutError("Request timed out"),
+        ConnectionResetError("Connection reset"),
+        RemoteDisconnected("Remote connection closed"),
+        IncompleteRead(b'{"id":'),
+    ],
+)
+def test_album_reports_uncertain_network_outcome(
+    monkeypatch: pytest.MonkeyPatch,
+    network_error: Exception,
+) -> None:
+    transport = RecordingAlbumTransport()
+    service = make_service(transport)
+
+    calls: list[bool] = []
+
+    def interrupted_request(
+        **_kwargs,
+    ) -> NoReturn:
+        calls.append(True)
+        raise network_error
+
+    monkeypatch.setattr(
+        transport,
+        "post",
+        interrupted_request,
+    )
+
+    with pytest.raises(PublicationOutcomeUnknownError):
+        service.publish_photo_album(
+            page_id="123",
+            access_token="secret-page-token",
+            message="Photos",
+            photo_ids=("111", "222"),
+        )
+
+    assert len(calls) == 1

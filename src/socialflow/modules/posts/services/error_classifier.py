@@ -4,9 +4,13 @@ from socialflow.modules.posts.services.errors import (
     EmptyPostError,
     ImagePreparationNotConfiguredError,
     PublisherNotConfiguredError,
+    PublicationOutcomeUnknownError,
 )
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
+)
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
 )
 
 
@@ -16,6 +20,7 @@ class ErrorCategory(str, Enum):
     TRANSIENT = "transient"
     PERMANENT = "permanent"
     UNKNOWN = "unknown"
+    OUTCOME_UNKNOWN = "outcome_unknown"
 
 
 class ErrorClassifier:
@@ -24,10 +29,13 @@ class ErrorClassifier:
     @staticmethod
     def classify(error: Exception) -> ErrorCategory:
         """Return the category associated with a publishing error."""
+        if isinstance(error, PublicationOutcomeUnknownError):
+            return ErrorCategory.OUTCOME_UNKNOWN
+
         if isinstance(error, (ConnectionError, TimeoutError)):
             return ErrorCategory.TRANSIENT
 
-        if isinstance(error, FacebookApiError):
+        if isinstance(error, (FacebookApiError, InstagramApiError)):
             return (
                 ErrorCategory.TRANSIENT
                 if error.is_transient

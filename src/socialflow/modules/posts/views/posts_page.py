@@ -2672,7 +2672,8 @@ class PostsPage(QWidget):
             return
 
         succeeded = sum(result.succeeded for result in results)
-        failed = total - succeeded
+        unconfirmed = sum(result.outcome_unknown for result in results)
+        failed = total - succeeded - unconfirmed
 
         history_failed = sum(
             result.succeeded
@@ -2693,6 +2694,13 @@ class PostsPage(QWidget):
         if failed:
             message += f" Failed accounts: {failed}."
 
+        if unconfirmed:
+            message += (
+                f" Unconfirmed accounts: {unconfirmed}."
+                " Check the destination accounts before publishing again "
+                "to avoid duplicate posts."
+            )
+
         if history_failed:
             message += (
                 " Local publication history could not be saved "
@@ -2705,7 +2713,10 @@ class PostsPage(QWidget):
                 f"for {cleanup_failed} accounts."
             )
 
-        if succeeded == 0:
+        if unconfirmed:
+            severity = NotificationSeverity.WARNING
+            title = "Publishing outcome unconfirmed"
+        elif succeeded == 0:
             severity = NotificationSeverity.ERROR
             title = "Publishing failed"
         elif failed:
@@ -2817,7 +2828,12 @@ class PostsPage(QWidget):
 
         self._publishing_completed += 1
 
-        outcome = "Published" if result.succeeded else "Failed"
+        if result.succeeded:
+            outcome = "Published"
+        elif result.outcome_unknown:
+            outcome = "Unconfirmed"
+        else:
+            outcome = "Failed"
 
         self.publish_status.setText(
             f"Publishing {self._publishing_completed} "
@@ -2854,7 +2870,7 @@ class PostsPage(QWidget):
             )
 
             instagram_retry_blocked = any(
-                not result.succeeded
+                result.retry_eligible
                 and result.account.destination
                 is PublishingDestination.INSTAGRAM
                 and result.account in self._last_publish_request.accounts

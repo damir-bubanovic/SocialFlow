@@ -27,6 +27,12 @@ from socialflow.modules.posts.services.publication_id_generator import (
 from socialflow.modules.instagram.services.facebook_backed_instagram_image_url_provider import (
     FacebookBackedInstagramImageUrlProvider,
 )
+from socialflow.modules.posts.services.build_retry_request import (
+    BuildRetryRequest,
+)
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publisher import Publisher
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
@@ -2264,3 +2270,285 @@ def test_unified_operation_snapshot_lifecycle(
 
     assert image_preparation.prepare_all.call_count == 4
     assert image_preparation.cleanup.call_count == 4
+
+@pytest.mark.parametrize(
+    "uncertain_destination",
+    [
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+        PublishingDestination.WORDPRESS,
+    ],
+)
+@pytest.mark.parametrize("cleanup_fails", [False, True])
+def test_uncertain_publication_preserves_independent_results(
+    tmp_path: Path,
+    uncertain_destination: PublishingDestination,
+    cleanup_fails: bool,
+) -> None:
+    facebook = Account(
+        name="Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    instagram = Account(
+        name="Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    wordpress = Account(
+        name="WordPress Website",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    source_path = tmp_path / "source.jpg"
+    source_path.write_bytes(b"source-image")
+
+    attachment = ImageAttachment(path=source_path)
+
+    receipt = FacebookPhotoPublicationReceipt(
+        account_id=facebook.id,
+        page_id="123456789",
+        photo_id="987654321",
+    )
+
+    facebook_publisher = Mock(spec=Publisher)
+    instagram_publisher = Mock(spec=Publisher)
+    wordpress_publisher = Mock(spec=Publisher)
+
+    facebook_publisher.publish.return_value = receipt
+    instagram_publisher.publish.return_value = None
+    wordpress_publisher.publish.return_value = None
+
+    publishers = {
+        PublishingDestination.FACEBOOK: facebook_publisher,
+        PublishingDestination.INSTAGRAM: instagram_publisher,
+        PublishingDestination.WORDPRESS: wordpress_publisher,
+    }
+
+    publication_error = PublicationOutcomeUnknownError(
+        "Remote publication could not be confirmed."
+    )
+
+    publishers[
+        uncertain_destination
+    ].publish.side_effect = publication_error
+
+    regular_instagram_factory = Mock()
+
+    context_factory = Mock(
+        return_value=instagram_publisher,
+    )
+
+    router = PublisherRouter(
+        publishers={
+            PublishingDestination.FACEBOOK: facebook_publisher,
+            PublishingDestination.WORDPRESS: wordpress_publisher,
+        },
+        account_factories={
+            PublishingDestination.INSTAGRAM: regular_instagram_factory,
+        },
+        context_factories={
+            PublishingDestination.INSTAGRAM: context_factory,
+        },
+    )
+
+    image_preparation = Mock(spec=ImagePreparationService)
+
+    prepared_by_destination: dict[
+        PublishingDestination,
+        tuple[PreparedImage, ...],
+    ] = {}
+
+    def prepare_images(
+        *,
+        attachments: tuple[ImageAttachment, ...],
+        destination: PublishingDestination,
+        output_directory: Path,
+    ) -> tuple[PreparedImage, ...]:
+        assert attachments == (attachment,)
+        assert output_directory == tmp_path / str(destination)
+
+        prepared = (
+            PreparedImage(
+                source=attachment,
+                destination=destination,
+                path=output_directory / "prepared.jpg",
+            ),
+        )
+
+        prepared_by_destination[destination] = prepared
+
+        return prepared
+
+    image_preparation.prepare_all.side_effect = prepare_images
+
+    cleanup_error = RuntimeError(
+        "Prepared image cleanup failed."
+    )
+
+    def cleanup_images(
+            images: tuple[PreparedImage, ...],
+    ) -> None:
+        if (
+                cleanup_fails
+                and images == prepared_by_destination.get(
+                uncertain_destination
+            )
+        ):
+            raise cleanup_error
+
+    image_preparation.cleanup.side_effect = cleanup_images
+
+    publication_repository = Mock(spec=PublicationRepository)
+
+    service = PublishPost(
+        publisher_router=router,
+        publication_id_generator=Mock(
+            spec=PublicationIdGenerator,
+        ),
+        image_preparation_service=image_preparation,
+        image_output_directory=tmp_path,
+        publication_repository=publication_repository,
+        clock=Mock(spec=Clock),
+        facebook_assisted_instagram=True,
+    )
+
+    request = PublishRequest(
+        post=Post(
+            text="Publication uncertainty regression",
+            language=Language.ENGLISH,
+            images=(attachment,),
+        ),
+        accounts=(instagram, wordpress, facebook),
+    )
+
+    progress = Mock()
+
+    results = service.execute(
+        request,
+        on_progress=progress,
+    )
+
+    assert len(results) == 3
+
+    assert tuple(
+        result.account for result in results
+    ) == request.accounts
+
+    instagram_result, wordpress_result, facebook_result = results
+
+    results_by_destination = {
+        result.account.destination: result
+        for result in results
+    }
+
+    uncertain_result = results_by_destination[
+        uncertain_destination
+    ]
+
+    assert uncertain_result.succeeded is False
+    assert uncertain_result.error is publication_error
+    assert uncertain_result.outcome_unknown is True
+    assert uncertain_result.retry_eligible is False
+    assert uncertain_result.persistence_error is None
+
+    assert uncertain_result.cleanup_error is (
+        cleanup_error if cleanup_fails else None
+    )
+
+    facebook_publisher.publish.assert_called_once()
+    wordpress_publisher.publish.assert_called_once()
+    regular_instagram_factory.assert_not_called()
+
+    if uncertain_destination is PublishingDestination.FACEBOOK:
+        assert instagram_result.succeeded is False
+        assert isinstance(instagram_result.error, ValueError)
+        assert instagram_result.outcome_unknown is False
+
+        assert wordpress_result.succeeded is True
+
+        instagram_publisher.publish.assert_not_called()
+        context_factory.assert_not_called()
+
+        expected_history = [wordpress]
+
+        expected_preparation_order = [
+            PublishingDestination.FACEBOOK,
+            PublishingDestination.WORDPRESS,
+        ]
+
+    elif uncertain_destination is PublishingDestination.INSTAGRAM:
+        assert facebook_result.succeeded is True
+        assert wordpress_result.succeeded is True
+
+        instagram_publisher.publish.assert_called_once()
+        context_factory.assert_called_once()
+
+        expected_history = [facebook, wordpress]
+
+        expected_preparation_order = [
+            PublishingDestination.FACEBOOK,
+            PublishingDestination.INSTAGRAM,
+            PublishingDestination.WORDPRESS,
+        ]
+
+    else:
+        assert facebook_result.succeeded is True
+        assert instagram_result.succeeded is True
+
+        instagram_publisher.publish.assert_called_once()
+        context_factory.assert_called_once()
+
+        expected_history = [facebook, instagram]
+
+        expected_preparation_order = [
+            PublishingDestination.FACEBOOK,
+            PublishingDestination.INSTAGRAM,
+            PublishingDestination.WORDPRESS,
+        ]
+
+    assert [
+        entry.args[0].account
+        for entry in publication_repository.add.call_args_list
+    ] == expected_history
+
+    assert [
+        entry.kwargs["destination"]
+        for entry in image_preparation.prepare_all.call_args_list
+    ] == expected_preparation_order
+
+    assert [
+        entry.args[0]
+        for entry in image_preparation.cleanup.call_args_list
+    ] == [
+        prepared_by_destination[destination]
+        for destination in expected_preparation_order
+    ]
+
+    for result in results:
+        assert result.persistence_error is None
+
+        if result is not uncertain_result:
+            assert result.cleanup_error is None
+
+        if result.succeeded:
+            assert result.error is None
+            assert result.outcome_unknown is False
+            assert result.retry_eligible is False
+
+    assert [
+        entry.args[0]
+        for entry in progress.call_args_list
+    ] == [
+        facebook_result,
+        instagram_result,
+        wordpress_result,
+    ]
+
+    retry_request = BuildRetryRequest.execute(
+        original_request=request,
+        results=results,
+        facebook_assisted_instagram=True,
+    )
+
+    assert retry_request is None

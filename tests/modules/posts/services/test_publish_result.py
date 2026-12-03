@@ -2,6 +2,9 @@ from socialflow.modules.posts.services.error_classifier import ErrorCategory
 from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.accounts.models.account import Account
 from socialflow.core.destination import PublishingDestination
+from socialflow.modules.posts.services.errors import (
+    PublicationOutcomeUnknownError,
+)
 
 
 def test_publish_result_represents_success() -> None:
@@ -84,3 +87,52 @@ def test_unexpected_failure_has_unknown_category() -> None:
     )
 
     assert result.error_category is ErrorCategory.UNKNOWN
+
+def test_uncertain_publication_result_is_not_retryable() -> None:
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=False,
+        error=PublicationOutcomeUnknownError(
+            "Remote publication could not be confirmed."
+        ),
+    )
+
+    assert result.error_category is ErrorCategory.OUTCOME_UNKNOWN
+    assert result.outcome_unknown
+    assert not result.retry_eligible
+
+
+def test_regular_failure_remains_retryable() -> None:
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=False,
+        error=RuntimeError("Publishing failed."),
+    )
+
+    assert not result.outcome_unknown
+    assert result.retry_eligible
+
+
+def test_successful_publication_is_not_retryable() -> None:
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=True,
+    )
+
+    assert not result.outcome_unknown
+    assert not result.retry_eligible

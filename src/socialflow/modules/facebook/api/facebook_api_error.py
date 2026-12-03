@@ -2,7 +2,7 @@
 from dataclasses import dataclass, field
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class FacebookApiError(Exception):
     """A structured failure returned by the Facebook Graph API."""
 
@@ -39,7 +39,7 @@ class FacebookApiError(Exception):
                 "Facebook API error type must be a string or None."
             )
 
-        object.__setattr__(self, "message", self.message.strip())
+        self.message = self.message.strip()
 
     def __str__(self) -> str:
         """Return a safe, concise error description."""

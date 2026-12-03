@@ -3,6 +3,7 @@ import re
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlencode
+from http.client import HTTPException
 
 from socialflow.modules.instagram.api.instagram_api_error import (
     InstagramApiError,
@@ -77,7 +78,7 @@ class InstagramGraphClient:
                 },
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise InstagramApiError(
                 message="Instagram network request failed.",
                 is_transient=True,
@@ -113,7 +114,7 @@ class InstagramGraphClient:
                 body=body,
                 timeout=self._timeout,
             )
-        except (TimeoutError, URLError, OSError):
+        except (TimeoutError, URLError, OSError, HTTPException):
             raise InstagramApiError(
                 message="Instagram network request failed.",
                 is_transient=True,
