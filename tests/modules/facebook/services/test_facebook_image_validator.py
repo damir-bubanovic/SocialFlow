@@ -1,5 +1,6 @@
 from PIL import Image
 from pathlib import Path
+from typing import cast
 
 import pytest
 
@@ -149,3 +150,102 @@ def test_rejects_truncated_image(tmp_path: Path) -> None:
         match="invalid or corrupted image data",
     ):
         FacebookImageValidator.validate_content(attachment)
+
+@pytest.mark.parametrize(
+    "attachment",
+    [
+        None,
+        "",
+        "image.jpg",
+        Path("image.jpg"),
+        123,
+        True,
+        object(),
+    ],
+)
+@pytest.mark.parametrize(
+    "method",
+    ["validate", "validate_content"],
+)
+def test_rejects_invalid_attachment_type(
+    attachment: object,
+    method: str,
+) -> None:
+    validator = getattr(FacebookImageValidator, method)
+
+    with pytest.raises(
+        TypeError,
+        match="Facebook image attachment must be an ImageAttachment",
+    ):
+        validator(
+            cast(ImageAttachment, attachment),
+        )
+
+@pytest.mark.parametrize(
+    "removed_bytes",
+    [2, 10, 30, 50],
+)
+def test_validate_content_rejects_truncated_jpeg(
+    tmp_path: Path,
+    removed_bytes: int,
+) -> None:
+    path = tmp_path / "truncated.jpg"
+
+    with Image.new("RGB", (100, 100), "red") as image:
+        image.save(path, format="JPEG")
+
+    image_data = path.read_bytes()
+    path.write_bytes(image_data[:-removed_bytes])
+
+    attachment = ImageAttachment(path=path)
+
+    with pytest.raises(
+        ValueError,
+        match="invalid or corrupted image data",
+    ):
+        FacebookImageValidator.validate_content(attachment)
+
+@pytest.mark.parametrize(
+    "dimensions",
+    [
+        (15, 10),
+        (20, 10),
+        (21, 10),
+        (30, 30),
+    ],
+)
+def test_validate_content_rejects_excessive_pixel_count(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    dimensions: tuple[int, int],
+) -> None:
+    path = tmp_path / "oversized.png"
+
+    with Image.new("RGB", dimensions, "red") as image:
+        image.save(path, format="PNG")
+
+    attachment = ImageAttachment(path=path)
+
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+    with pytest.raises(
+        ValueError,
+        match="Facebook image exceeds the safe pixel limit",
+    ):
+        FacebookImageValidator.validate_content(attachment)
+
+
+def test_validate_content_accepts_exact_pixel_limit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    path = tmp_path / "valid.png"
+
+    with Image.new("RGB", (10, 10), "red") as image:
+        image.save(path, format="PNG")
+
+    attachment = ImageAttachment(path=path)
+
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 100)
+
+    FacebookImageValidator.validate_content(attachment)

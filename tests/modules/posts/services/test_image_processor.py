@@ -1,4 +1,6 @@
 from pathlib import Path
+from typing import cast
+
 import pytest
 from PIL import Image
 
@@ -461,3 +463,75 @@ def test_process_does_not_modify_source_image(
 
     with Image.open(output_path) as result:
         assert result.size == (1000, 500)
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "1080",
+        1080.0,
+        1.5,
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        object(),
+    ],
+)
+def test_image_dimensions_reject_invalid_width(
+    value: object,
+) -> None:
+    with pytest.raises(TypeError, match="Image width must be an integer"):
+        ImageDimensions(
+            width=cast(int, value),
+            height=1080,
+        )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        None,
+        "",
+        "1080",
+        1080.0,
+        1.5,
+        True,
+        False,
+        float("nan"),
+        float("inf"),
+        object(),
+    ],
+)
+def test_image_dimensions_reject_invalid_height(
+    value: object,
+) -> None:
+    with pytest.raises(TypeError, match="Image height must be an integer"):
+        ImageDimensions(
+            width=1080,
+            height=cast(int, value),
+        )
+
+
+@pytest.mark.parametrize(
+    ("width", "height"),
+    [
+        (1, 1),
+        (1, 1080),
+        (1080, 1),
+        (1080, 1350),
+        (1920, 1080),
+    ],
+)
+def test_image_dimensions_accept_positive_integers(
+    width: int,
+    height: int,
+) -> None:
+    dimensions = ImageDimensions(
+        width=width,
+        height=height,
+    )
+
+    assert dimensions.width == width
+    assert dimensions.height == height

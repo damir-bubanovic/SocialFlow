@@ -6,11 +6,7 @@ from socialflow.core.destination import PublishingDestination
 
 
 def test_default_profiles_include_all_publishing_destinations() -> None:
-    assert set(DEFAULT_IMAGE_PROFILES) == {
-        PublishingDestination.FACEBOOK,
-        PublishingDestination.INSTAGRAM,
-        PublishingDestination.WORDPRESS,
-    }
+    assert set(DEFAULT_IMAGE_PROFILES) == set(PublishingDestination)
 
 
 def test_facebook_default_image_profile() -> None:

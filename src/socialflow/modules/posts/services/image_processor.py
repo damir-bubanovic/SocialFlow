@@ -14,7 +14,13 @@ class ImageDimensions:
     height: int
 
     def __post_init__(self) -> None:
-        """Ensure image dimensions contain positive values."""
+        """Validate positive integer image dimensions."""
+        if type(self.width) is not int:
+            raise TypeError("Image width must be an integer.")
+
+        if type(self.height) is not int:
+            raise TypeError("Image height must be an integer.")
+
         if self.width <= 0:
             raise ValueError("Image width must be greater than zero.")
 

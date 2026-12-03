@@ -1,4 +1,5 @@
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import cast
 
 import pytest
 
@@ -49,3 +50,59 @@ def test_image_attachment_exposes_filename(
     attachment = ImageAttachment(path=path)
 
     assert attachment.filename == "socialflow-image.jpg"
+
+@pytest.mark.parametrize(
+    "invalid_path",
+    [
+        None,
+        "",
+        "image.jpg",
+        b"image.jpg",
+        123,
+        True,
+        PurePosixPath("image.jpg"),
+        object(),
+    ],
+)
+def test_image_attachment_rejects_invalid_path_type(
+    invalid_path: object,
+) -> None:
+    with pytest.raises(TypeError, match="Path"):
+        ImageAttachment(path=cast(Path, invalid_path))
+
+
+@pytest.mark.parametrize(
+    "extension",
+    [".jpg", ".jpeg", ".png", ".webp", ".JPEG", ".PNG", ".WEBP"],
+)
+def test_image_attachment_accepts_supported_extensions(
+    tmp_path: Path,
+    extension: str,
+) -> None:
+    path = tmp_path / f"image{extension}"
+    path.touch()
+
+    attachment = ImageAttachment(path=path)
+
+    assert attachment.path == path
+    assert attachment.filename == path.name
+
+
+def test_image_attachment_rejects_directory(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "directory.jpg"
+    path.mkdir()
+
+    with pytest.raises(ValueError, match="Image file does not exist"):
+        ImageAttachment(path=path)
+
+
+def test_image_attachment_rejects_broken_symlink(
+    tmp_path: Path,
+) -> None:
+    path = tmp_path / "image.jpg"
+    path.symlink_to(tmp_path / "missing.jpg")
+
+    with pytest.raises(ValueError, match="Image file does not exist"):
+        ImageAttachment(path=path)

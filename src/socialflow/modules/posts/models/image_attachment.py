@@ -15,7 +15,10 @@ class ImageAttachment:
     path: Path
 
     def __post_init__(self) -> None:
-        """Validate that the attachment uses a supported image format."""
+        """Validate the attachment path and supported image format."""
+        if not isinstance(self.path, Path):
+            raise TypeError("Image attachment path must be a Path.")
+
         if self.path.suffix.lower() not in SUPPORTED_IMAGE_EXTENSIONS:
             raise ValueError(
                 f"Unsupported image format: {self.path.suffix or 'none'}"

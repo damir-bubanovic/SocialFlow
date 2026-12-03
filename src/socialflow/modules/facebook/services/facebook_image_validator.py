@@ -1,6 +1,8 @@
+import warnings
 from io import BytesIO
-from PIL import Image, UnidentifiedImageError
 from pathlib import Path
+
+from PIL import Image, UnidentifiedImageError
 
 from socialflow.modules.posts.models.image_attachment import (
     ImageAttachment,
@@ -20,6 +22,11 @@ class FacebookImageValidator:
     @staticmethod
     def validate(attachment: ImageAttachment) -> Path:
         """Return a validated image path or raise ValueError."""
+        if not isinstance(attachment, ImageAttachment):
+            raise TypeError(
+                "Facebook image attachment must be an ImageAttachment."
+            )
+
         path = attachment.path
 
         if path.suffix.lower() not in FACEBOOK_SUPPORTED_IMAGE_EXTENSIONS:
@@ -68,12 +75,46 @@ class FacebookImageValidator:
             ".png": "PNG",
         }
 
-        expected_format = expected_formats[extension.lower()]
+        if not isinstance(image_data, bytes):
+            raise TypeError(
+                "Facebook image data must be bytes."
+            )
+
+        if not isinstance(extension, str):
+            raise TypeError(
+                "Facebook image extension must be a string."
+            )
+
+        normalized_extension = extension.lower()
+
+        if normalized_extension not in expected_formats:
+            raise ValueError(
+                "Facebook image publishing supports JPEG and PNG only."
+            )
+
+        expected_format = expected_formats[normalized_extension]
 
         try:
-            with Image.open(BytesIO(image_data)) as image:
-                actual_format = image.format
-                image.verify()
+            with warnings.catch_warnings():
+                warnings.simplefilter(
+                    "error",
+                    Image.DecompressionBombWarning,
+                )
+
+                with Image.open(BytesIO(image_data)) as image:
+                    actual_format = image.format
+                    image.verify()
+
+                with Image.open(BytesIO(image_data)) as image:
+                    image.load()
+
+        except (
+            Image.DecompressionBombWarning,
+            Image.DecompressionBombError,
+        ):
+            raise ValueError(
+                "Facebook image exceeds the safe pixel limit."
+            ) from None
         except (
             UnidentifiedImageError,
             OSError,
