@@ -1,5 +1,7 @@
 from pathlib import Path
+from contextlib import ExitStack, closing
 from dataclasses import dataclass
+from math import ceil, isfinite
 
 from PIL import Image
 
@@ -50,12 +52,41 @@ class ImageProcessor:
         return dimensions.width / dimensions.height
 
     @staticmethod
+    def _validate_aspect_ratio_limits(
+        minimum: float | None,
+        maximum: float | None,
+    ) -> None:
+        """Validate optional aspect-ratio constraints."""
+        for limit in (minimum, maximum):
+            if limit is not None and (
+                not isfinite(limit) or limit <= 0
+            ):
+                raise ValueError(
+                    "Aspect-ratio limits must be finite "
+                    "positive numbers."
+                )
+
+        if (
+            minimum is not None
+            and maximum is not None
+            and minimum > maximum
+        ):
+            raise ValueError(
+                "Minimum aspect ratio cannot exceed "
+                "maximum aspect ratio."
+            )
+
+    @staticmethod
     def aspect_ratio_is_allowed(
             dimensions: ImageDimensions,
             minimum: float | None,
             maximum: float | None,
     ) -> bool:
         """Return whether dimensions satisfy optional aspect-ratio limits."""
+        ImageProcessor._validate_aspect_ratio_limits(
+            minimum=minimum,
+            maximum=maximum,
+        )
         ratio = ImageProcessor.aspect_ratio(dimensions)
 
         if minimum is not None and ratio < minimum:
@@ -73,35 +104,79 @@ class ImageProcessor:
             maximum: float | None,
     ) -> ImageDimensions:
         """Return dimensions constrained to optional aspect-ratio limits."""
+        ImageProcessor._validate_aspect_ratio_limits(
+            minimum=minimum,
+            maximum=maximum,
+        )
         ratio = ImageProcessor.aspect_ratio(source)
 
-        if minimum is not None and ratio < minimum:
-            return ImageDimensions(
-                width=round(source.height * minimum),
-                height=source.height,
-            )
+        try:
+            if minimum is not None and ratio < minimum:
+                return ImageDimensions(
+                    width=ceil(source.height * minimum),
+                    height=source.height,
+                )
 
-        if maximum is not None and ratio > maximum:
-            return ImageDimensions(
-                width=source.width,
-                height=round(source.width / maximum),
-            )
+            if maximum is not None and ratio > maximum:
+                return ImageDimensions(
+                    width=source.width,
+                    height=ceil(source.width / maximum),
+                )
+
+        except OverflowError as error:
+            raise ValueError(
+                "Aspect-ratio dimension calculation "
+                "exceeds the supported numeric range."
+            ) from error
 
         return source
+
+    @staticmethod
+    def _convert_to_rgb(
+            image: Image.Image,
+    ) -> Image.Image:
+        """Return an independent RGB image composited against white."""
+        if (
+                "A" in image.getbands()
+                or "a" in image.getbands()
+                or "transparency" in image.info
+        ):
+            with closing(image.convert("RGBA")) as rgba:
+                converted = Image.new(
+                    "RGB",
+                    rgba.size,
+                    "white",
+                )
+
+                try:
+                    with closing(rgba.getchannel("A")) as alpha:
+                        converted.paste(
+                            rgba,
+                            (0, 0),
+                            alpha,
+                        )
+
+                    return converted
+
+                except BaseException:
+                    converted.close()
+                    raise
+
+        return image.convert("RGB")
 
     @staticmethod
     def pad_to_dimensions(
             image: Image.Image,
             target: ImageDimensions,
     ) -> Image.Image:
-        """Pad an image to target dimensions without stretching it."""
+        """Return an independent RGB image padded against white."""
         if image.width > target.width or image.height > target.height:
             raise ValueError(
                 "Target dimensions cannot be smaller than the source image."
             )
 
         if image.width == target.width and image.height == target.height:
-            return image.copy()
+            return ImageProcessor._convert_to_rgb(image)
 
         padded = Image.new(
             "RGB",
@@ -109,22 +184,32 @@ class ImageProcessor:
             "white",
         )
 
-        x = (target.width - image.width) // 2
-        y = (target.height - image.height) // 2
+        try:
+            x = (target.width - image.width) // 2
+            y = (target.height - image.height) // 2
 
-        if image.mode == "RGBA":
-            padded.paste(
-                image,
-                (x, y),
-                image,
-            )
-        else:
-            padded.paste(
-                image.convert("RGB"),
-                (x, y),
-            )
+            if (
+                    image.mode == "RGB"
+                    and "transparency" not in image.info
+            ):
+                padded.paste(
+                    image,
+                    (x, y),
+                )
+            else:
+                with closing(
+                        ImageProcessor._convert_to_rgb(image)
+                ) as converted:
+                    padded.paste(
+                        converted,
+                        (x, y),
+                    )
 
-        return padded
+            return padded
+
+        except BaseException:
+            padded.close()
+            raise
 
     @staticmethod
     def calculate_fit_dimensions(
@@ -141,8 +226,101 @@ class ImageProcessor:
         )
 
         return ImageDimensions(
-            width=round(source.width * scale),
-            height=round(source.height * scale),
+            width=max(
+                1,
+                min(maximum.width, round(source.width * scale)),
+            ),
+            height=max(
+                1,
+                min(maximum.height, round(source.height * scale)),
+            ),
+        )
+
+    @staticmethod
+    def _validate_output_path(
+            source_path: Path,
+            output_path: Path,
+    ) -> None:
+        """Prevent processed output from overwriting the source."""
+        if source_path.resolve() == output_path.resolve():
+            raise ValueError(
+                "Output path must not reference the source image."
+            )
+
+        try:
+            same_file = source_path.samefile(output_path)
+        except FileNotFoundError:
+            return
+
+        if same_file:
+            raise ValueError(
+                "Output path must not reference the source image."
+            )
+
+    @staticmethod
+    def _validate_aspect_ratio_feasibility(
+            maximum: ImageDimensions,
+            minimum_ratio: float | None,
+            maximum_ratio: float | None,
+    ) -> None:
+        """Reject aspect-ratio limits outside achievable bounds."""
+        smallest_ratio = 1 / maximum.height
+        largest_ratio = maximum.width
+
+        if (
+                minimum_ratio is not None
+                and minimum_ratio > largest_ratio
+        ) or (
+                maximum_ratio is not None
+                and maximum_ratio < smallest_ratio
+        ):
+            raise ValueError(
+                "Cannot satisfy aspect-ratio limits "
+                "within maximum image dimensions."
+            )
+
+    @staticmethod
+    def _find_feasible_aspect_dimensions(
+        maximum: ImageDimensions,
+        minimum_ratio: float | None,
+        maximum_ratio: float | None,
+    ) -> ImageDimensions:
+        """Find the largest feasible canvas within dimension limits."""
+        for height in range(maximum.height, 0, -1):
+            width = maximum.width
+
+            if maximum_ratio is not None:
+                low = 1
+                high = maximum.width
+                width = 0
+
+                while low <= high:
+                    candidate = (low + high) // 2
+
+                    if candidate / height <= maximum_ratio:
+                        width = candidate
+                        low = candidate + 1
+                    else:
+                        high = candidate - 1
+
+            if width < 1:
+                continue
+
+            dimensions = ImageDimensions(
+                width=width,
+                height=height,
+            )
+
+            if ImageProcessor.aspect_ratio_is_allowed(
+                dimensions,
+                minimum=minimum_ratio,
+                maximum=maximum_ratio,
+            ):
+                return dimensions
+
+        raise ValueError(
+            "Cannot satisfy aspect-ratio limits "
+            "within maximum image dimensions."
         )
 
     @staticmethod
@@ -155,8 +333,25 @@ class ImageProcessor:
             maximum_aspect_ratio: float | None = None,
     ) -> Path:
         """Process an image and save the result without changing the source."""
-        with Image.open(attachment.path) as source:
-            image = source.convert("RGB")
+        ImageProcessor._validate_aspect_ratio_limits(
+            minimum=minimum_aspect_ratio,
+            maximum=maximum_aspect_ratio,
+        )
+
+        ImageProcessor._validate_aspect_ratio_feasibility(
+            maximum=maximum,
+            minimum_ratio=minimum_aspect_ratio,
+            maximum_ratio=maximum_aspect_ratio,
+        )
+
+        ImageProcessor._validate_output_path(
+            source_path=attachment.path,
+            output_path=output_path,
+        )
+
+        with Image.open(attachment.path) as source, ExitStack() as resources:
+            image = ImageProcessor._convert_to_rgb(source)
+            resources.callback(image.close)
 
             source_dimensions = ImageDimensions(
                 width=image.width,
@@ -171,18 +366,50 @@ class ImageProcessor:
                 )
             )
 
-            if aspect_dimensions != source_dimensions:
-                image = ImageProcessor.pad_to_dimensions(
-                    image,
+            canvas_dimensions = (
+                ImageProcessor.calculate_fit_dimensions(
                     aspect_dimensions,
+                    maximum,
+                )
+            )
+
+            if not ImageProcessor.aspect_ratio_is_allowed(
+                    canvas_dimensions,
+                    minimum=minimum_aspect_ratio,
+                    maximum=maximum_aspect_ratio,
+            ):
+                corrected_canvas = (
+                    ImageProcessor.calculate_aspect_ratio_dimensions(
+                        canvas_dimensions,
+                        minimum=minimum_aspect_ratio,
+                        maximum=maximum_aspect_ratio,
+                    )
                 )
 
-            fitted_dimensions = ImageProcessor.calculate_fit_dimensions(
-                ImageDimensions(
-                    width=image.width,
-                    height=image.height,
-                ),
-                maximum,
+                if (
+                        corrected_canvas.width > maximum.width
+                        or corrected_canvas.height > maximum.height
+                        or not ImageProcessor.aspect_ratio_is_allowed(
+                    corrected_canvas,
+                    minimum=minimum_aspect_ratio,
+                    maximum=maximum_aspect_ratio,
+                )
+                ):
+                    corrected_canvas = (
+                        ImageProcessor._find_feasible_aspect_dimensions(
+                            maximum=maximum,
+                            minimum_ratio=minimum_aspect_ratio,
+                            maximum_ratio=maximum_aspect_ratio,
+                        )
+                    )
+
+                canvas_dimensions = corrected_canvas
+
+            fitted_dimensions = (
+                ImageProcessor.calculate_fit_dimensions(
+                    source_dimensions,
+                    canvas_dimensions,
+                )
             )
 
             if (
@@ -196,10 +423,51 @@ class ImageProcessor:
                     ),
                     Image.Resampling.LANCZOS,
                 )
+                resources.callback(image.close)
+
+            if (
+                    image.width != canvas_dimensions.width
+                    or image.height != canvas_dimensions.height
+            ):
+                image = ImageProcessor.pad_to_dimensions(
+                    image,
+                    canvas_dimensions,
+                )
+                resources.callback(image.close)
+
+            final_dimensions = ImageDimensions(
+                width=image.width,
+                height=image.height,
+            )
+
+            if final_dimensions != canvas_dimensions:
+                raise ValueError(
+                    "Processed image dimensions do not match "
+                    "the calculated destination canvas."
+                )
+
+            if (
+                    final_dimensions.width > maximum.width
+                    or final_dimensions.height > maximum.height
+            ):
+                raise ValueError(
+                    "Processed image dimensions exceed "
+                    "the maximum destination dimensions."
+                )
+
+            if not ImageProcessor.aspect_ratio_is_allowed(
+                    final_dimensions,
+                    minimum=minimum_aspect_ratio,
+                    maximum=maximum_aspect_ratio,
+            ):
+                raise ValueError(
+                    "Processed image does not satisfy "
+                    "destination aspect-ratio limits."
+                )
 
             image.save(
                 output_path,
                 format=output_format,
             )
 
-        return output_path
+            return output_path
