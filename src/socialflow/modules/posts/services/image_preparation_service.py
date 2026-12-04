@@ -245,28 +245,6 @@ class ImagePreparationService:
             f"{extension}"
         )
 
-    @staticmethod
-    def _validate_cleanup_path(
-            source_path: Path,
-            prepared_path: Path,
-    ) -> None:
-        """Reject cleanup paths referencing the original source."""
-        if source_path.resolve() == prepared_path.resolve():
-            raise ValueError(
-                "Prepared image cleanup must not remove "
-                "the source image."
-            )
-
-        try:
-            same_file = source_path.samefile(prepared_path)
-        except FileNotFoundError:
-            return
-
-        if same_file:
-            raise ValueError(
-                "Prepared image cleanup must not remove "
-                "the source image."
-            )
 
     @staticmethod
     def cleanup(
@@ -280,7 +258,7 @@ class ImagePreparationService:
 
         for prepared_image in prepared_images:
             for source_path in source_paths:
-                ImagePreparationService._validate_cleanup_path(
+                PreparedImage.validate_cleanup_path(
                     source_path=source_path,
                     prepared_path=prepared_image.path,
                 )

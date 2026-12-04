@@ -72,11 +72,39 @@ class PreparedImage:
             file_stat.st_ctime_ns,
         )
 
+    @staticmethod
+    def validate_cleanup_path(
+            source_path: Path,
+            prepared_path: Path,
+    ) -> None:
+        """Reject cleanup paths referencing a source image."""
+        if source_path.resolve() == prepared_path.resolve():
+            raise ValueError(
+                "Prepared image cleanup must not remove "
+                "the source image."
+            )
+
+        try:
+            same_file = source_path.samefile(prepared_path)
+        except FileNotFoundError:
+            return
+
+        if same_file:
+            raise ValueError(
+                "Prepared image cleanup must not remove "
+                "the source image."
+            )
+
     def remove_output(self) -> None:
         """Remove the original prepared output at most once."""
         with self._cleanup_lock:
             if self._cleanup_completed:
                 return
+
+            self.validate_cleanup_path(
+                source_path=self.source.path,
+                prepared_path=self.path,
+            )
 
             current_identity = self._read_output_identity()
 

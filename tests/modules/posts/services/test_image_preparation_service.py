@@ -2141,3 +2141,319 @@ def test_prepare_all_rollback_preserves_replaced_published_output(
     assert set(output_directory.iterdir()) == {
         first_output,
     }
+
+@pytest.mark.parametrize(
+    "failure_operation",
+    ["unlink", "rmdir"],
+)
+def test_prepare_all_rolls_back_on_staging_cleanup_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_operation: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+    output_directory = tmp_path / "prepared"
+
+    create_test_image(source_path, (800, 600))
+    original_content = source_path.read_bytes()
+
+    output_directory.mkdir()
+
+    existing_path = output_directory / "existing.jpg"
+    existing_content = b"Existing unrelated image"
+    existing_path.write_bytes(existing_content)
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    cleanup_error = PermissionError(
+        "Private staging cleanup failed."
+    )
+
+    failure_paths: list[Path] = []
+
+    original_unlink = Path.unlink
+    original_rmdir = Path.rmdir
+
+    def unlink_with_failure(
+        path: Path,
+        missing_ok: bool = False,
+    ) -> None:
+        if (
+            failure_operation == "unlink"
+            and path.parent.parent == output_directory
+            and path.parent.name.startswith(".socialflow-")
+            and not failure_paths
+        ):
+            failure_paths.append(path)
+            raise cleanup_error
+
+        original_unlink(
+            path,
+            missing_ok=missing_ok,
+        )
+
+    def rmdir_with_failure(path: Path) -> None:
+        if (
+            failure_operation == "rmdir"
+            and path.parent == output_directory
+            and path.name.startswith(".socialflow-")
+            and not failure_paths
+        ):
+            failure_paths.append(path)
+            raise cleanup_error
+
+        original_rmdir(path)
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        unlink_with_failure,
+    )
+
+    monkeypatch.setattr(
+        Path,
+        "rmdir",
+        rmdir_with_failure,
+    )
+
+    with pytest.raises(PermissionError) as error:
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=source_path),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert error.value is cleanup_error
+    assert len(failure_paths) == 1
+
+    assert not failure_paths[0].exists()
+
+    assert source_path.read_bytes() == original_content
+    assert existing_path.read_bytes() == existing_content
+
+    assert set(output_directory.iterdir()) == {
+        existing_path,
+    }
+
+@pytest.mark.parametrize(
+    "failure_operation",
+    ["unlink", "rmdir"],
+)
+def test_prepare_all_preserves_persistent_staging_cleanup_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    failure_operation: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+    output_directory = tmp_path / "prepared"
+
+    create_test_image(source_path, (800, 600))
+    original_content = source_path.read_bytes()
+
+    output_directory.mkdir()
+
+    existing_path = output_directory / "existing.jpg"
+    existing_content = b"Existing unrelated image"
+    existing_path.write_bytes(existing_content)
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    cleanup_error = PermissionError(
+        "Persistent private staging cleanup failure."
+    )
+
+    failure_paths: list[Path] = []
+
+    original_unlink = Path.unlink
+    original_rmdir = Path.rmdir
+
+    def unlink_with_failure(
+        path: Path,
+        missing_ok: bool = False,
+    ) -> None:
+        if (
+            failure_operation == "unlink"
+            and path.parent.parent == output_directory
+            and path.parent.name.startswith(".socialflow-")
+        ):
+            failure_paths.append(path)
+            raise cleanup_error
+
+        original_unlink(
+            path,
+            missing_ok=missing_ok,
+        )
+
+    def rmdir_with_failure(path: Path) -> None:
+        if (
+            failure_operation == "rmdir"
+            and path.parent == output_directory
+            and path.name.startswith(".socialflow-")
+        ):
+            failure_paths.append(path)
+            raise cleanup_error
+
+        original_rmdir(path)
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        unlink_with_failure,
+    )
+
+    monkeypatch.setattr(
+        Path,
+        "rmdir",
+        rmdir_with_failure,
+    )
+
+    with pytest.raises(PermissionError) as error:
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=source_path),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert error.value is cleanup_error
+
+    assert len(failure_paths) == 2
+    assert failure_paths[0] == failure_paths[1]
+
+    assert source_path.read_bytes() == original_content
+    assert existing_path.read_bytes() == existing_content
+
+    assert not (
+        output_directory / "source-facebook-1.jpg"
+    ).exists()
+
+    staging_directory = (
+        failure_paths[0].parent
+        if failure_operation == "unlink"
+        else failure_paths[0]
+    )
+
+    assert staging_directory.is_dir()
+
+    assert set(output_directory.iterdir()) == {
+        existing_path,
+        staging_directory,
+    }
+
+    if failure_operation == "unlink":
+        assert set(staging_directory.iterdir()) == {
+            failure_paths[0],
+        }
+
+        with Image.open(failure_paths[0]) as image:
+            assert image.format == "JPEG"
+            assert image.size == (400, 300)
+            image.verify()
+
+        assert (
+            "Failed to remove partially prepared image"
+            in caplog.text
+        )
+
+        original_unlink(failure_paths[0])
+
+    else:
+        assert not tuple(staging_directory.iterdir())
+
+    assert (
+        "Failed to remove image staging directory"
+        in caplog.text
+    )
+
+    assert str(cleanup_error) in caplog.text
+
+    original_rmdir(staging_directory)
+
+    assert set(output_directory.iterdir()) == {
+        existing_path,
+    }
+
+@pytest.mark.parametrize(
+    "path_type",
+    [
+        "identical",
+        "equivalent",
+        "symlink",
+        "hardlink",
+    ],
+)
+def test_prepared_image_remove_output_protects_source(
+    tmp_path: Path,
+    path_type: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(source_path, (800, 600))
+    original_content = source_path.read_bytes()
+
+    if path_type == "identical":
+        output_path = source_path
+
+    elif path_type == "equivalent":
+        nested_directory = tmp_path / "nested"
+        nested_directory.mkdir()
+
+        output_path = (
+            nested_directory / ".." / source_path.name
+        )
+
+    elif path_type == "symlink":
+        output_path = tmp_path / "prepared.png"
+        output_path.symlink_to(source_path)
+
+    else:
+        output_path = tmp_path / "prepared.png"
+        output_path.hardlink_to(source_path)
+
+    prepared_image = PreparedImage(
+        source=ImageAttachment(path=source_path),
+        destination=PublishingDestination.FACEBOOK,
+        path=output_path,
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="source image",
+    ):
+        prepared_image.remove_output()
+
+    assert source_path.is_file()
+    assert source_path.read_bytes() == original_content
+    assert output_path.exists()
+    assert output_path.samefile(source_path)
+
+    if path_type == "symlink":
+        assert output_path.is_symlink()

@@ -1941,3 +1941,195 @@ def test_progress_callback_failure_does_not_interrupt_publishing(
 
     assert "Progress callback failed" in caplog.text
     assert "sensitive-callback-details" not in caplog.text
+
+@pytest.mark.parametrize(
+    "interruption_type",
+    [KeyboardInterrupt, SystemExit],
+)
+@pytest.mark.parametrize(
+    "cleanup_fails",
+    [False, True],
+)
+@pytest.mark.parametrize(
+    "previous_account_succeeded",
+    [False, True],
+)
+def test_publish_post_preserves_interruption_during_cleanup(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    interruption_type: type[BaseException],
+    cleanup_fails: bool,
+    previous_account_succeeded: bool,
+) -> None:
+    source_path = tmp_path / "source.png"
+    Image.new("RGB", (800, 600)).save(source_path)
+
+    original_content = source_path.read_bytes()
+
+    interruption = interruption_type(
+        "Publishing interrupted."
+    )
+
+    cleanup_error = PermissionError(
+        "Interrupted publication cleanup failed."
+    )
+
+    interrupted_paths: list[Path] = []
+    cleanup_attempts: list[Path] = []
+
+    class InterruptingPublisher(Publisher):
+        def publish(self, post: PreparedPost) -> None:
+            assert len(post.images) == 1
+
+            prepared_path = post.images[0].path
+
+            assert prepared_path.is_file()
+
+            interrupted_paths.append(prepared_path)
+
+            raise interruption
+
+    profile = ImageProfile(
+        maximum_dimensions=ImageDimensions(
+            width=400,
+            height=400,
+        ),
+        output_format="JPEG",
+    )
+
+    image_service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: profile,
+                PublishingDestination.WORDPRESS: profile,
+            }
+        ),
+    )
+
+    facebook_publisher = RecordingPublisher()
+
+    service = PublishPost(
+        publisher_router=PublisherRouter(
+            {
+                PublishingDestination.FACEBOOK: (
+                    facebook_publisher
+                ),
+                PublishingDestination.WORDPRESS: (
+                    InterruptingPublisher()
+                ),
+            }
+        ),
+        publication_id_generator=(
+            create_publication_id_generator()
+        ),
+        image_preparation_service=image_service,
+        image_output_directory=tmp_path / "prepared",
+    )
+
+    original_unlink = Path.unlink
+
+    def unlink_with_failure(
+        path: Path,
+        missing_ok: bool = False,
+    ) -> None:
+        if path in interrupted_paths:
+            cleanup_attempts.append(path)
+
+            if cleanup_fails:
+                raise cleanup_error
+
+        original_unlink(
+            path,
+            missing_ok=missing_ok,
+        )
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        unlink_with_failure,
+    )
+
+    facebook_account = Account(
+        name="Working Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    wordpress_account = Account(
+        name="Interrupted WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    accounts = (
+        (facebook_account, wordpress_account)
+        if previous_account_succeeded
+        else (wordpress_account,)
+    )
+
+    request = PublishRequest(
+        post=Post(
+            text="Interrupted publishing test",
+            language=Language.ENGLISH,
+            images=(
+                ImageAttachment(path=source_path),
+            ),
+        ),
+        accounts=accounts,
+    )
+
+    progress = []
+
+    with pytest.raises(interruption_type) as error:
+        service.execute(
+            request,
+            on_progress=progress.append,
+        )
+
+    assert error.value is interruption
+
+    assert len(interrupted_paths) == 1
+    assert cleanup_attempts == interrupted_paths
+
+    prepared_path = interrupted_paths[0]
+
+    assert source_path.read_bytes() == original_content
+
+    if cleanup_fails:
+        assert prepared_path.is_file()
+
+        assert (
+            "Failed to clean up prepared images"
+            in caplog.text
+        )
+
+        assert str(cleanup_error) in caplog.text
+
+        original_unlink(prepared_path)
+
+    else:
+        assert not prepared_path.exists()
+
+    assert not tuple(prepared_path.parent.iterdir())
+
+    if previous_account_succeeded:
+        assert len(progress) == 1
+        assert progress[0].account is facebook_account
+        assert progress[0].succeeded is True
+        assert progress[0].cleanup_error is None
+
+        assert len(
+            facebook_publisher.published_posts
+        ) == 1
+
+        facebook_prepared_path = (
+            facebook_publisher
+            .published_posts[0]
+            .images[0]
+            .path
+        )
+
+        assert not facebook_prepared_path.exists()
+
+    else:
+        assert progress == []
+        assert facebook_publisher.published_posts == []

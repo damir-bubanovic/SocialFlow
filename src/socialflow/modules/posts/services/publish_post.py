@@ -173,8 +173,7 @@ class PublishPost:
                 dependency_error = error
 
         for account in execution_accounts:
-
-
+            result_index = len(results)
             prepared_images = ()
 
             try:
@@ -335,15 +334,16 @@ class PublishPost:
                             account.name,
                         )
 
-                        previous_result = results[-1]
+                        if len(results) > result_index:
+                            previous_result = results[result_index]
 
-                        results[-1] = PublishResult(
-                            account=previous_result.account,
-                            succeeded=previous_result.succeeded,
-                            error=previous_result.error,
-                            cleanup_error=cleanup_error,
-                            persistence_error=previous_result.persistence_error,
-                        )
+                            results[result_index] = PublishResult(
+                                account=previous_result.account,
+                                succeeded=previous_result.succeeded,
+                                error=previous_result.error,
+                                cleanup_error=cleanup_error,
+                                persistence_error=previous_result.persistence_error,
+                            )
 
             if on_progress is not None:
                 try:
