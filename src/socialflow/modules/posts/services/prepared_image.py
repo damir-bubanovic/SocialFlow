@@ -1,5 +1,6 @@
-from dataclasses import dataclass
 from pathlib import Path
+from threading import Lock
+from dataclasses import dataclass, field
 
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
@@ -12,6 +13,26 @@ class PreparedImage:
     source: ImageAttachment
     destination: PublishingDestination
     path: Path
+
+    _output_identity: tuple[int, int, int] | None = field(
+        default=None,
+        init=False,
+        repr=False,
+        compare=False,
+    )
+
+    _cleanup_completed: bool = field(
+        default=False,
+        init=False,
+        repr=False,
+        compare=False,
+    )
+    _cleanup_lock: Lock = field(
+        default_factory=Lock,
+        init=False,
+        repr=False,
+        compare=False,
+    )
 
     def __post_init__(self) -> None:
         """Validate prepared image field types."""
@@ -28,4 +49,45 @@ class PreparedImage:
         if not isinstance(self.path, Path):
             raise TypeError(
                 "Prepared image path must be a Path."
+            )
+
+        object.__setattr__(
+            self,
+            "_output_identity",
+            self._read_output_identity(),
+        )
+
+    def _read_output_identity(
+            self,
+    ) -> tuple[int, int, int] | None:
+        """Read output identity without following symbolic links."""
+        try:
+            file_stat = self.path.lstat()
+        except FileNotFoundError:
+            return None
+
+        return (
+            file_stat.st_dev,
+            file_stat.st_ino,
+            file_stat.st_ctime_ns,
+        )
+
+    def remove_output(self) -> None:
+        """Remove the original prepared output at most once."""
+        with self._cleanup_lock:
+            if self._cleanup_completed:
+                return
+
+            current_identity = self._read_output_identity()
+
+            if (
+                    self._output_identity is not None
+                    and current_identity == self._output_identity
+            ):
+                self.path.unlink(missing_ok=True)
+
+            object.__setattr__(
+                self,
+                "_cleanup_completed",
+                True,
             )

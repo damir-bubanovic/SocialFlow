@@ -1,6 +1,7 @@
 from PIL import Image
 
 from pathlib import Path
+from typing import NoReturn
 
 import pytest
 
@@ -824,15 +825,27 @@ def test_preserves_processing_error_when_partial_cleanup_fails(
 
     service = ImagePreparationService(profile_provider=Mock())
 
-    attachment = Mock()
-    attachment.path = tmp_path / "source.jpg"
+    source_attachment = Mock()
+    source_attachment.path = tmp_path / "source.jpg"
 
     expected_error = RuntimeError("Image processing failed.")
+
+    def failing_prepare(
+            attachment: ImageAttachment,
+            destination: PublishingDestination,
+            output_path: Path,
+    ) -> NoReturn:
+        assert attachment.path == tmp_path / "source.jpg"
+        assert destination == PublishingDestination.WORDPRESS
+
+        output_path.write_bytes(b"Partial image content")
+
+        raise expected_error
 
     monkeypatch.setattr(
         service,
         "prepare",
-        Mock(side_effect=expected_error),
+        failing_prepare,
     )
 
     monkeypatch.setattr(
@@ -852,7 +865,7 @@ def test_preserves_processing_error_when_partial_cleanup_fails(
 
     with pytest.raises(RuntimeError, match="Image processing failed") as exc:
         service.prepare_all(
-            attachments=(attachment,),
+            attachments=(source_attachment,),
             destination=PublishingDestination.WORDPRESS,
             output_directory=tmp_path / "prepared",
         )
@@ -884,11 +897,23 @@ def test_partial_cleanup_continues_after_one_deletion_fails(
 
     processing_error = RuntimeError("Second image processing failed.")
 
+    def prepare_output(
+            attachment: ImageAttachment,
+            destination: PublishingDestination,
+            output_path: Path,
+    ) -> Path:
+        assert destination == PublishingDestination.WORDPRESS
+
+        if attachment == second_attachment:
+            output_path.write_bytes(b"Partial image content")
+            raise processing_error
+
+        output_path.write_bytes(b"Prepared image content")
+
+        return output_path
+
     prepare_mock = Mock(
-        side_effect=[
-            tmp_path / "prepared" / "first.jpg",
-            processing_error,
-        ],
+        side_effect=prepare_output,
     )
 
     monkeypatch.setattr(
@@ -934,15 +959,1185 @@ def test_partial_cleanup_continues_after_one_deletion_fails(
 
     assert exc.value is processing_error
 
+    first_staged_path = (
+        prepare_mock.call_args_list[0].kwargs["output_path"]
+    )
+
+    second_staged_path = (
+        prepare_mock.call_args_list[1].kwargs["output_path"]
+    )
+
     assert attempted_deletions == [
+        first_staged_path,
         first_output,
-        second_output,
+        second_staged_path,
     ]
 
-    assert first_output.exists()
+    assert first_staged_path.parent != first_output.parent
+    assert second_staged_path.parent != second_output.parent
+
+    assert not first_staged_path.exists()
+    assert not second_staged_path.exists()
+
+    assert not first_staged_path.parent.exists()
+    assert not second_staged_path.parent.exists()
+
+    assert first_output.is_file()
+    assert first_output.read_bytes() == b"Prepared image content"
+
     assert not second_output.exists()
+
+    assert first_source.is_file()
+    assert second_source.is_file()
+
+    assert set(first_output.parent.iterdir()) == {
+        first_output,
+    }
 
     assert "Failed to remove partially prepared image" in caplog.text
     assert "First temporary image could not be deleted" in caplog.text
 
     assert prepare_mock.call_count == 2
+
+@pytest.mark.parametrize(
+    "returned_path_type",
+    [
+        "source",
+        "existing",
+        "missing",
+        "different_output",
+    ],
+)
+def test_prepare_all_rejects_unexpected_returned_output_path(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returned_path_type: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+    existing_path = tmp_path / "existing.jpg"
+    missing_path = tmp_path / "missing.jpg"
+
+    output_directory = tmp_path / "prepared"
+    output_directory.mkdir()
+
+    different_output = output_directory / "unrelated.jpg"
+
+    create_test_image(
+        source_path,
+        (800, 600),
+    )
+
+    existing_path.write_bytes(b"Existing unrelated file")
+    different_output.write_bytes(b"Unrelated output file")
+
+    original_source = source_path.read_bytes()
+    original_existing = existing_path.read_bytes()
+    original_different_output = different_output.read_bytes()
+
+    returned_paths = {
+        "source": source_path,
+        "existing": existing_path,
+        "missing": missing_path,
+        "different_output": different_output,
+    }
+
+    profile_provider = ImageProfileProvider(
+        profiles={
+            PublishingDestination.FACEBOOK: ImageProfile(
+                maximum_dimensions=ImageDimensions(
+                    width=800,
+                    height=800,
+                ),
+                output_format="JPEG",
+            ),
+        }
+    )
+
+    service = ImagePreparationService(
+        profile_provider=profile_provider,
+    )
+
+    reserved_paths: list[Path] = []
+
+    def unexpected_prepare(
+        attachment: ImageAttachment,
+        destination: PublishingDestination,
+        output_path: Path,
+    ) -> Path:
+        assert attachment.path == source_path
+        assert destination == PublishingDestination.FACEBOOK
+        assert not output_path.exists()
+        assert output_path.parent.is_dir()
+
+        reserved_paths.append(output_path)
+
+        output_path.write_bytes(b"Partial prepared image")
+
+        return returned_paths[returned_path_type]
+
+    monkeypatch.setattr(
+        service,
+        "prepare",
+        unexpected_prepare,
+    )
+
+    with pytest.raises(ValueError):
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=source_path),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert len(reserved_paths) == 1
+    assert not reserved_paths[0].exists()
+
+    assert source_path.read_bytes() == original_source
+    assert existing_path.read_bytes() == original_existing
+
+    assert (
+        different_output.read_bytes()
+        == original_different_output
+    )
+
+    assert not missing_path.exists()
+
+    assert set(output_directory.iterdir()) == {
+        different_output,
+    }
+
+@pytest.mark.parametrize(
+    "path_type",
+    [
+        "identical",
+        "equivalent",
+        "symlink",
+        "hardlink",
+    ],
+)
+def test_cleanup_rejects_paths_referencing_source_image(
+    tmp_path: Path,
+    path_type: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(
+        source_path,
+        (800, 600),
+    )
+
+    original_content = source_path.read_bytes()
+
+    if path_type == "identical":
+        prepared_path = source_path
+
+    elif path_type == "equivalent":
+        nested_directory = tmp_path / "nested"
+        nested_directory.mkdir()
+
+        prepared_path = (
+            nested_directory / ".." / source_path.name
+        )
+
+    elif path_type == "symlink":
+        prepared_path = tmp_path / "prepared-symlink.png"
+        prepared_path.symlink_to(source_path)
+
+    else:
+        prepared_path = tmp_path / "prepared-hardlink.png"
+        prepared_path.hardlink_to(source_path)
+
+    prepared_image = PreparedImage(
+        source=ImageAttachment(path=source_path),
+        destination=PublishingDestination.FACEBOOK,
+        path=prepared_path,
+    )
+
+    with pytest.raises(ValueError):
+        ImagePreparationService.cleanup(
+            (prepared_image,),
+        )
+
+    assert source_path.is_file()
+    assert source_path.read_bytes() == original_content
+
+    assert prepared_path.exists()
+    assert prepared_path.samefile(source_path)
+
+    if path_type == "symlink":
+        assert prepared_path.is_symlink()
+
+@pytest.mark.parametrize(
+    "path_type",
+    [
+        "identical",
+        "equivalent",
+        "symlink",
+        "hardlink",
+    ],
+)
+def test_cleanup_protects_other_sources_in_batch(
+    tmp_path: Path,
+    path_type: str,
+) -> None:
+    first_source = tmp_path / "first.png"
+    second_source = tmp_path / "second.png"
+    valid_output = tmp_path / "prepared.jpg"
+
+    create_test_image(first_source, (800, 600))
+    create_test_image(second_source, (600, 800))
+    create_test_image(valid_output, (400, 400))
+
+    first_content = first_source.read_bytes()
+    second_content = second_source.read_bytes()
+    output_content = valid_output.read_bytes()
+
+    if path_type == "identical":
+        unsafe_output = second_source
+
+    elif path_type == "equivalent":
+        nested_directory = tmp_path / "nested"
+        nested_directory.mkdir()
+
+        unsafe_output = (
+            nested_directory / ".." / second_source.name
+        )
+
+    elif path_type == "symlink":
+        unsafe_output = tmp_path / "unsafe-symlink.png"
+        unsafe_output.symlink_to(second_source)
+
+    else:
+        unsafe_output = tmp_path / "unsafe-hardlink.png"
+        unsafe_output.hardlink_to(second_source)
+
+    prepared_images = (
+        PreparedImage(
+            source=ImageAttachment(path=first_source),
+            destination=PublishingDestination.FACEBOOK,
+            path=unsafe_output,
+        ),
+        PreparedImage(
+            source=ImageAttachment(path=second_source),
+            destination=PublishingDestination.FACEBOOK,
+            path=valid_output,
+        ),
+    )
+
+    with pytest.raises(ValueError):
+        ImagePreparationService.cleanup(prepared_images)
+
+    assert first_source.read_bytes() == first_content
+    assert second_source.read_bytes() == second_content
+    assert valid_output.read_bytes() == output_content
+
+    assert unsafe_output.exists()
+    assert unsafe_output.samefile(second_source)
+
+    if path_type == "symlink":
+        assert unsafe_output.is_symlink()
+
+
+def test_cleanup_validates_entire_batch_before_deletion(
+    tmp_path: Path,
+) -> None:
+    first_source = tmp_path / "first.png"
+    second_source = tmp_path / "second.png"
+    valid_output = tmp_path / "prepared.jpg"
+
+    create_test_image(first_source, (800, 600))
+    create_test_image(second_source, (600, 800))
+    create_test_image(valid_output, (400, 400))
+
+    first_content = first_source.read_bytes()
+    second_content = second_source.read_bytes()
+    output_content = valid_output.read_bytes()
+
+    prepared_images = (
+        PreparedImage(
+            source=ImageAttachment(path=first_source),
+            destination=PublishingDestination.FACEBOOK,
+            path=valid_output,
+        ),
+        PreparedImage(
+            source=ImageAttachment(path=second_source),
+            destination=PublishingDestination.FACEBOOK,
+            path=second_source,
+        ),
+    )
+
+    with pytest.raises(ValueError):
+        ImagePreparationService.cleanup(prepared_images)
+
+    assert first_source.read_bytes() == first_content
+    assert second_source.read_bytes() == second_content
+    assert valid_output.read_bytes() == output_content
+
+def test_repeated_cleanup_preserves_later_preparation(
+    tmp_path: Path,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(
+        source_path,
+        (800, 600),
+    )
+
+    original_source = source_path.read_bytes()
+
+    attachment = ImageAttachment(
+        path=source_path,
+    )
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=800,
+                        height=800,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    output_directory = tmp_path / "prepared"
+
+    first_result = service.prepare_all(
+        attachments=(attachment,),
+        destination=PublishingDestination.FACEBOOK,
+        output_directory=output_directory,
+    )
+
+    first_path = first_result[0].path
+
+    assert first_path.is_file()
+
+    service.cleanup(first_result)
+
+    assert not first_path.exists()
+
+    second_result = service.prepare_all(
+        attachments=(attachment,),
+        destination=PublishingDestination.FACEBOOK,
+        output_directory=output_directory,
+    )
+
+    second_path = second_result[0].path
+
+    assert second_path.is_file()
+
+    second_content = second_path.read_bytes()
+
+    service.cleanup(first_result)
+
+    assert second_path.is_file()
+    assert second_path.read_bytes() == second_content
+
+    assert source_path.read_bytes() == original_source
+
+    service.cleanup(second_result)
+
+    assert not second_path.exists()
+    assert source_path.read_bytes() == original_source
+
+
+def test_repeated_cleanup_preserves_recreated_unrelated_file(
+    tmp_path: Path,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(
+        source_path,
+        (800, 600),
+    )
+
+    original_source = source_path.read_bytes()
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=800,
+                        height=800,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    prepared_images = service.prepare_all(
+        attachments=(
+            ImageAttachment(path=source_path),
+        ),
+        destination=PublishingDestination.FACEBOOK,
+        output_directory=tmp_path / "prepared",
+    )
+
+    prepared_path = prepared_images[0].path
+
+    service.cleanup(prepared_images)
+
+    assert not prepared_path.exists()
+
+    unrelated_content = b"Unrelated replacement file"
+
+    prepared_path.write_bytes(unrelated_content)
+
+    service.cleanup(prepared_images)
+
+    assert prepared_path.is_file()
+    assert prepared_path.read_bytes() == unrelated_content
+
+    assert source_path.read_bytes() == original_source
+
+@pytest.mark.parametrize(
+    "replacement_type",
+    [
+        "regular_file",
+        "symlink",
+        "hardlink",
+    ],
+)
+def test_cleanup_preserves_replaced_prepared_output(
+    tmp_path: Path,
+    replacement_type: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+    unrelated_path = tmp_path / "unrelated.png"
+
+    create_test_image(source_path, (800, 600))
+    create_test_image(unrelated_path, (400, 400))
+
+    source_content = source_path.read_bytes()
+    unrelated_content = unrelated_path.read_bytes()
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=800,
+                        height=800,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    prepared_images = service.prepare_all(
+        attachments=(
+            ImageAttachment(path=source_path),
+        ),
+        destination=PublishingDestination.FACEBOOK,
+        output_directory=tmp_path / "prepared",
+    )
+
+    prepared_path = prepared_images[0].path
+
+    assert prepared_path.is_file()
+
+    displaced_path = tmp_path / "displaced.jpg"
+    prepared_path.rename(displaced_path)
+
+    displaced_content = displaced_path.read_bytes()
+
+    if replacement_type == "regular_file":
+        prepared_path.write_bytes(
+            b"Unrelated replacement content"
+        )
+
+    elif replacement_type == "symlink":
+        prepared_path.symlink_to(unrelated_path)
+
+    else:
+        prepared_path.hardlink_to(unrelated_path)
+
+    replacement_content = prepared_path.read_bytes()
+
+    service.cleanup(prepared_images)
+
+    assert prepared_path.is_file()
+    assert prepared_path.read_bytes() == replacement_content
+
+    assert source_path.read_bytes() == source_content
+    assert unrelated_path.read_bytes() == unrelated_content
+    assert displaced_path.read_bytes() == displaced_content
+
+    if replacement_type == "symlink":
+        assert prepared_path.is_symlink()
+
+    elif replacement_type == "hardlink":
+        assert prepared_path.samefile(unrelated_path)
+
+def test_cleanup_continues_after_output_deletion_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_path = tmp_path / "source.png"
+    first_output = tmp_path / "first.jpg"
+    second_output = tmp_path / "second.jpg"
+    third_output = tmp_path / "third.jpg"
+
+    create_test_image(source_path, (800, 600))
+
+    source_content = source_path.read_bytes()
+
+    for output_path in (
+        first_output,
+        second_output,
+        third_output,
+    ):
+        create_test_image(output_path, (400, 400))
+
+    attachment = ImageAttachment(path=source_path)
+
+    prepared_images = tuple(
+        PreparedImage(
+            source=attachment,
+            destination=PublishingDestination.FACEBOOK,
+            path=output_path,
+        )
+        for output_path in (
+            first_output,
+            second_output,
+            third_output,
+        )
+    )
+
+    deletion_error = PermissionError(
+        "Cannot remove first prepared output"
+    )
+
+    original_unlink = Path.unlink
+
+    attempted_paths: list[Path] = []
+
+    def failing_unlink(
+        path: Path,
+        missing_ok: bool = False,
+    ) -> None:
+        attempted_paths.append(path)
+
+        if path == first_output:
+            raise deletion_error
+
+        original_unlink(
+            path,
+            missing_ok=missing_ok,
+        )
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        failing_unlink,
+    )
+
+    with pytest.raises(PermissionError) as error:
+        ImagePreparationService.cleanup(prepared_images)
+
+    assert error.value is deletion_error
+
+    assert attempted_paths == [
+        first_output,
+        second_output,
+        third_output,
+    ]
+
+    assert first_output.is_file()
+    assert not second_output.exists()
+    assert not third_output.exists()
+
+    assert source_path.read_bytes() == source_content
+
+    monkeypatch.setattr(
+        Path,
+        "unlink",
+        original_unlink,
+    )
+
+    ImagePreparationService.cleanup(prepared_images)
+
+    assert not first_output.exists()
+    assert source_path.read_bytes() == source_content
+
+@pytest.mark.parametrize(
+    "output_state",
+    [
+        "missing",
+        "empty",
+    ],
+)
+def test_prepare_all_rejects_missing_or_empty_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    output_state: str,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(source_path, (800, 600))
+
+    source_content = source_path.read_bytes()
+
+    source_attachment = ImageAttachment(path=source_path)
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=800,
+                        height=800,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    output_directory = tmp_path / "prepared"
+    output_directory.mkdir()
+
+    existing_path = output_directory / "existing.jpg"
+    existing_content = b"Existing unrelated file"
+    existing_path.write_bytes(existing_content)
+
+    reserved_paths: list[Path] = []
+
+    def incomplete_prepare(
+        attachment: ImageAttachment,
+        destination: PublishingDestination,
+        output_path: Path,
+    ) -> Path:
+        assert attachment.path == source_path
+        assert destination == PublishingDestination.FACEBOOK
+
+        reserved_paths.append(output_path)
+
+        assert not output_path.exists()
+
+        if output_state == "empty":
+            output_path.touch()
+
+        return output_path
+
+    monkeypatch.setattr(
+        service,
+        "prepare",
+        incomplete_prepare,
+    )
+
+    with pytest.raises(ValueError):
+        service.prepare_all(
+            attachments=(source_attachment,),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert len(reserved_paths) == 1
+    assert not reserved_paths[0].exists()
+
+    assert source_path.read_bytes() == source_content
+    assert existing_path.read_bytes() == existing_content
+
+    assert set(output_directory.iterdir()) == {
+        existing_path,
+    }
+
+@pytest.mark.parametrize(
+    "link_type",
+    [
+        "symlink",
+        "hardlink",
+    ],
+)
+@pytest.mark.parametrize(
+    "processing_fails",
+    [False, True],
+)
+def test_prepare_all_rejects_linked_staging_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    link_type: str,
+    processing_fails: bool,
+) -> None:
+    source_path = tmp_path / "source.png"
+    unrelated_path = tmp_path / "unrelated.png"
+
+    create_test_image(source_path, (800, 600))
+    create_test_image(unrelated_path, (400, 400))
+
+    source_content = source_path.read_bytes()
+    unrelated_content = unrelated_path.read_bytes()
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=800,
+                        height=800,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    output_directory = tmp_path / "prepared"
+    staged_paths: list[Path] = []
+
+    processing_error = RuntimeError(
+        "Image preparation failed."
+    )
+
+    def linked_prepare(
+        attachment: ImageAttachment,
+        destination: PublishingDestination,
+        output_path: Path,
+    ) -> Path:
+        assert attachment.path == source_path
+        assert destination == PublishingDestination.FACEBOOK
+        assert not output_path.exists()
+
+        staged_paths.append(output_path)
+
+        if link_type == "symlink":
+            output_path.symlink_to(unrelated_path)
+        else:
+            output_path.hardlink_to(unrelated_path)
+
+        if processing_fails:
+            raise processing_error
+
+        return output_path
+
+    monkeypatch.setattr(
+        service,
+        "prepare",
+        linked_prepare,
+    )
+
+    with pytest.raises(
+        RuntimeError if processing_fails else ValueError
+    ) as error:
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=source_path),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    if processing_fails:
+        assert error.value is processing_error
+
+    assert len(staged_paths) == 1
+
+    staged_path = staged_paths[0]
+
+    assert staged_path.is_file()
+    assert staged_path.samefile(unrelated_path)
+
+    if link_type == "symlink":
+        assert staged_path.is_symlink()
+    else:
+        assert not staged_path.is_symlink()
+
+    assert source_path.read_bytes() == source_content
+    assert unrelated_path.read_bytes() == unrelated_content
+
+    assert set(output_directory.iterdir()) == {
+        staged_path.parent,
+    }
+
+def test_prepare_all_atomically_publishes_prepared_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    source_path = tmp_path / "source.png"
+
+    create_test_image(source_path, (800, 600))
+
+    source_content = source_path.read_bytes()
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    output_directory = tmp_path / "prepared"
+
+    publications: list[tuple[Path, Path]] = []
+
+    original_hardlink = Path.hardlink_to
+
+    def track_hardlink(
+            path: Path,
+            target: Path,
+    ) -> None:
+        assert path != target
+        assert not path.exists()
+        assert target.is_file()
+        assert target.stat().st_size > 0
+        assert path.parent == output_directory
+        assert target.parent != output_directory
+
+        with Image.open(target) as staged_image:
+            assert staged_image.format == "JPEG"
+            assert staged_image.size == (400, 300)
+            staged_image.verify()
+
+        original_hardlink(path, target)
+
+        assert path.samefile(target)
+
+        publications.append((path, target))
+
+    monkeypatch.setattr(
+        Path,
+        "hardlink_to",
+        track_hardlink,
+    )
+
+    prepared_images = service.prepare_all(
+        attachments=(
+            ImageAttachment(path=source_path),
+        ),
+        destination=PublishingDestination.FACEBOOK,
+        output_directory=output_directory,
+    )
+
+    assert len(prepared_images) == 1
+
+    prepared_path = prepared_images[0].path
+
+    assert len(publications) == 1
+
+    published_path, staged_path = publications[0]
+
+    assert published_path == prepared_path
+    assert not staged_path.exists()
+    assert not staged_path.parent.exists()
+
+    assert source_path.read_bytes() == source_content
+
+    with Image.open(prepared_path) as processed:
+        assert processed.format == "JPEG"
+        assert processed.size == (400, 300)
+        processed.verify()
+
+    assert set(output_directory.iterdir()) == {
+        prepared_path,
+    }
+
+    service.cleanup(prepared_images)
+
+    assert not prepared_path.exists()
+    assert not list(output_directory.iterdir())
+    assert source_path.read_bytes() == source_content
+
+@pytest.mark.parametrize(
+    "failure_index",
+    [1, 2],
+)
+def test_prepare_all_cleans_outputs_on_publication_failure(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure_index: int,
+) -> None:
+    first_source = tmp_path / "first.png"
+    second_source = tmp_path / "second.png"
+
+    create_test_image(first_source, (800, 600))
+    create_test_image(second_source, (600, 800))
+
+    first_content = first_source.read_bytes()
+    second_content = second_source.read_bytes()
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    output_directory = tmp_path / "prepared"
+    output_directory.mkdir()
+
+    existing_path = output_directory / "existing.jpg"
+    existing_content = b"Unrelated existing output"
+    existing_path.write_bytes(existing_content)
+
+    publication_error = OSError(
+        "Exclusive image publication failed."
+    )
+
+    original_hardlink = Path.hardlink_to
+
+    attempted_publications: list[Path] = []
+    staged_paths: list[Path] = []
+
+    def failing_hardlink(
+        path: Path,
+        target: Path,
+    ) -> None:
+        attempted_publications.append(path)
+        staged_paths.append(target)
+
+        assert not path.exists()
+        assert target.is_file()
+        assert target.stat().st_size > 0
+
+        if len(attempted_publications) == failure_index:
+            raise publication_error
+
+        original_hardlink(path, target)
+
+    monkeypatch.setattr(
+        Path,
+        "hardlink_to",
+        failing_hardlink,
+    )
+
+    with pytest.raises(OSError) as error:
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=first_source),
+                ImageAttachment(path=second_source),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert error.value is publication_error
+
+    assert len(attempted_publications) == failure_index
+
+    for published_path in attempted_publications:
+        assert not published_path.exists()
+
+    for staged_path in staged_paths:
+        assert not staged_path.exists()
+        assert not staged_path.parent.exists()
+
+    assert first_source.read_bytes() == first_content
+    assert second_source.read_bytes() == second_content
+    assert existing_path.read_bytes() == existing_content
+
+    assert set(output_directory.iterdir()) == {
+        existing_path,
+    }
+
+@pytest.mark.parametrize(
+    "directory_name",
+    [
+        "prepared",
+        ".socialflow-existing",
+    ],
+)
+def test_prepare_atomically_replaces_existing_output(
+    tmp_path: Path,
+    directory_name: str,
+) -> None:
+    output_directory = tmp_path / directory_name
+    output_directory.mkdir()
+
+    source_path = tmp_path / "source.png"
+    output_path = output_directory / "prepared.jpg"
+    original_link = tmp_path / "original.jpg"
+
+    create_test_image(source_path, (800, 600))
+
+    source_content = source_path.read_bytes()
+    existing_content = b"Original destination content"
+
+    output_path.write_bytes(existing_content)
+    original_link.hardlink_to(output_path)
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    original_entries = set(tmp_path.iterdir())
+    original_output_entries = set(output_directory.iterdir())
+
+    result = service.prepare(
+        attachment=ImageAttachment(path=source_path),
+        destination=PublishingDestination.FACEBOOK,
+        output_path=output_path,
+    )
+
+    assert result == output_path
+
+    assert source_path.read_bytes() == source_content
+    assert original_link.read_bytes() == existing_content
+
+    assert not output_path.samefile(original_link)
+
+    with Image.open(output_path) as processed:
+        assert processed.format == "JPEG"
+        assert processed.size == (400, 300)
+        processed.verify()
+
+    assert set(tmp_path.iterdir()) == original_entries
+    assert set(output_directory.iterdir()) == original_output_entries
+
+@pytest.mark.parametrize(
+    "replacement_type",
+    [
+        "regular_file",
+        "symlink",
+        "hardlink",
+    ],
+)
+def test_prepare_all_rollback_preserves_replaced_published_output(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    replacement_type: str,
+) -> None:
+    first_source = tmp_path / "first.png"
+    second_source = tmp_path / "second.png"
+    unrelated_path = tmp_path / "unrelated.png"
+    displaced_path = tmp_path / "displaced.jpg"
+
+    create_test_image(first_source, (800, 600))
+    create_test_image(second_source, (600, 800))
+    create_test_image(unrelated_path, (400, 400))
+
+    first_content = first_source.read_bytes()
+    second_content = second_source.read_bytes()
+    unrelated_content = unrelated_path.read_bytes()
+
+    output_directory = tmp_path / "prepared"
+    first_output = output_directory / "first-facebook-1.jpg"
+
+    service = ImagePreparationService(
+        profile_provider=ImageProfileProvider(
+            profiles={
+                PublishingDestination.FACEBOOK: ImageProfile(
+                    maximum_dimensions=ImageDimensions(
+                        width=400,
+                        height=400,
+                    ),
+                    output_format="JPEG",
+                ),
+            }
+        ),
+    )
+
+    original_prepare = service.prepare
+
+    processing_error = RuntimeError(
+        "Second image preparation failed."
+    )
+
+    def failing_prepare(
+        attachment: ImageAttachment,
+        destination: PublishingDestination,
+        output_path: Path,
+    ) -> Path:
+        if attachment.path == second_source:
+            assert first_output.is_file()
+
+            first_output.rename(displaced_path)
+
+            if replacement_type == "regular_file":
+                first_output.write_bytes(
+                    b"Unrelated replacement content"
+                )
+
+            elif replacement_type == "symlink":
+                first_output.symlink_to(unrelated_path)
+
+            else:
+                first_output.hardlink_to(unrelated_path)
+
+            output_path.write_bytes(b"Partial image content")
+
+            raise processing_error
+
+        return original_prepare(
+            attachment=attachment,
+            destination=destination,
+            output_path=output_path,
+        )
+
+    monkeypatch.setattr(
+        service,
+        "prepare",
+        failing_prepare,
+    )
+
+    with pytest.raises(RuntimeError) as error:
+        service.prepare_all(
+            attachments=(
+                ImageAttachment(path=first_source),
+                ImageAttachment(path=second_source),
+            ),
+            destination=PublishingDestination.FACEBOOK,
+            output_directory=output_directory,
+        )
+
+    assert error.value is processing_error
+
+    assert first_output.is_file()
+    assert displaced_path.is_file()
+
+    if replacement_type == "regular_file":
+        assert first_output.read_bytes() == (
+            b"Unrelated replacement content"
+        )
+
+    elif replacement_type == "symlink":
+        assert first_output.is_symlink()
+        assert first_output.samefile(unrelated_path)
+
+    else:
+        assert not first_output.is_symlink()
+        assert first_output.samefile(unrelated_path)
+
+    with Image.open(displaced_path) as processed:
+        assert processed.format == "JPEG"
+        assert processed.size == (400, 300)
+        processed.verify()
+
+    assert first_source.read_bytes() == first_content
+    assert second_source.read_bytes() == second_content
+    assert unrelated_path.read_bytes() == unrelated_content
+
+    assert set(output_directory.iterdir()) == {
+        first_output,
+    }

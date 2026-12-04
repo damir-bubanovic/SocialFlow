@@ -490,16 +490,16 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     original_unlink = Path.unlink
 
     def unlink_with_cleanup_failure(
-        path: Path,
-        missing_ok: bool = False,
+            path: Path,
+            missing_ok: bool = False,
     ) -> None:
         if (
-            cleanup_failure_destination is not None
-            and path.is_relative_to(
+                cleanup_failure_destination is not None
+                and path.parent == (
                 output_directory
                 / str(cleanup_failure_destination)
-            )
-            and path.is_file()
+        )
+                and path.is_file()
         ):
             failed_cleanup_paths.append(path)
             raise cleanup_failure

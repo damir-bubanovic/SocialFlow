@@ -2,10 +2,15 @@ from pathlib import Path
 from contextlib import ExitStack, closing
 from dataclasses import dataclass
 from math import ceil, isfinite
+from tempfile import NamedTemporaryFile
+import logging
 
 from PIL import Image
 
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -324,6 +329,45 @@ class ImageProcessor:
         )
 
     @staticmethod
+    def _save_image_atomically(
+            image: Image.Image,
+            output_path: Path,
+            output_format: str,
+    ) -> None:
+        """Publish a fully encoded image through atomic replacement."""
+        staged_path: Path | None = None
+
+        try:
+            with NamedTemporaryFile(
+                    mode="w+b",
+                    dir=output_path.parent,
+                    prefix=f".{output_path.name}-",
+                    suffix=".tmp",
+                    delete=False,
+            ) as staged_output:
+                staged_path = Path(staged_output.name)
+
+                image.save(
+                    staged_output,
+                    format=output_format,
+                )
+
+                staged_output.flush()
+
+            staged_path.replace(output_path)
+            staged_path = None
+
+        finally:
+            if staged_path is not None:
+                try:
+                    staged_path.unlink(missing_ok=True)
+                except OSError:
+                    logger.exception(
+                        "Failed to remove staged image output: %s",
+                        staged_path,
+                    )
+
+    @staticmethod
     def process(
             attachment: ImageAttachment,
             maximum: ImageDimensions,
@@ -465,9 +509,10 @@ class ImageProcessor:
                     "destination aspect-ratio limits."
                 )
 
-            image.save(
-                output_path,
-                format=output_format,
+            ImageProcessor._save_image_atomically(
+                image=image,
+                output_path=output_path,
+                output_format=output_format,
             )
 
             return output_path
