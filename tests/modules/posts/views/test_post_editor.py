@@ -1,6 +1,7 @@
 from PySide6.QtWidgets import QPlainTextEdit, QWidget
-from pathlib import Path
 from PySide6.QtWidgets import QHBoxLayout
+from pathlib import Path
+from PySide6.QtWidgets import QFileDialog, QPushButton
 
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.modules.accounts.models.account import Account
@@ -1476,3 +1477,78 @@ def test_publish_request_is_blocked_during_publishing(
     editor._request_publish()
 
     assert len(requests) == 1
+
+def test_image_selector_is_disabled_during_publishing(
+    qtbot,
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    image_path = tmp_path / "source.png"
+    image_path.touch()
+
+    attachment = ImageAttachment(path=image_path)
+
+    selector = editor.image_selector
+    selector.set_selected_images((attachment,))
+
+    dialog_calls = []
+
+    def open_file_dialog(*_args, **_kwargs):
+        dialog_calls.append(True)
+        return [], ""
+
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileNames",
+        open_file_dialog,
+    )
+
+    preview_container = (
+        selector.preview_layout.itemAt(0).widget()
+    )
+
+    assert preview_container is not None
+
+    remove_button = preview_container.findChild(
+        QPushButton
+    )
+
+    assert remove_button is not None
+
+    assert selector.isEnabled()
+    assert selector.select_button.isEnabled()
+    assert selector.clear_button.isEnabled()
+    assert remove_button.isEnabled()
+
+    editor.set_publishing_busy(True)
+
+    assert not selector.isEnabled()
+    assert not selector.select_button.isEnabled()
+    assert not selector.clear_button.isEnabled()
+    assert not remove_button.isEnabled()
+
+    selector.select_button.click()
+    selector.clear_button.click()
+    remove_button.click()
+
+    assert dialog_calls == []
+    assert selector.selected_images() == (attachment,)
+
+    editor.set_publishing_busy(False)
+
+    assert selector.isEnabled()
+    assert selector.select_button.isEnabled()
+    assert selector.clear_button.isEnabled()
+    assert remove_button.isEnabled()
+
+    selector.select_button.click()
+
+    assert dialog_calls == [True]
+
+    remove_button.click()
+
+    assert selector.selected_images() == ()
+    assert image_path.is_file()

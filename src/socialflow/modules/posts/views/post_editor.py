@@ -412,6 +412,7 @@ class PostEditor(QWidget):
     def set_publishing_busy(self, busy: bool) -> None:
         """Synchronize editor availability with the publishing workflow."""
         self._publishing_busy = busy
+        self.image_selector.setEnabled(not busy)
         self._update_publish_button()
 
     def set_facebook_assisted_instagram_enabled(

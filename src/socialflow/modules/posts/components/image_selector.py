@@ -1,6 +1,8 @@
 from pathlib import Path
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QPixmap
+
+from PIL import Image
+from PySide6.QtCore import QEvent, Qt, Signal, QSize
+from PySide6.QtGui import QImageReader, QPixmap
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -24,6 +26,7 @@ class ImageSelector(QWidget):
         super().__init__(parent)
 
         self._images: tuple[ImageAttachment, ...] = ()
+        self._dialog_generation = 0
 
         self.select_button = QPushButton("Add images", self)
         self.clear_button = QPushButton("Clear images", self)
@@ -63,6 +66,16 @@ class ImageSelector(QWidget):
         self.select_button.clicked.connect(self._select_images)
         self.clear_button.clicked.connect(self._clear_images)
 
+    def changeEvent(self, event: QEvent) -> None:
+        """Invalidate outstanding dialogs when selection becomes disabled."""
+        if (
+                event.type() == QEvent.Type.EnabledChange
+                and not self.isEnabled()
+        ):
+            self._dialog_generation += 1
+
+        super().changeEvent(event)
+
     def selected_images(self) -> tuple[ImageAttachment, ...]:
         """Return the currently selected image attachments."""
         return self._images
@@ -72,12 +85,30 @@ class ImageSelector(QWidget):
             images: tuple[ImageAttachment, ...],
     ) -> None:
         """Replace the currently selected image attachments."""
-        self._images = images
+        self._dialog_generation += 1
         self.error_label.clear()
+        self._replace_selection(images)
+
+    def _replace_selection(
+            self,
+            images: tuple[ImageAttachment, ...],
+    ) -> None:
+        """Refresh the selection and notify only on actual changes."""
+        changed = images != self._images
+
+        self._images = images
         self._update_selection_display()
+
+        if changed:
+            self.selection_changed.emit()
 
     def _select_images(self) -> None:
         """Open a file dialog and store the selected image files."""
+        if not self.isEnabled():
+            return
+
+        dialog_generation = self._dialog_generation
+
         file_paths, _ = QFileDialog.getOpenFileNames(
             self,
             "Select images",
@@ -85,51 +116,89 @@ class ImageSelector(QWidget):
             "Images (*.jpg *.jpeg *.png *.webp)",
         )
 
-        if not file_paths:
+        if (
+            not self.isEnabled()
+            or dialog_generation != self._dialog_generation
+            or not file_paths
+        ):
             return
 
         self.error_label.clear()
 
-        new_images = []
+        validation_errors: list[str] = []
+        selected_images = list(self._images)
+
+        existing_paths = {
+            image.path for image in selected_images
+        }
+
+        existing_identities: set[tuple[int, int]] = set()
+
+        for image in selected_images:
+            try:
+                file_stat = image.path.stat()
+            except OSError:
+                continue
+
+            existing_identities.add(
+                (file_stat.st_dev, file_stat.st_ino)
+            )
 
         for file_path in file_paths:
             try:
-                attachment = ImageAttachment(path=Path(file_path))
+                path = Path(file_path)
+
+                if path in existing_paths:
+                    continue
+
+                attachment = ImageAttachment(path=path)
+
+                file_stat = path.stat()
+
+                identity = (
+                    file_stat.st_dev,
+                    file_stat.st_ino,
+                )
+
+                if identity in existing_identities:
+                    continue
+
                 ImageValidator.validate(attachment)
-            except ValueError as error:
-                self.error_label.setText(str(error))
+
+
+            except (ValueError, OSError) as error:
+                validation_errors.append(str(error))
                 continue
 
-            new_images.append(attachment)
+            selected_images.append(attachment)
+            existing_paths.add(path)
+            existing_identities.add(identity)
 
-        new_images = tuple(new_images)
-
-        existing_paths = {
-            image.path for image in self._images
-        }
-
-        self._images += tuple(
-            image
-            for image in new_images
-            if image.path not in existing_paths
+        self.error_label.setText(
+            "\n".join(validation_errors)
         )
 
-        self._update_selection_display()
+        self._replace_selection(tuple(selected_images))
 
     def remove_image(self, image: ImageAttachment) -> None:
         """Remove one image from the current selection."""
-        self._images = tuple(
-            selected_image
-            for selected_image in self._images
-            if selected_image != image
-        )
+        if not self.isEnabled():
+            return
 
-        self._update_selection_display()
+        self._replace_selection(
+            tuple(
+                selected_image
+                for selected_image in self._images
+                if selected_image != image
+            )
+        )
 
     def _clear_images(self) -> None:
         """Remove all currently selected image attachments."""
-        self._images = ()
-        self._update_selection_display()
+        if not self.isEnabled():
+            return
+
+        self._replace_selection(())
 
     def _update_selection_display(self) -> None:
         """Refresh selection status, filenames, and previews."""
@@ -146,24 +215,55 @@ class ImageSelector(QWidget):
             )
             self._refresh_previews()
 
-        self.selection_changed.emit()
+    @staticmethod
+    def _load_thumbnail(path: Path) -> QPixmap:
+        """Decode an image at bounded thumbnail dimensions."""
+        reader = QImageReader(str(path))
+        source_size = reader.size()
+
+        if not source_size.isValid():
+            return QPixmap()
+
+        width = source_size.width()
+        height = source_size.height()
+
+        if width <= 0 or height <= 0:
+            return QPixmap()
+
+        maximum_pixels = Image.MAX_IMAGE_PIXELS
+
+        if (
+                maximum_pixels is not None
+                and width * height > maximum_pixels
+        ):
+            return QPixmap()
+
+        maximum_dimension = 120
+        scale = min(
+            1.0,
+            maximum_dimension / max(width, height),
+        )
+
+        thumbnail_size = QSize(
+            max(1, round(width * scale)),
+            max(1, round(height * scale)),
+        )
+
+        reader.setScaledSize(thumbnail_size)
+
+        image = reader.read()
+
+        if image.isNull():
+            return QPixmap()
+
+        return QPixmap.fromImage(image)
 
     def _refresh_previews(self) -> None:
         """Display thumbnail previews for the selected images."""
         self._clear_previews()
 
         for image in self._images:
-            pixmap = QPixmap(str(image.path))
-
-            if pixmap.isNull():
-                continue
-
-            thumbnail = pixmap.scaled(
-                120,
-                120,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
+            pixmap = self._load_thumbnail(image.path)
 
             preview_container = QFrame(self)
             preview_container.setProperty("image_path", str(image.path))
@@ -171,7 +271,11 @@ class ImageSelector(QWidget):
             preview_container_layout = QVBoxLayout(preview_container)
 
             preview = QLabel(preview_container)
-            preview.setPixmap(thumbnail)
+
+            if pixmap.isNull():
+                preview.setText("Preview unavailable.")
+            else:
+                preview.setPixmap(pixmap)
 
             remove_button = QPushButton("Remove", preview_container)
             remove_button.clicked.connect(
