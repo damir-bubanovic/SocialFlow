@@ -1,4 +1,5 @@
 from pathlib import Path
+from threading import RLock
 
 from socialflow.modules.posts.models.publication_id import PublicationId
 from socialflow.modules.posts.repositories.publication_repository import (
@@ -13,10 +14,18 @@ class InMemoryPublicationRepository(PublicationRepository):
 
     def __init__(self) -> None:
         self._publications: list[Publication] = []
+        self._lock = RLock()
 
     def add(self, publication: Publication) -> None:
-        """Store a publication."""
-        self._publications.append(publication)
+        """Store a publication with a unique publication ID."""
+        with self._lock:
+            if any(
+                    existing.id == publication.id
+                    for existing in self._publications
+            ):
+                raise ValueError("Duplicate publication ID.")
+
+            self._publications.append(publication)
 
     def recent_for_account(
         self,
@@ -24,10 +33,19 @@ class InMemoryPublicationRepository(PublicationRepository):
         limit: int = 5,
     ) -> tuple[Publication, ...]:
         """Return the most recent publications for an account."""
+        if limit < 0:
+            raise ValueError("History limit must not be negative.")
+
+        with self._lock:
+            snapshot = tuple(self._publications)
+
         publications = (
             publication
-            for publication in self._publications
-            if publication.account == account
+            for publication in snapshot
+            if self._matches_account(
+                publication.account,
+                account,
+            )
         )
 
         ordered = sorted(
@@ -43,7 +61,10 @@ class InMemoryPublicationRepository(PublicationRepository):
             publication_id: PublicationId,
     ) -> tuple[Path, ...]:
         """Return missing image paths for a stored publication."""
-        for publication in self._publications:
+        with self._lock:
+            snapshot = tuple(self._publications)
+
+        for publication in snapshot:
             if publication.id == publication_id:
                 return tuple(
                     image.path

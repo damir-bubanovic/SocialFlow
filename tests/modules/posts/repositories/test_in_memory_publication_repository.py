@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta
 from uuid import UUID
+import pytest
 
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.language import Language
@@ -255,3 +256,62 @@ def test_repository_returns_no_missing_images_for_unknown_id() -> None:
     assert repository.missing_images_for_publication(
         unknown_id
     ) == ()
+
+@pytest.mark.parametrize(
+    "duplicate_kind",
+    ("same_publication", "same_account", "different_account"),
+)
+def test_repository_rejects_duplicate_publication_id(
+    duplicate_kind: str,
+) -> None:
+    repository = InMemoryPublicationRepository()
+
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    publication_id = UUID(
+        "11111111-1111-1111-1111-111111111111"
+    )
+
+    published_at = datetime(2026, 10, 5, 21, 30)
+
+    original = create_publication(
+        account,
+        "Original publication",
+        published_at,
+        publication_id,
+    )
+
+    repository.add(original)
+
+    duplicate_account = account
+
+    if duplicate_kind == "different_account":
+        duplicate_account = Account(
+            name="Main WordPress",
+            destination=PublishingDestination.WORDPRESS,
+        )
+
+    if duplicate_kind == "same_publication":
+        duplicate = original
+    else:
+        duplicate = create_publication(
+            duplicate_account,
+            "Duplicate publication",
+            published_at + timedelta(minutes=1),
+            publication_id,
+        )
+
+    with pytest.raises(ValueError, match="Duplicate publication ID"):
+        repository.add(duplicate)
+
+    assert repository.recent_for_account(account) == (
+        original,
+    )
+
+    if duplicate_kind == "different_account":
+        assert repository.recent_for_account(
+            duplicate_account
+        ) == ()

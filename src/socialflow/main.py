@@ -1,6 +1,10 @@
 import sys
 import logging
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from socialflow.modules.posts.repositories.publication_history_startup_error import (
+    PublicationHistoryStartupError,
+)
 
 from socialflow.infrastructure.logging_config import (
     configure_fallback_logging,
@@ -46,10 +50,34 @@ def run(*, start_event_loop: bool = True) -> int:
                 logging.getLogger("socialflow").warning(
                     "Startup window cleanup failed."
                 )
-        logging.getLogger("socialflow").error(
-            "Application startup failed: %s",
-            type(error).__name__,
-        )
+        if isinstance(error, PublicationHistoryStartupError):
+            message = PublicationHistoryStartupError.MESSAGE
+
+            logging.getLogger("socialflow").error(
+                "Application startup failed: %s",
+                message,
+            )
+
+            if (
+                start_event_loop
+                and QApplication.instance() is not None
+            ):
+                try:
+                    QMessageBox.critical(
+                        None,
+                        APP_NAME,
+                        message,
+                    )
+                except (RuntimeError, OSError):
+                    logging.getLogger("socialflow").warning(
+                        "Startup error dialog failed."
+                    )
+        else:
+            logging.getLogger("socialflow").error(
+                "Application startup failed: %s",
+                type(error).__name__,
+            )
+
         return 1
 
     if not start_event_loop:

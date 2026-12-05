@@ -221,6 +221,9 @@ from socialflow.modules.accounts.services.remove_account_with_credential_cleanup
 from socialflow.modules.posts.services.publication_operation_snapshot import (
     PublicationOperationSnapshot,
 )
+from socialflow.modules.posts.repositories.publication_history_startup_error import (
+    PublicationHistoryStartupError,
+)
 
 
 class MainContent(QWidget):
@@ -340,7 +343,10 @@ class MainContent(QWidget):
             paths.publications_file,
             account_repository=account_repository,
         )
-        publication_repository.migrate_legacy_records()
+        try:
+            publication_repository.migrate_legacy_records()
+        except (ValueError, OSError) as error:
+            raise PublicationHistoryStartupError() from error
 
         list_recent_publications = ListRecentPublications(
             publication_repository

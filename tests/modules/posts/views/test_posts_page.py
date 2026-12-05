@@ -2024,6 +2024,9 @@ def test_posts_page_shows_history_for_first_selected_account(
             wordpress,
             "WordPress history",
             datetime(2026, 10, 6, 0, 1),
+            publication_id=UUID(
+                "22222222-2222-2222-2222-222222222222"
+            ),
         )
     )
 

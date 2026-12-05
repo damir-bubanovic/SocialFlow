@@ -251,3 +251,149 @@ def test_run_handles_window_cleanup_failure(
 
     assert "Sensitive display details" not in caplog.text
     assert "Sensitive cleanup details" not in caplog.text
+
+@pytest.mark.parametrize(
+    "start_event_loop",
+    (
+        True,
+        False,
+    ),
+)
+def test_run_reports_corrupted_publication_history(
+    monkeypatch,
+    qtbot,
+    caplog,
+    start_event_loop: bool,
+) -> None:
+    assert qtbot is not None
+
+    from PySide6.QtWidgets import QMessageBox
+    from socialflow.modules.posts.repositories.json_publication_repository import (
+        JsonPublicationRepository,
+    )
+
+    sensitive_details = "Sensitive publication history details"
+
+    def fail_migration(_self):
+        raise ValueError(sensitive_details)
+
+    monkeypatch.setattr(
+        JsonPublicationRepository,
+        "migrate_legacy_records",
+        fail_migration,
+    )
+
+    dialogs = []
+
+    def capture_dialog(dialog_parent, dialog_title, dialog_message):
+        dialogs.append(
+            (dialog_parent, dialog_title, dialog_message)
+        )
+        return QMessageBox.StandardButton.Ok
+    monkeypatch.setattr(
+        QMessageBox,
+        "critical",
+        capture_dialog,
+    )
+
+    with caplog.at_level(logging.ERROR, logger="socialflow"):
+        exit_code = run(
+            start_event_loop=start_event_loop
+        )
+
+    assert exit_code == 1
+
+    expected_message = (
+        "Could not load publication history. "
+        "Check the publication history file before "
+        "restarting SocialFlow."
+    )
+
+    assert expected_message in caplog.text
+    assert sensitive_details not in caplog.text
+
+    if start_event_loop:
+        assert len(dialogs) == 1
+
+        parent, title, message = dialogs[0]
+
+        assert parent is None
+        assert title == "SocialFlow"
+        assert message == expected_message
+    else:
+        assert dialogs == []
+
+@pytest.mark.parametrize(
+    "error_type",
+    (
+        RuntimeError,
+        OSError,
+    ),
+)
+def test_run_preserves_startup_failure_when_dialog_fails(
+    monkeypatch,
+    qtbot,
+    caplog,
+    error_type,
+) -> None:
+    assert qtbot is not None
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from socialflow.modules.posts.repositories.publication_history_startup_error import (
+        PublicationHistoryStartupError,
+    )
+
+    def fail_create_application():
+        raise PublicationHistoryStartupError() from ValueError(
+            "Sensitive publication history details"
+        )
+
+    monkeypatch.setattr(
+        "socialflow.main.create_application",
+        fail_create_application,
+    )
+
+    dialog_attempts = []
+
+    def fail_dialog(parent, title, message):
+        dialog_attempts.append((parent, title, message))
+
+        raise error_type("Sensitive dialog failure details")
+
+    monkeypatch.setattr(
+        QMessageBox,
+        "critical",
+        fail_dialog,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="socialflow"):
+        exit_code = run(start_event_loop=True)
+
+    assert exit_code == 1
+
+    assert dialog_attempts == [
+        (
+            None,
+            "SocialFlow",
+            PublicationHistoryStartupError.MESSAGE,
+        )
+    ]
+
+    messages = [
+        record.getMessage()
+        for record in caplog.records
+        if record.name == "socialflow"
+    ]
+
+    assert messages.count(
+        "Application startup failed: "
+        + PublicationHistoryStartupError.MESSAGE
+    ) == 1
+
+    assert messages.count(
+        "Startup error dialog failed."
+    ) == 1
+
+    assert "Sensitive publication history details" not in caplog.text
+    assert "Sensitive dialog failure details" not in caplog.text

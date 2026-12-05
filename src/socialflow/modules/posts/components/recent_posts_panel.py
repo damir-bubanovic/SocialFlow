@@ -1,3 +1,5 @@
+import logging
+
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
 
@@ -7,6 +9,9 @@ from socialflow.modules.posts.services.list_recent_publications import (
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.components.recent_posts_list import RecentPostsList
+
+
+logger = logging.getLogger(__name__)
 
 
 class RecentPostsPanel(QWidget):
@@ -31,9 +36,15 @@ class RecentPostsPanel(QWidget):
         self.missing_images_warning.setStyleSheet("color: #b45309;")
         self.missing_images_warning.hide()
 
+        self.history_error_label = QLabel(self)
+        self.history_error_label.setWordWrap(True)
+        self.history_error_label.setStyleSheet("color: #b91c1c;")
+        self.history_error_label.hide()
+
         layout = QVBoxLayout()
         layout.addWidget(self.title)
         layout.addWidget(self.recent_posts_list)
+        layout.addWidget(self.history_error_label)
         layout.addWidget(self.missing_images_warning)
 
         self.setLayout(layout)
@@ -55,13 +66,31 @@ class RecentPostsPanel(QWidget):
         self.missing_images_warning.clear()
         self.missing_images_warning.hide()
 
+        self.history_error_label.clear()
+        self.history_error_label.hide()
+
         if self._account is None:
             self.recent_posts_list.set_publications(())
             return
 
-        publications = self._list_recent_publications.execute(
-            self._account
-        )
+        try:
+            publications = self._list_recent_publications.execute(
+                self._account
+            )
+        except (ValueError, OSError):
+            logger.warning(
+                "Could not load publication history.",
+                exc_info=True,
+            )
+
+            self.recent_posts_list.set_publications(())
+
+            self.history_error_label.setText(
+                "Publication history is unavailable."
+            )
+            self.history_error_label.show()
+
+            return
 
         self.recent_posts_list.set_publications(publications)
 
@@ -75,11 +104,26 @@ class RecentPostsPanel(QWidget):
         if publication is None:
             return
 
-        missing_images = (
-            self._list_recent_publications.missing_images_for_publication(
-                publication.id
+        try:
+            missing_images = (
+                self._list_recent_publications.missing_images_for_publication(
+                    publication.id
+                )
             )
-        )
+        except (ValueError, OSError):
+            logger.warning(
+                "Could not inspect publication history images.",
+                exc_info=True,
+            )
+
+            self.recent_posts_list.set_publications(())
+
+            self.history_error_label.setText(
+                "Publication history is unavailable."
+            )
+            self.history_error_label.show()
+
+            return
 
         if missing_images:
             count = len(missing_images)

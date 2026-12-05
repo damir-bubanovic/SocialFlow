@@ -1,5 +1,6 @@
 from datetime import datetime
 from uuid import UUID
+import pytest
 
 from socialflow.modules.posts.services.list_recent_publications import (
     ListRecentPublications,
@@ -418,3 +419,135 @@ def test_recent_posts_panel_updates_warning_when_selection_changes(
     panel.recent_posts_list.setCurrentRow(0)
 
     assert not panel.missing_images_warning.isHidden()
+
+@pytest.mark.parametrize(
+    "error_type",
+    (
+        ValueError,
+        OSError,
+    ),
+)
+def test_recent_posts_panel_handles_history_read_failure(
+    qtbot,
+    monkeypatch,
+    tmp_path,
+    error_type,
+) -> None:
+    from socialflow.modules.posts.repositories.json_publication_repository import (
+        JsonPublicationRepository,
+    )
+
+    repository = JsonPublicationRepository(
+        tmp_path / "publications.json"
+    )
+
+    service = ListRecentPublications(repository)
+
+    panel = RecentPostsPanel(service)
+    qtbot.addWidget(panel)
+
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    def fail_read(*_args, **_kwargs):
+        raise error_type("Simulated history read failure")
+
+    monkeypatch.setattr(
+        repository,
+        "recent_for_account",
+        fail_read,
+    )
+
+    panel.set_account(account)
+
+    assert panel.recent_posts_list.count() == 0
+
+    assert not panel.history_error_label.isHidden()
+
+    assert (
+        "Publication history is unavailable"
+        in panel.history_error_label.text()
+    )
+
+    monkeypatch.undo()
+
+    panel.refresh()
+
+    assert panel.history_error_label.isHidden()
+    assert panel.history_error_label.text() == ""
+
+@pytest.mark.parametrize(
+    "error_type",
+    (
+        ValueError,
+        OSError,
+    ),
+)
+def test_recent_posts_panel_handles_selection_read_failure(
+    qtbot,
+    monkeypatch,
+    error_type,
+) -> None:
+    repository = InMemoryPublicationRepository()
+    account = create_account()
+
+    publication = create_publication(
+        account,
+        "Existing publication",
+    )
+
+    repository.add(publication)
+
+    panel = RecentPostsPanel(
+        ListRecentPublications(repository)
+    )
+    qtbot.addWidget(panel)
+
+    panel.set_account(account)
+
+    assert panel.recent_posts_list.count() == 1
+
+    emissions = []
+
+    panel.publication_selected.connect(
+        emissions.append
+    )
+
+    def fail_read(*_args, **_kwargs):
+        raise error_type("Simulated image history read failure")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            repository,
+            "missing_images_for_publication",
+            fail_read,
+        )
+
+        panel.recent_posts_list.setCurrentRow(0)
+
+        assert emissions == []
+
+        assert not panel.history_error_label.isHidden()
+
+        assert (
+            "Publication history is unavailable"
+            in panel.history_error_label.text()
+        )
+
+        assert panel.missing_images_warning.isHidden()
+        assert panel.missing_images_warning.text() == ""
+
+        assert panel.recent_posts_list.count() == 0
+
+    panel.refresh()
+
+    assert panel.history_error_label.isHidden()
+    assert panel.history_error_label.text() == ""
+
+    assert panel.recent_posts_list.count() == 1
+
+    panel.recent_posts_list.setCurrentRow(0)
+
+    assert emissions == [publication]

@@ -3101,3 +3101,133 @@ def test_main_content_aborts_startup_when_instagram_migration_fails(
         legacy_key: "legacy-token",
     }
     assert repository.all() == (account,)
+
+@pytest.mark.parametrize(
+    "invalid_content",
+    (
+        "{invalid json",
+        "{}",
+        "[null]",
+        '[{"account": null}]',
+        '[{"account": {}, "post": {}}]',
+    ),
+)
+def test_main_content_reports_corrupted_publication_history(
+    qtbot,
+    invalid_content: str,
+) -> None:
+    assert qtbot is not None
+
+    paths = AppPaths(data_directory())
+
+    paths.publications_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    paths.accounts_file.write_text(
+        "[]",
+        encoding="utf-8",
+    )
+
+    paths.publications_file.write_text(
+        invalid_content,
+        encoding="utf-8",
+    )
+
+    original_history = paths.publications_file.read_bytes()
+    original_accounts = paths.accounts_file.read_bytes()
+
+    with pytest.raises(
+        RuntimeError,
+        match="Could not load publication history",
+    ) as captured:
+        MainContent()
+
+    assert isinstance(
+        captured.value.__cause__,
+        ValueError,
+    )
+
+    assert (
+        paths.publications_file.read_bytes()
+        == original_history
+    )
+
+    assert (
+        paths.accounts_file.read_bytes()
+        == original_accounts
+    )
+
+    assert not list(
+        paths.publications_file.parent.glob(
+            ".publications_*.tmp"
+        )
+    )
+
+def test_main_content_reports_publication_history_io_failure(
+    qtbot,
+    monkeypatch,
+) -> None:
+    from socialflow.modules.posts.repositories.json_publication_repository import (
+        JsonPublicationRepository,
+    )
+
+    assert qtbot is not None
+
+    paths = AppPaths(data_directory())
+
+    paths.publications_file.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    paths.accounts_file.write_text(
+        "[]",
+        encoding="utf-8",
+    )
+
+    paths.publications_file.write_text(
+        "[]",
+        encoding="utf-8",
+    )
+
+    original_history = paths.publications_file.read_bytes()
+    original_accounts = paths.accounts_file.read_bytes()
+
+    failure = PermissionError(
+        "Simulated publication history access failure"
+    )
+
+    def fail_migration(_self):
+        raise failure
+
+    monkeypatch.setattr(
+        JsonPublicationRepository,
+        "migrate_legacy_records",
+        fail_migration,
+    )
+
+    with pytest.raises(
+        RuntimeError,
+        match="Could not load publication history",
+    ) as captured:
+        MainContent()
+
+    assert captured.value.__cause__ is failure
+
+    assert (
+        paths.publications_file.read_bytes()
+        == original_history
+    )
+
+    assert (
+        paths.accounts_file.read_bytes()
+        == original_accounts
+    )
+
+    assert not list(
+        paths.publications_file.parent.glob(
+            ".publications_*.tmp"
+        )
+    )
