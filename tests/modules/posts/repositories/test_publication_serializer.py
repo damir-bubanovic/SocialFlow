@@ -49,6 +49,8 @@ def test_publication_serializer_converts_publication_to_dict() -> None:
         "post": {
             "text": "Hello from SocialFlow",
             "language": "EN",
+            "title": "",
+            "category_ids": [],
             "tags": [],
             "images": []
         },
@@ -194,4 +196,50 @@ def test_publication_serializer_preserves_account_id() -> None:
 
     assert serialized["account"]["id"] == str(original.account.id)
     assert restored.account.id == original.account.id
+    assert restored == original
+
+def test_publication_serializer_preserves_wordpress_metadata() -> None:
+    original = Publication(
+        id=PUBLICATION_ID,
+        account=Account(
+            name="Main WordPress",
+            destination=PublishingDestination.WORDPRESS,
+        ),
+        post=Post(
+            text="WordPress article content",
+            language=Language.ENGLISH,
+            title="SocialFlow article",
+            category_ids=(12, 34, 56),
+            tags=(
+                Tag(name="Python"),
+                Tag(name="SocialFlow"),
+            ),
+        ),
+        published_at=datetime(2026, 10, 5, 21, 30),
+    )
+
+    data = PublicationSerializer.to_dict(original)
+    restored = PublicationSerializer.from_dict(data)
+
+    assert restored.post.title == original.post.title
+    assert restored.post.category_ids == original.post.category_ids
+
+    assert data["post"]["title"] == "SocialFlow article"
+    assert data["post"]["category_ids"] == [12, 34, 56]
+
+    assert restored == original
+
+
+def test_publication_serializer_supports_legacy_wordpress_metadata() -> None:
+    original = create_publication()
+
+    data = PublicationSerializer.to_dict(original)
+
+    data["post"].pop("title", None)
+    data["post"].pop("category_ids", None)
+
+    restored = PublicationSerializer.from_dict(data)
+
+    assert restored.post.title == ""
+    assert restored.post.category_ids == ()
     assert restored == original

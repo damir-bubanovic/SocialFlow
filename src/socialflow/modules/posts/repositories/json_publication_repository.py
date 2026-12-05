@@ -86,6 +86,8 @@ class JsonPublicationRepository(PublicationRepository):
                 language=publication.post.language,
                 images=tuple(stored_images),
                 tags=publication.post.tags,
+                title=publication.post.title,
+                category_ids=publication.post.category_ids,
             )
 
             stored_publication = Publication(
@@ -375,6 +377,17 @@ class JsonPublicationRepository(PublicationRepository):
 
         if not isinstance(data.get("language"), str):
             raise ValueError("Invalid publication post language.")
+
+        if not isinstance(data.get("title", ""), str):
+            raise ValueError("Invalid publication post title.")
+
+        category_ids = data.get("category_ids", [])
+
+        if not isinstance(category_ids, list) or any(
+                type(category_id) is not int
+                for category_id in category_ids
+        ):
+            raise ValueError("Invalid publication post category IDs.")
 
         tags = data.get("tags", [])
 

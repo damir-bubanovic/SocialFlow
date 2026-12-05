@@ -7204,3 +7204,96 @@ def test_posts_page_uncertain_instagram_retry_restriction(
             assert retry_request.accounts == (wordpress,)
     finally:
         page.shutdown()
+
+def test_posts_page_restores_wordpress_history_metadata(
+    qtbot,
+    tmp_path,
+) -> None:
+    from socialflow.modules.posts.models.remote_category import (
+        RemoteCategory,
+    )
+    from socialflow.modules.posts.repositories.json_publication_repository import (
+        JsonPublicationRepository,
+    )
+
+    account_repository = InMemoryAccountRepository()
+
+    account = Account(
+        name="Main WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+    account_repository.add(account)
+
+    publication = Publication(
+        id=PublicationId(
+            UUID("12345678-1234-5678-1234-567812345678")
+        ),
+        account=account,
+        post=Post(
+            text="Previous WordPress publication",
+            language=Language.ENGLISH,
+            title="SocialFlow article",
+            category_ids=(20,),
+        ),
+        published_at=datetime(2026, 10, 5, 21, 30),
+    )
+
+    file_path = tmp_path / "publications.json"
+
+    publication_repository = JsonPublicationRepository(file_path)
+    publication_repository.add(publication)
+
+    reloaded_repository = JsonPublicationRepository(file_path)
+
+    list_tags, create_tag = create_tag_services()
+
+    page = PostsPage(
+        publish_post=PublishPost(
+            publisher_router=PublisherRouter({}),
+            publication_id_generator=create_publication_id_generator(),
+        ),
+        list_accounts=ListAccounts(account_repository),
+        list_tags=list_tags,
+        create_tag=create_tag,
+        list_recent_publications=ListRecentPublications(
+            reloaded_repository
+        ),
+    )
+    qtbot.addWidget(page)
+
+    try:
+        editor = page.post_editor
+
+        editor.destination_selector._checkboxes[0].setChecked(True)
+
+        qtbot.waitUntil(
+            lambda: not page._tag_loading_controller.is_running,
+            timeout=5000,
+        )
+
+        editor.category_selector.set_available_categories(
+            (
+                RemoteCategory(10, "Technology"),
+                RemoteCategory(20, "Python", parent_id=10),
+            )
+        )
+
+        history_list = page.recent_posts_panel.recent_posts_list
+
+        assert history_list.count() == 1
+
+        history_list.setCurrentRow(0)
+
+        assert editor.post() == publication.post
+        assert editor.publish_request().post == publication.post
+        assert editor.selected_accounts() == (account,)
+
+        page.new_post_button.click()
+
+        assert editor.post().title == ""
+        assert editor.post().category_ids == ()
+        assert editor.post().text == ""
+        assert editor.selected_accounts() == (account,)
+
+    finally:
+        page.shutdown()

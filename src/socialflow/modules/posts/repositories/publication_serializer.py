@@ -23,6 +23,8 @@ class PublicationSerializer:
             "post": {
                 "text": publication.post.text,
                 "language": publication.post.language.value,
+                "title": publication.post.title,
+                "category_ids": list(publication.post.category_ids),
                 "tags": [tag.name for tag in publication.post.tags],
                 "images": [
                     str(image.path)
@@ -43,6 +45,10 @@ class PublicationSerializer:
             post=Post(
                 text=data["post"]["text"],
                 language=Language(data["post"]["language"]),
+                title=data["post"].get("title", ""),
+                category_ids=tuple(
+                    data["post"].get("category_ids", [])
+                ),
                 tags=tuple(
                     Tag(name=name)
                     for name in data["post"].get("tags", [])

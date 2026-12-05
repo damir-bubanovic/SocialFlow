@@ -2468,6 +2468,19 @@ def test_repository_rejects_malformed_publication_record(
         ("post", "text", 123),
         ("post", "language", None),
         ("post", "language", "invalid-language"),
+        ("post", "title", None),
+        ("post", "title", 123),
+        ("post", "title", []),
+        ("post", "title", {}),
+        ("post", "category_ids", None),
+        ("post", "category_ids", 123),
+        ("post", "category_ids", "123"),
+        ("post", "category_ids", {}),
+        ("post", "category_ids", ["123"]),
+        ("post", "category_ids", [None]),
+        ("post", "category_ids", [True]),
+        ("post", "category_ids", [1.5]),
+        ("post", "category_ids", [12, "34"]),
         ("post", "tags", None),
         ("post", "tags", "invalid-tags"),
         ("post", "tags", {}),
@@ -2682,3 +2695,76 @@ def test_repository_preserves_corrupted_history_across_operations(
     assert not list(
         tmp_path.glob(".publications_*.tmp")
     )
+
+@pytest.mark.parametrize("with_image", [False, True])
+def test_repository_preserves_wordpress_metadata(
+    tmp_path,
+    with_image: bool,
+) -> None:
+    file_path = tmp_path / "publications.json"
+
+    account = Account(
+        name="Main WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    images = ()
+
+    if with_image:
+        source_path = tmp_path / "photo.png"
+        source_path.write_bytes(b"source image")
+        images = (ImageAttachment(path=source_path),)
+
+    publication = Publication(
+        id=PublicationId(
+            UUID("12345678-1234-5678-1234-567812345678")
+        ),
+        account=account,
+        post=Post(
+            text="WordPress article content",
+            language=Language.ENGLISH,
+            images=images,
+            title="SocialFlow article",
+            category_ids=(12, 34, 56),
+        ),
+        published_at=datetime(2026, 10, 5, 21, 30),
+    )
+
+    repository = JsonPublicationRepository(file_path)
+    repository.add(publication)
+
+    reloaded_repository = JsonPublicationRepository(file_path)
+
+    restored_publications = (
+        reloaded_repository.recent_for_account(account)
+    )
+
+    assert len(restored_publications) == 1
+
+    restored = restored_publications[0]
+
+    assert restored.id == publication.id
+    assert restored.account == publication.account
+    assert restored.published_at == publication.published_at
+
+    assert restored.post.text == publication.post.text
+    assert restored.post.language == publication.post.language
+    assert restored.post.title == publication.post.title
+    assert restored.post.category_ids == publication.post.category_ids
+    assert restored.post.tags == publication.post.tags
+
+    data = json.loads(file_path.read_text(encoding="utf-8"))
+
+    assert data[0]["post"]["title"] == "SocialFlow article"
+    assert data[0]["post"]["category_ids"] == [12, 34, 56]
+
+    if with_image:
+        assert len(restored.post.images) == 1
+
+        stored_path = restored.post.images[0].path
+
+        assert stored_path != images[0].path
+        assert stored_path.read_bytes() == b"source image"
+        assert images[0].path.read_bytes() == b"source image"
+    else:
+        assert restored.post.images == ()
