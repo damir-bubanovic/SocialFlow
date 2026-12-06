@@ -620,8 +620,18 @@ def test_rollback_preserves_image_when_unlink_fails(
     assert source.read_bytes() == b"source image"
 
     assert (
-        "Could not roll back managed publication image"
-        in caplog.text
+            "Could not roll back managed publication image"
+            in caplog.text
+    )
+
+    assert "OSError" in caplog.text
+    assert "Simulated rollback failure" not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
     )
 
 def test_rollback_preserves_same_size_modified_image(
@@ -959,6 +969,17 @@ def test_store_preserves_copy_interruption(
             in caplog.text
         )
 
+        assert "OSError" in caplog.text
+        assert "Simulated cleanup failure" not in caplog.text
+        assert str(interruption) not in caplog.text
+        assert str(tmp_path) not in caplog.text
+        assert "Traceback" not in caplog.text
+
+        assert all(
+            record.exc_info is None
+            for record in caplog.records
+        )
+
         original_unlink(staged_path)
         staged_path.parent.rmdir()
     else:
@@ -1086,6 +1107,16 @@ def test_store_rolls_back_on_staging_cleanup_failure(
                 in caplog.text
             )
 
+            assert "OSError" in caplog.text
+            assert str(cleanup_error) not in caplog.text
+            assert str(tmp_path) not in caplog.text
+            assert "Traceback" not in caplog.text
+
+            assert all(
+                record.exc_info is None
+                for record in caplog.records
+            )
+
             original_unlink(staged_path)
         else:
             assert not staged_path.exists()
@@ -1093,6 +1124,16 @@ def test_store_rolls_back_on_staging_cleanup_failure(
             assert (
                 "Could not remove publication image staging directory"
                 in caplog.text
+            )
+
+            assert "OSError" in caplog.text
+            assert str(cleanup_error) not in caplog.text
+            assert str(tmp_path) not in caplog.text
+            assert "Traceback" not in caplog.text
+
+            assert all(
+                record.exc_info is None
+                for record in caplog.records
             )
 
         original_rmdir(staged_path.parent)

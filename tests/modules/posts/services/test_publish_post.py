@@ -194,8 +194,13 @@ def test_publish_failure_logs_safe_diagnostic_information(
     assert not results[0].succeeded
     assert isinstance(results[0].error, ConnectionError)
 
-    assert "Main Facebook" in caplog.text
+    assert "Main Facebook" not in caplog.text
     assert "ConnectionError" in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
     assert "Confidential draft content" not in caplog.text
     assert "Platform connection lost." not in caplog.text
@@ -761,7 +766,9 @@ def test_publish_post_continues_after_one_destination_fails() -> None:
     assert len(successful_publisher.published_posts) == 1
     assert successful_publisher.published_posts[0].source is post
 
-def test_successful_remote_publish_preserves_persistence_failure() -> None:
+def test_successful_remote_publish_preserves_persistence_failure(
+    caplog,
+) -> None:
     """A history write failure must not turn a published post into a failure."""
 
     class FailingPublicationRepository(InMemoryPublicationRepository):
@@ -813,6 +820,19 @@ def test_successful_remote_publish_preserves_persistence_failure() -> None:
     assert isinstance(results[0].persistence_error, OSError)
     assert str(results[0].persistence_error) == (
         "Publication history storage failed."
+    )
+
+    assert "Publication history persistence failed" in caplog.text
+    assert "OSError" in caplog.text
+
+    assert "Publication history storage failed." not in caplog.text
+    assert account.name not in caplog.text
+    assert str(account.id.value) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
     )
 
     assert repository.recent_for_account(account) == ()
@@ -1499,6 +1519,7 @@ def test_publishing_error_is_preserved_when_cleanup_also_fails(
 
 def test_persistence_error_is_preserved_when_cleanup_also_fails(
     tmp_path: Path,
+    caplog,
 ) -> None:
     """Both local failures remain visible after successful publishing."""
     source_path = tmp_path / "source.png"
@@ -1578,6 +1599,24 @@ def test_persistence_error_is_preserved_when_cleanup_also_fails(
 
     assert isinstance(results[0].cleanup_error, PermissionError)
     assert str(results[0].cleanup_error) == "Cleanup failed."
+
+    assert "Publication history persistence failed" in caplog.text
+    assert "Failed to clean up prepared images" in caplog.text
+
+    assert "OSError" in caplog.text
+    assert "PermissionError" in caplog.text
+
+    assert "Publication history storage failed." not in caplog.text
+    assert "Cleanup failed." not in caplog.text
+    assert account.name not in caplog.text
+    assert str(account.id.value) not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
     assert len(publisher.published_posts) == 1
     assert publisher.published_posts[0].source is post
@@ -1941,6 +1980,17 @@ def test_progress_callback_failure_does_not_interrupt_publishing(
 
     assert "Progress callback failed" in caplog.text
     assert "sensitive-callback-details" not in caplog.text
+    assert "RuntimeError" in caplog.text
+
+    assert all(
+        account.name not in caplog.text
+        for account in request.accounts
+    )
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
 @pytest.mark.parametrize(
     "interruption_type",
@@ -1982,11 +2032,11 @@ def test_publish_post_preserves_interruption_during_cleanup(
         def publish(self, post: PreparedPost) -> None:
             assert len(post.images) == 1
 
-            prepared_path = post.images[0].path
+            interrupted_path = post.images[0].path
 
-            assert prepared_path.is_file()
+            assert interrupted_path.is_file()
 
-            interrupted_paths.append(prepared_path)
+            interrupted_paths.append(interrupted_path)
 
             raise interruption
 
@@ -2102,7 +2152,14 @@ def test_publish_post_preserves_interruption_during_cleanup(
             in caplog.text
         )
 
-        assert str(cleanup_error) in caplog.text
+        assert str(cleanup_error) not in caplog.text
+        assert type(cleanup_error).__name__ in caplog.text
+        assert "Traceback" not in caplog.text
+
+        assert all(
+            record.exc_info is None
+            for record in caplog.records
+        )
 
         original_unlink(prepared_path)
 

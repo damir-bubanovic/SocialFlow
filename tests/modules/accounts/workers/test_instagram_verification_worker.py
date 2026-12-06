@@ -92,6 +92,7 @@ def test_worker_handles_credential_storage_failure(qtbot) -> None:
 def test_worker_handles_unexpected_failures(
     qtbot,
     exception_type,
+    caplog,
 ) -> None:
     account = create_instagram_account()
     verifier = Mock(spec=ConnectionVerifier)
@@ -111,3 +112,15 @@ def test_worker_handles_unexpected_failures(
         "Instagram connection verification failed unexpectedly."
     ]
     assert "SECRET_INTERNAL_DETAILS" not in failure.args[0]
+
+    assert "Unexpected Instagram verification failure" in caplog.text
+    assert exception_type.__name__ in caplog.text
+    assert "SECRET_INTERNAL_DETAILS" not in caplog.text
+    assert account.name not in caplog.text
+    assert str(account.id.value) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )

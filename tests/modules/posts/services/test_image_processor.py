@@ -2568,3 +2568,66 @@ def test_process_atomically_replaces_existing_output(
         processed.verify()
 
     assert set(tmp_path.iterdir()) == original_entries
+
+def test_atomic_output_cleanup_logs_safe_diagnostic_information(
+    tmp_path,
+    monkeypatch,
+    caplog,
+):
+    output_path = tmp_path / "output.jpg"
+    output_path.write_bytes(b"existing output")
+
+    replace_error = OSError(
+        "Sensitive output replacement failure."
+    )
+    cleanup_error = PermissionError(
+        "Sensitive staged output cleanup failure."
+    )
+
+    original_unlink = Path.unlink
+    cleanup_attempts = []
+
+    def failing_replace(_self, _target):
+        raise replace_error
+
+    def failing_unlink(self, *args, **kwargs):
+        if self.parent == tmp_path and self.suffix == ".tmp":
+            cleanup_attempts.append(self)
+            raise cleanup_error
+
+        return original_unlink(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "replace", failing_replace)
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    try:
+        with Image.new("RGB", (100, 100)) as image:
+            with pytest.raises(OSError) as error:
+                ImageProcessor._save_image_atomically(
+                    image,
+                    output_path,
+                    "JPEG",
+                )
+
+        assert error.value is replace_error
+        assert output_path.read_bytes() == b"existing output"
+
+        assert len(cleanup_attempts) == 1
+        assert cleanup_attempts[0].is_file()
+
+        assert "Failed to remove staged image output" in caplog.text
+        assert "PermissionError" in caplog.text
+
+        assert str(replace_error) not in caplog.text
+        assert str(cleanup_error) not in caplog.text
+        assert str(tmp_path) not in caplog.text
+        assert "Traceback" not in caplog.text
+
+        assert all(
+            record.exc_info is None
+            for record in caplog.records
+        )
+
+    finally:
+        for path in cleanup_attempts:
+            original_unlink(path, missing_ok=True)

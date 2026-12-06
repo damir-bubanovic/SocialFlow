@@ -162,10 +162,10 @@ class ImagePreparationService:
 
                     output_path.unlink(missing_ok=True)
 
-                except OSError:
-                    logger.exception(
+                except OSError as error:
+                    logger.error(
                         "Failed to remove partially prepared image: %s",
-                        output_path,
+                        type(error).__name__,
                     )
 
             for staged_path in staging_paths:
@@ -183,19 +183,19 @@ class ImagePreparationService:
 
                     staged_path.unlink(missing_ok=True)
 
-                except OSError:
-                    logger.exception(
+                except OSError as error:
+                    logger.error(
                         "Failed to remove partially prepared image: %s",
-                        staged_path,
+                        type(error).__name__,
                     )
 
             for staging_directory in staging_directories:
                 try:
                     staging_directory.rmdir()
-                except OSError:
-                    logger.exception(
+                except OSError as error:
+                    logger.error(
                         "Failed to remove image staging directory: %s",
-                        staging_directory,
+                        type(error).__name__,
                     )
 
             raise
@@ -272,9 +272,9 @@ class ImagePreparationService:
                 if first_error is None:
                     first_error = error
 
-                logger.exception(
+                logger.error(
                     "Failed to remove prepared image: %s",
-                    prepared_image.path,
+                    type(error).__name__,
                 )
 
         if first_error is not None:

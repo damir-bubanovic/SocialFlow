@@ -873,7 +873,14 @@ def test_preserves_processing_error_when_partial_cleanup_fails(
     assert exc.value is expected_error
 
     assert "Failed to remove partially prepared image" in caplog.text
-    assert "Temporary file deletion failed" in caplog.text
+    assert "Temporary file deletion failed" not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
 def test_partial_cleanup_continues_after_one_deletion_fails(
     tmp_path: Path,
@@ -995,7 +1002,14 @@ def test_partial_cleanup_continues_after_one_deletion_fails(
     }
 
     assert "Failed to remove partially prepared image" in caplog.text
-    assert "First temporary image could not be deleted" in caplog.text
+    assert "First temporary image could not be deleted" not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
     assert prepare_mock.call_count == 2
 
@@ -2393,7 +2407,15 @@ def test_prepare_all_preserves_persistent_staging_cleanup_error(
         in caplog.text
     )
 
-    assert str(cleanup_error) in caplog.text
+    assert str(cleanup_error) not in caplog.text
+    assert type(cleanup_error).__name__ in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
     original_rmdir(staging_directory)
 

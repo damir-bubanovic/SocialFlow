@@ -77,10 +77,10 @@ class RecentPostsPanel(QWidget):
             publications = self._list_recent_publications.execute(
                 self._account
             )
-        except (ValueError, OSError):
+        except (ValueError, OSError) as error:
             logger.warning(
-                "Could not load publication history.",
-                exc_info=True,
+                "Could not load publication history: %s",
+                type(error).__name__,
             )
 
             self.recent_posts_list.set_publications(())
@@ -110,10 +110,10 @@ class RecentPostsPanel(QWidget):
                     publication.id
                 )
             )
-        except (ValueError, OSError):
+        except (ValueError, OSError) as error:
             logger.warning(
-                "Could not inspect publication history images.",
-                exc_info=True,
+                "Could not inspect publication history images: %s",
+                type(error).__name__,
             )
 
             self.recent_posts_list.set_publications(())

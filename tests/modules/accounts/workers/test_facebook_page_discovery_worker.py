@@ -60,7 +60,7 @@ def test_worker_emits_empty_discovery_result(qtbot) -> None:
     assert signal.args == [[]]
 
 
-def test_worker_reports_api_error_safely(qtbot) -> None:
+def test_worker_reports_api_error_safely(qtbot, caplog) -> None:
     service = create_service()
     service.discover.side_effect = FacebookApiError(
         message="Sensitive token: " + USER_TOKEN,
@@ -82,8 +82,20 @@ def test_worker_reports_api_error_safely(qtbot) -> None:
     ]
     assert USER_TOKEN not in signal.args[0]
 
+    assert "Facebook Page discovery failed" in caplog.text
+    assert "FacebookApiError" in caplog.text
 
-def test_worker_reports_unexpected_error_safely(qtbot) -> None:
+    assert USER_TOKEN not in caplog.text
+    assert "Sensitive token:" not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
+
+
+def test_worker_reports_unexpected_error_safely(qtbot, caplog) -> None:
     service = create_service()
     service.discover.side_effect = RuntimeError(
         "Sensitive internal token: " + USER_TOKEN
@@ -101,6 +113,18 @@ def test_worker_reports_unexpected_error_safely(qtbot) -> None:
         "Facebook Page discovery failed unexpectedly."
     ]
     assert USER_TOKEN not in signal.args[0]
+
+    assert "Unexpected Facebook Page discovery failure" in caplog.text
+    assert "RuntimeError" in caplog.text
+
+    assert USER_TOKEN not in caplog.text
+    assert "Sensitive internal token:" not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
 
 def test_worker_clears_user_token_after_success() -> None:

@@ -45,7 +45,7 @@ class FacebookPageDiscoveryWorker(QObject):
         except FacebookApiError as error:
             logger.warning(
                 "Facebook Page discovery failed: %s",
-                str(error),
+                type(error).__name__,
             )
             self.failed.emit(
                 "Could not discover Facebook Pages. "

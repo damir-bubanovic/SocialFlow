@@ -118,11 +118,10 @@ class JsonPublicationRepository(PublicationRepository):
                         stored_image,
                         identity,
                     )
-                except BaseException:
+                except BaseException as error:
                     logger.warning(
                         "Could not roll back publication image: %s",
-                        stored_image.path,
-                        exc_info=True,
+                        type(error).__name__,
                     )
 
             raise
@@ -168,11 +167,11 @@ class JsonPublicationRepository(PublicationRepository):
 
             return publication_id.value not in publication_ids
 
-        except BaseException:
+
+        except BaseException as error:
             logger.warning(
                 "Could not verify publication persistence state: %s",
-                publication_id,
-                exc_info=True,
+                type(error).__name__,
             )
 
             return False
@@ -453,9 +452,8 @@ class JsonPublicationRepository(PublicationRepository):
                 # noinspection PyBroadException
                 try:
                     temporary_path.unlink(missing_ok=True)
-                except BaseException:
+                except BaseException as error:
                     logger.warning(
                         "Could not remove publication temporary file: %s",
-                        temporary_path,
-                        exc_info=True,
+                        type(error).__name__,
                     )

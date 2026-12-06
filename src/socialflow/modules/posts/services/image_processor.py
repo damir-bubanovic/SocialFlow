@@ -361,10 +361,10 @@ class ImageProcessor:
             if staged_path is not None:
                 try:
                     staged_path.unlink(missing_ok=True)
-                except OSError:
-                    logger.exception(
+                except OSError as error:
+                    logger.error(
                         "Failed to remove staged image output: %s",
-                        staged_path,
+                        type(error).__name__,
                     )
 
     @staticmethod

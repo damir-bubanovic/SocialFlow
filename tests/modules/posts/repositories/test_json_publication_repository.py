@@ -1200,7 +1200,10 @@ def test_repository_isolates_unexpected_rollback_failure(
         in caplog.text
     )
 
-    assert "Simulated unexpected rollback failure" in caplog.text
+    assert "Simulated unexpected rollback failure" not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
 
 @pytest.mark.parametrize(
     "replacement_type",
@@ -1441,7 +1444,10 @@ def test_repository_preserves_persistence_error_when_temp_cleanup_fails(
         in caplog.text
     )
 
-    assert str(cleanup_error) in caplog.text
+    assert str(cleanup_error) not in caplog.text
+    assert type(cleanup_error).__name__ in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
 
     original_unlink(temporary_path)
 
@@ -1994,7 +2000,9 @@ def test_repository_verifies_normalized_commit_identity(
             in caplog.text
         )
 
-        assert "Duplicate publication ID." in caplog.text
+        assert "Duplicate publication ID." not in caplog.text
+        assert "ValueError" in caplog.text
+        assert "Traceback" not in caplog.text
     else:
         assert (
             "Could not verify publication persistence state"
@@ -2135,7 +2143,10 @@ def test_repository_isolates_secondary_rollback_interruption(
         in caplog.text
     )
 
-    assert str(interruption) in caplog.text
+    assert str(interruption) not in caplog.text
+    assert type(interruption).__name__ in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
 
     assert not list(tmp_path.glob(".publications_*.tmp"))
 
@@ -2263,7 +2274,10 @@ def test_repository_preserves_error_on_secondary_temp_cleanup_failure(
             in caplog.text
         )
 
-        assert str(cleanup_error) in caplog.text
+        assert str(cleanup_error) not in caplog.text
+        assert type(cleanup_error).__name__ in caplog.text
+        assert str(tmp_path) not in caplog.text
+        assert "Traceback" not in caplog.text
 
     finally:
         for temporary_path in cleanup_attempts:

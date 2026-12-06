@@ -198,3 +198,61 @@ def test_account_serializer_rejects_incomplete_instagram_data() -> None:
                 },
             }
         )
+
+def test_account_serializer_does_not_preserve_credential_fields() -> None:
+    cases = (
+        (
+            "wordpress",
+            "wordpress_config",
+            {
+                "site_url": "https://example.com",
+                "username": "admin",
+            },
+            "application_password",
+        ),
+        (
+            "facebook",
+            "facebook_config",
+            {
+                "page_id": "123456789",
+                "page_name": "SocialFlow Page",
+            },
+            "page_access_token",
+        ),
+        (
+            "instagram",
+            "instagram_config",
+            {
+                "instagram_user_id": "17841400000000000",
+                "username": "socialflow_example",
+            },
+            "access_token",
+        ),
+    )
+
+    for destination, config_key, config, credential_key in cases:
+        secret = "sensitive-test-credential"
+
+        account = AccountSerializer.from_dict(
+            {
+                "name": "Test Account",
+                "destination": destination,
+                credential_key: secret,
+                config_key: {
+                    **config,
+                    credential_key: secret,
+                },
+            }
+        )
+
+        serialized = AccountSerializer.to_dict(account)
+
+        assert serialized == {
+            "id": str(account.id),
+            "name": "Test Account",
+            "destination": destination,
+            config_key: config,
+        }
+
+        assert secret not in repr(account)
+        assert secret not in repr(serialized)

@@ -1,4 +1,11 @@
 import pytest
+from unittest.mock import patch
+
+from keyring.errors import PasswordDeleteError
+
+from socialflow.infrastructure.credentials.keyring_credential_store import (
+    KeyringCredentialStore,
+)
 
 from socialflow.application.credentials.credential_store import (
     CredentialStore,
@@ -420,3 +427,112 @@ def test_failed_recovery_preserves_credential_and_pending_entry(
     assert repository.all() == ()
     assert key not in store.secrets
     assert journal.all() == ()
+
+@pytest.mark.parametrize(
+    "credential_remains",
+    [True, False],
+)
+def test_keyring_deletion_failure_preserves_pending_cleanup(
+    tmp_path,
+    credential_remains,
+) -> None:
+    repository = InMemoryAccountRepository()
+    account = Account(
+        name="Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+    repository.add(account)
+
+    journal_path = tmp_path / "pending_credential_cleanup.json"
+
+    journal = JsonPendingCredentialCleanupRepository(
+        journal_path
+    )
+
+    key = FacebookCredentialKeys.page_access_token(account)
+    secret = "sensitive-page-token"
+
+    deletion_error = PasswordDeleteError(
+        "Sensitive keyring deletion failure."
+    )
+
+    coordinator = RemoveAccountWithCredentialCleanup(
+        remove_account=RemoveAccount(repository),
+        account_repository=repository,
+        cleanup_repository=journal,
+        credential_store=KeyringCredentialStore(),
+    )
+
+    with (
+        patch(
+            "keyring.delete_password",
+            side_effect=deletion_error,
+        ) as mocked_delete,
+        patch(
+            "keyring.get_password",
+            return_value=secret if credential_remains else None,
+        ) as mocked_get,
+    ):
+        if credential_remains:
+            with pytest.raises(
+                AccountCredentialCleanupIncompleteError,
+            ) as captured:
+                coordinator.execute(account)
+
+            storage_error = captured.value.__cause__
+
+            assert isinstance(
+                storage_error,
+                CredentialStorageError,
+            )
+            assert storage_error.__cause__ is deletion_error
+            assert journal.all() == (key,)
+        else:
+            coordinator.execute(account)
+
+            assert journal.all() == ()
+
+        mocked_delete.assert_called_once_with("SocialFlow", key)
+        mocked_get.assert_called_once_with("SocialFlow", key)
+
+    assert repository.all() == ()
+
+    reloaded_journal = JsonPendingCredentialCleanupRepository(
+        journal_path
+    )
+
+    assert reloaded_journal.all() == (
+        (key,) if credential_remains else ()
+    )
+
+    if journal_path.exists():
+        assert secret not in journal_path.read_text(
+            encoding="utf-8"
+        )
+
+    recovery = RemoveAccountWithCredentialCleanup(
+        remove_account=RemoveAccount(repository),
+        account_repository=repository,
+        cleanup_repository=reloaded_journal,
+        credential_store=KeyringCredentialStore(),
+    )
+
+    with (
+        patch("keyring.delete_password") as mocked_delete,
+        patch("keyring.get_password") as mocked_get,
+    ):
+        recovery.recover_pending()
+        recovery.recover_pending()
+
+        if credential_remains:
+            mocked_delete.assert_called_once_with(
+                "SocialFlow",
+                key,
+            )
+        else:
+            mocked_delete.assert_not_called()
+
+        mocked_get.assert_not_called()
+
+    assert repository.all() == ()
+    assert reloaded_journal.all() == ()

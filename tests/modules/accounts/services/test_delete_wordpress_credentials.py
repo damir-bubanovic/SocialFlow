@@ -1,5 +1,11 @@
 import pytest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from keyring.errors import PasswordDeleteError
+
+from socialflow.infrastructure.credentials.keyring_credential_store import (
+    KeyringCredentialStore,
+)
 
 from socialflow.application.credentials.credential_store import (
     CredentialStore,
@@ -101,3 +107,40 @@ def test_delete_wordpress_credentials_handles_storage_failure() -> None:
 
     # Preserve the underlying error for debugging.
     assert exc_info.value.__cause__ is original_error
+
+def test_delete_wordpress_credentials_propagates_keyring_deletion_failure():
+    account = Account(
+        name="My WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    key = WordPressCredentialKeys.application_password(account)
+    deletion_error = PasswordDeleteError(
+        "Sensitive credential deletion failure."
+    )
+
+    service = DeleteWordPressCredentials(
+        credential_store=KeyringCredentialStore(),
+    )
+
+    with (
+        patch(
+            "keyring.delete_password",
+            side_effect=deletion_error,
+        ) as mocked_delete,
+        patch(
+            "keyring.get_password",
+            return_value="secret-password",
+        ) as mocked_get,
+        pytest.raises(CredentialStorageError) as captured,
+    ):
+        service.execute(account)
+
+    assert captured.value.__cause__ is deletion_error
+
+    assert str(captured.value) == (
+        "Could not securely delete WordPress credentials."
+    )
+
+    mocked_delete.assert_called_once_with("SocialFlow", key)
+    mocked_get.assert_called_once_with("SocialFlow", key)

@@ -891,8 +891,16 @@ def test_logs_media_cleanup_failure_and_preserves_upload_error(caplog):
         publisher.publish(post)
 
     assert "Failed to delete WordPress media 123" in caplog.text
-    assert "test-wordpress-account" in caplog.text
-    assert "WordPress media deletion failed" in caplog.text
+    assert "OSError" in caplog.text
+
+    assert "test-wordpress-account" not in caplog.text
+    assert "WordPress media deletion failed" not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
 
     client.delete_media.assert_called_once()
     client.create_post.assert_not_called()

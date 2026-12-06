@@ -432,6 +432,7 @@ def test_recent_posts_panel_handles_history_read_failure(
     monkeypatch,
     tmp_path,
     error_type,
+    caplog,
 ) -> None:
     from socialflow.modules.posts.repositories.json_publication_repository import (
         JsonPublicationRepository,
@@ -467,8 +468,21 @@ def test_recent_posts_panel_handles_history_read_failure(
     assert not panel.history_error_label.isHidden()
 
     assert (
-        "Publication history is unavailable"
-        in panel.history_error_label.text()
+            "Publication history is unavailable"
+            in panel.history_error_label.text()
+    )
+
+    assert "Could not load publication history" in caplog.text
+    assert error_type.__name__ in caplog.text
+
+    assert "Simulated history read failure" not in caplog.text
+    assert account.name not in caplog.text
+    assert str(tmp_path) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
     )
 
     monkeypatch.undo()
@@ -489,6 +503,7 @@ def test_recent_posts_panel_handles_selection_read_failure(
     qtbot,
     monkeypatch,
     error_type,
+    caplog,
 ) -> None:
     repository = InMemoryPublicationRepository()
     account = create_account()
@@ -540,6 +555,23 @@ def test_recent_posts_panel_handles_selection_read_failure(
         assert panel.missing_images_warning.text() == ""
 
         assert panel.recent_posts_list.count() == 0
+
+        assert (
+                "Could not inspect publication history images"
+                in caplog.text
+        )
+
+        assert error_type.__name__ in caplog.text
+
+        assert "Simulated image history read failure" not in caplog.text
+        assert account.name not in caplog.text
+        assert str(publication.id.value) not in caplog.text
+        assert "Traceback" not in caplog.text
+
+        assert all(
+            record.exc_info is None
+            for record in caplog.records
+        )
 
     panel.refresh()
 

@@ -85,7 +85,7 @@ def test_worker_handles_credential_storage_failure(qtbot) -> None:
     ]
 
 
-def test_worker_handles_unexpected_runtime_failure(qtbot) -> None:
+def test_worker_handles_unexpected_runtime_failure(qtbot, caplog) -> None:
     account = create_facebook_account()
     verifier = Mock(spec=ConnectionVerifier)
     verifier.verify.side_effect = RuntimeError(
@@ -100,10 +100,21 @@ def test_worker_handles_unexpected_runtime_failure(qtbot) -> None:
     ):
         worker.run()
 
-    assert failure.args == [
-        "Facebook connection verification failed unexpectedly."
-    ]
+        assert failure.args == [
+            "Facebook connection verification failed unexpectedly."
+        ]
 
+        assert "Unexpected Facebook verification failure" in caplog.text
+        assert "RuntimeError" in caplog.text
+        assert "Sensitive internal verification details." not in caplog.text
+        assert account.name not in caplog.text
+        assert str(account.id.value) not in caplog.text
+        assert "Traceback" not in caplog.text
+
+        assert all(
+            record.exc_info is None
+            for record in caplog.records
+        )
 
 def test_worker_handles_unexpected_value_error(qtbot) -> None:
     account = create_facebook_account()

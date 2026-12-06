@@ -92,6 +92,7 @@ def test_worker_emits_error_on_credential_storage_failure(qtbot) -> None:
 
 def test_worker_emits_failure_for_unexpected_exception(
     qtbot,
+    caplog,
 ) -> None:
     """Unexpected verification errors emit failure, not Qt exceptions."""
     from unittest.mock import Mock
@@ -130,3 +131,15 @@ def test_worker_emits_failure_for_unexpected_exception(
     ]
 
     verifier.verify.assert_called_once_with(account)
+
+    assert "Unexpected WordPress verification failure" in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert "Sensitive internal verification details" not in caplog.text
+    assert account.name not in caplog.text
+    assert str(account.id.value) not in caplog.text
+    assert "Traceback" not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )

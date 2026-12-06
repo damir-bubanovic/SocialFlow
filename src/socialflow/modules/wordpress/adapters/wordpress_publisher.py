@@ -131,11 +131,11 @@ class WordPressPublisher(Publisher):
                         application_password=password,
                         media_id=media_id,
                     )
-                except (OSError, RuntimeError, ValueError):
-                    logger.exception(
-                        "Failed to delete WordPress media %s for account %s",
+                except (OSError, RuntimeError, ValueError) as error:
+                    logger.error(
+                        "Failed to delete WordPress media %s: %s",
                         media_id,
-                        self._account.id,
+                        type(error).__name__,
                     )
 
             raise

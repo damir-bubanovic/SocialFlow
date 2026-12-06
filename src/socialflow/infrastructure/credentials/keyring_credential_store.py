@@ -30,5 +30,12 @@ class KeyringCredentialStore(CredentialStore):
                 self.SERVICE_NAME,
                 key,
             )
-        except PasswordDeleteError:
-            pass
+        except PasswordDeleteError as deletion_error:
+            try:
+                credential_missing = self.get(key) is None
+            # noinspection PyBroadException
+            except Exception:
+                raise deletion_error from None
+
+            if not credential_missing:
+                raise

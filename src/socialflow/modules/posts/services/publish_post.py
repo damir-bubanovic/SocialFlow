@@ -289,8 +289,7 @@ class PublishPost:
 
                         logger.error(
                             "Publication history persistence failed "
-                            "for account %s (%s): %s",
-                            account.name,
+                            "for destination %s: %s",
                             account.destination,
                             type(error).__name__,
                         )
@@ -305,8 +304,7 @@ class PublishPost:
 
             except Exception as error:
                 logger.error(
-                    "Publishing failed for account %s (%s): %s",
-                    account.name,
+                    "Publishing failed for destination %s: %s",
                     account.destination,
                     type(error).__name__,
                 )
@@ -329,9 +327,11 @@ class PublishPost:
                         )
                     # noinspection PyBroadException
                     except Exception as cleanup_error:
-                        logger.exception(
-                            "Failed to clean up prepared images for account %s",
-                            account.name,
+                        logger.error(
+                            "Failed to clean up prepared images "
+                            "for destination %s: %s",
+                            account.destination,
+                            type(cleanup_error).__name__,
                         )
 
                         if len(results) > result_index:
@@ -350,12 +350,10 @@ class PublishPost:
                     on_progress(results[-1])
                 except Exception as error:
                     logger.warning(
-                        "Progress callback failed for account %s (%s): %s",
-                        account.name,
+                        "Progress callback failed for destination %s: %s",
                         account.destination,
                         type(error).__name__,
                     )
-
 
         if assisted_publishing and facebook_account is not None:
             results_by_account = {

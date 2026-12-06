@@ -98,11 +98,10 @@ class PublicationImageStorage:
                 staging_directory.rmdir()
             except FileNotFoundError:
                 pass
-            except OSError:
+            except OSError as error:
                 logger.warning(
                     "Could not remove publication image staging directory: %s",
-                    staging_directory,
-                    exc_info=True,
+                    type(error).__name__,
                 )
 
             raise
@@ -210,11 +209,10 @@ class PublicationImageStorage:
 
         except FileNotFoundError:
             pass
-        except (OSError, ValueError):
+        except (OSError, ValueError) as error:
             logger.warning(
                 "Could not roll back managed publication image: %s",
-                image.path,
-                exc_info=True,
+                type(error).__name__,
             )
 
     @staticmethod
@@ -244,9 +242,8 @@ class PublicationImageStorage:
 
         except FileNotFoundError:
             pass
-        except OSError:
+        except OSError as error:
             logger.warning(
                 "Could not remove owned publication image: %s",
-                path,
-                exc_info=True,
+                type(error).__name__,
             )
