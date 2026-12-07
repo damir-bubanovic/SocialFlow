@@ -1,5 +1,8 @@
-from urllib.parse import urlsplit
 from urllib.error import URLError
+
+from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
+    validate_wordpress_site_url,
+)
 
 from socialflow.modules.wordpress.api.wordpress_http_client import (
     WordPressHttpClient,
@@ -52,14 +55,10 @@ class WordPressConnectionVerifier(ConnectionVerifier):
             )
 
         config = config.normalized()
-        parsed_url = urlsplit(config.site_url)
 
-        if (
-                parsed_url.scheme.lower() != "https"
-                or not parsed_url.hostname
-                or parsed_url.username is not None
-                or parsed_url.password is not None
-        ):
+        try:
+            validate_wordpress_site_url(config.site_url)
+        except ValueError:
             return ConnectionResult(
                 status=ConnectionStatus.ERROR,
                 message="A valid HTTPS WordPress site URL is required.",

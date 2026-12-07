@@ -1,4 +1,5 @@
 from urllib.error import URLError
+from unittest.mock import Mock
 
 import pytest
 
@@ -282,8 +283,6 @@ def test_wordpress_verifier_uses_saved_account_configuration() -> None:
         "test-application-password",
     )
 
-    from unittest.mock import Mock
-
     http_client = Mock(spec=WordPressHttpClient)
     http_client.get_authenticated_user.return_value = WordPressHttpResponse(
         status_code=200,
@@ -305,3 +304,59 @@ def test_wordpress_verifier_uses_saved_account_configuration() -> None:
         username="admin",
         application_password="test-application-password",
     )
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "https://example.com:invalid",
+        "https://example.com:0",
+        "https://example.com:65536",
+        "https://example.com/wp-json",
+        "https://example.com/path/%252e%252e/other",
+        "https://example.com?token=secret",
+        "https://example.com#fragment",
+        "https://example.com?",
+        "https://example.com#",
+        "https://exam%70le.com",
+        "https://example.com/%00blog",
+        "https://example.com/blog%GG",
+        "https://[::1",
+    ],
+)
+def test_wordpress_verifier_rejects_unsafe_site_urls(
+    site_url: str,
+) -> None:
+    account = Account(
+        name="My WordPress Site",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    credential_store = Mock(spec=CredentialStore)
+    credential_store.get.return_value = "test-application-password"
+
+    http_client = Mock(spec=WordPressHttpClient)
+    http_client.get_authenticated_user.return_value = (
+        WordPressHttpResponse(status_code=200)
+    )
+
+    verifier = WordPressConnectionVerifier(
+        credential_store=credential_store,
+        http_client=http_client,
+    )
+
+    result = verifier.verify(
+        account,
+        WordPressConnectionConfig(
+            site_url=site_url,
+            username="admin",
+        ),
+    )
+
+    assert result.status == ConnectionStatus.ERROR
+    assert result.is_connected is False
+    assert result.message == (
+        "A valid HTTPS WordPress site URL is required."
+    )
+
+    credential_store.get.assert_not_called()
+    http_client.get_authenticated_user.assert_not_called()

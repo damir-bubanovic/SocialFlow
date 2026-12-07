@@ -1,8 +1,10 @@
 from dataclasses import dataclass
-from urllib.parse import urlsplit
 
 from socialflow.core.destination import (
     PublishingDestination,
+)
+from socialflow.core.https_media_url_validator import (
+    validate_https_media_url,
 )
 
 
@@ -38,15 +40,9 @@ class RemoteMedia:
 
     @staticmethod
     def _validate_url(value: str, label: str) -> None:
-        if not isinstance(value, str):
-            raise ValueError(f"{label} must be an HTTPS URL.")
-
-        parsed = urlsplit(value)
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-        ):
-            raise ValueError(f"{label} must be an HTTPS URL.")
+        try:
+            validate_https_media_url(value)
+        except ValueError:
+            raise ValueError(
+                f"{label} must be an HTTPS URL."
+            ) from None

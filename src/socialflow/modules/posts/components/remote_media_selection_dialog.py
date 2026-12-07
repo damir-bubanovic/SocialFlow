@@ -15,12 +15,18 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-
+from html import escape
+from PySide6.QtCore import QByteArray, QBuffer, QIODevice
+from PySide6.QtGui import QImageReader
 from socialflow.modules.posts.models.remote_media import RemoteMedia
 
 
 class RemoteMediaSelectionDialog(QDialog):
     """Select an existing image from a remote media library."""
+
+    MAX_PREVIEW_BYTES = 5 * 1024 * 1024
+    MAX_PREVIEW_DIMENSION = 8192
+    MAX_PREVIEW_PIXELS = 16_000_000
 
     def __init__(
         self,
@@ -37,9 +43,11 @@ class RemoteMediaSelectionDialog(QDialog):
         self.resize(540, 420)
 
         self.status_label = QLabel(self)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.media_list = QListWidget(self)
 
         self.details_label = QLabel(self)
+        self.details_label.setTextFormat(Qt.TextFormat.PlainText)
         self.details_label.setWordWrap(True)
         self.details_label.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse
@@ -116,7 +124,9 @@ class RemoteMediaSelectionDialog(QDialog):
                 Qt.ItemDataRole.UserRole,
                 item.remote_id,
             )
-            list_item.setToolTip(item.source_url)
+            list_item.setToolTip(
+                f"<qt>{escape(item.source_url, quote=True)}</qt>"
+            )
             self.media_list.addItem(list_item)
 
         self.media_list.setEnabled(bool(media))
@@ -217,8 +227,15 @@ class RemoteMediaSelectionDialog(QDialog):
 
         request_id = self._thumbnail_request_id
         request = QNetworkRequest(QUrl(url))
+        request.setTransferTimeout(15000)
+        request.setAttribute(
+            QNetworkRequest.Attribute.RedirectPolicyAttribute,
+            QNetworkRequest.RedirectPolicy.ManualRedirectPolicy,
+        )
         reply = self._network_manager.get(request)
         self._thumbnail_reply = reply
+
+        reply.setReadBufferSize(self.MAX_PREVIEW_BYTES + 1)
 
         reply.finished.connect(
             lambda: self._on_thumbnail_finished(
@@ -227,6 +244,30 @@ class RemoteMediaSelectionDialog(QDialog):
                 media.remote_id,
             )
         )
+
+        reply.readyRead.connect(
+            lambda: self._check_thumbnail_size(
+                reply,
+                request_id,
+            )
+        )
+
+    def _check_thumbnail_size(
+            self,
+            reply: QNetworkReply,
+            request_id: int,
+    ) -> None:
+        """Abort an active preview download exceeding the size limit."""
+        if (
+                request_id != self._thumbnail_request_id
+                or reply is not self._thumbnail_reply
+        ):
+            return
+
+        if reply.bytesAvailable() > self.MAX_PREVIEW_BYTES:
+            self._cancel_thumbnail_request()
+            self.preview_label.clear()
+            self.preview_label.setText("Preview unavailable.")
 
     def _on_thumbnail_finished(
             self,
@@ -252,8 +293,53 @@ class RemoteMediaSelectionDialog(QDialog):
             reply.deleteLater()
             return
 
-        pixmap = QPixmap()
-        if not pixmap.loadFromData(reply.readAll()):
+        if reply.bytesAvailable() > self.MAX_PREVIEW_BYTES:
+            self.preview_label.clear()
+            self.preview_label.setText("Preview unavailable.")
+            reply.deleteLater()
+            return
+
+        data = QByteArray(reply.readAll())
+
+        if data.size() > self.MAX_PREVIEW_BYTES:
+            self.preview_label.clear()
+            self.preview_label.setText("Preview unavailable.")
+            reply.deleteLater()
+            return
+
+        buffer = QBuffer()
+        buffer.setData(data)
+
+        if not buffer.open(QIODevice.OpenModeFlag.ReadOnly):
+            self.preview_label.clear()
+            self.preview_label.setText("Preview unavailable.")
+            reply.deleteLater()
+            return
+
+        try:
+            reader = QImageReader(buffer)
+            size = reader.size()
+
+            if (
+                    not size.isValid()
+                    or size.width() <= 0
+                    or size.height() <= 0
+                    or size.width() > self.MAX_PREVIEW_DIMENSION
+                    or size.height() > self.MAX_PREVIEW_DIMENSION
+                    or size.width() * size.height() > self.MAX_PREVIEW_PIXELS
+            ):
+                self.preview_label.clear()
+                self.preview_label.setText("Preview unavailable.")
+                reply.deleteLater()
+                return
+
+            image = reader.read()
+        finally:
+            buffer.close()
+
+        pixmap = QPixmap.fromImage(image)
+
+        if pixmap.isNull():
             self.preview_label.setText("Preview unavailable.")
             reply.deleteLater()
             return

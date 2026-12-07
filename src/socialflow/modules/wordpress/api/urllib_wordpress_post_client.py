@@ -4,7 +4,12 @@ import base64
 import json
 import ssl
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from socialflow.modules.wordpress.api.wordpress_media_url_validator import (
+    validate_wordpress_media_url,
+)
+from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
+    validate_wordpress_site_url,
+)
 from urllib.request import (
     HTTPRedirectHandler,
     HTTPSHandler,
@@ -33,8 +38,12 @@ class UrllibWordPressPostClient(WordPressPostClient):
     """Create WordPress posts using HTTPS and the REST API."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if timeout <= 0:
-            raise ValueError("HTTP timeout must be positive.")
+        if (
+                isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or not 0 < timeout < float("inf")
+        ):
+            raise ValueError("HTTP timeout must be positive and finite.")
 
         self._timeout = timeout
 
@@ -47,17 +56,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> list[dict]:
         """Retrieve the most recent WordPress posts."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Post limit must be between 1 and 100.")
@@ -111,19 +110,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> list[dict]:
         """Retrieve trashed WordPress posts with edit context."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError(
-                "A valid HTTPS WordPress URL is required."
-            )
+        validate_wordpress_site_url(site_url)
 
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError(
@@ -191,17 +178,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> list[dict]:
         """Retrieve recent WordPress image media items."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         if type(limit) is not int or not 1 <= limit <= 100:
             raise ValueError("Media limit must be between 1 and 100.")
@@ -256,17 +233,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
             title: str = "",
             categories: tuple[int, ...] = (),
     ) -> int:
-        parsed = urlsplit(site_url)
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         endpoint = (
             site_url.rstrip("/")
@@ -354,17 +321,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> int:
         """Update an existing WordPress post and return its HTTP status."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         if type(post_id) is not int or post_id <= 0:
             raise ValueError("A valid WordPress post ID is required.")
@@ -484,19 +441,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> int:
         """Move an existing WordPress post to Trash."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError(
-                "A valid HTTPS WordPress URL is required."
-            )
+        validate_wordpress_site_url(site_url)
 
         if type(post_id) is not int or post_id <= 0:
             raise ValueError(
@@ -561,19 +506,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> int:
         """Restore a trashed WordPress post to draft status."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError(
-                "A valid HTTPS WordPress URL is required."
-            )
+        validate_wordpress_site_url(site_url)
 
         if type(post_id) is not int or post_id <= 0:
             raise ValueError(
@@ -643,17 +576,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> WordPressMedia:
         """Upload an image and return its WordPress media information."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         image_path = Path(image_path)
 
@@ -723,14 +646,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
                 "WordPress did not return a valid media ID."
             )
 
-        if (
-                not isinstance(source_url, str)
-                or not source_url.strip()
-                or not source_url.startswith("https://")
-        ):
-            raise ValueError(
-                "WordPress did not return a valid media URL."
-            )
+        validate_wordpress_media_url(source_url)
 
         return WordPressMedia(
             media_id=media_id,
@@ -746,17 +662,7 @@ class UrllibWordPressPostClient(WordPressPostClient):
     ) -> None:
         """Permanently delete an uploaded WordPress media item."""
 
-        parsed = urlsplit(site_url)
-
-        if (
-                parsed.scheme.lower() != "https"
-                or not parsed.hostname
-                or parsed.username is not None
-                or parsed.password is not None
-                or parsed.query
-                or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
         if type(media_id) is not int or media_id <= 0:
             raise ValueError("A valid WordPress media ID is required.")

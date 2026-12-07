@@ -142,9 +142,13 @@ def test_rejects_invalid_urls(url):
         )
 
 
-def test_rejects_invalid_timeout():
+@pytest.mark.parametrize(
+    "timeout",
+    [0, -1, float("nan"), float("inf"), float("-inf"), True, False, "10", None],
+)
+def test_rejects_invalid_timeout(timeout):
     with pytest.raises(ValueError, match="timeout"):
-        UrllibWordPressPostClient(timeout=0)
+        UrllibWordPressPostClient(timeout=timeout)
 
 
 def test_preserves_unicode_content():
@@ -1992,3 +1996,86 @@ def test_update_post_rejects_invalid_categories(categories):
             )
 
         build_opener.assert_not_called()
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "https://example.com:invalid",
+        "https://example.com:0",
+        "https://example.com:65536",
+        "https://example.com/wp-json",
+        "https://example.com/wp-json/wp/v2/posts",
+        "https://example.com/path/../other",
+        "https://example.com/path/%2e%2e/other",
+        "https://example.com/path/./other",
+    ],
+)
+def test_post_client_rejects_unsafe_base_urls(site_url: str) -> None:
+    client = UrllibWordPressPostClient()
+
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_post_client.build_opener"
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            client.create_post(
+                site_url,
+                "admin",
+                "secret",
+                "Test",
+                title="Test title",
+            )
+
+        build_opener.assert_not_called()
+
+@pytest.mark.parametrize(
+    "source_url",
+    [
+        "https://",
+        "https:///photo.jpg",
+        "https://admin:secret@example.com/photo.jpg",
+        "https://example.com:invalid/photo.jpg",
+        "https://example.com:0/photo.jpg",
+        "https://example.com:65536/photo.jpg",
+        "https://[::1/photo.jpg",
+        "https://exam%70le.com/photo.jpg",
+        "https://example.com/photo\n.jpg",
+        "https://example.com/photo\x00.jpg",
+        "https://example.com\\photo.jpg",
+        "https://example.com/photo%GG.jpg",
+        "https://example.com/photo.jpg ",
+    ],
+)
+def test_upload_media_rejects_unsafe_source_urls(
+    tmp_path,
+    source_url: str,
+) -> None:
+    image_path = tmp_path / "photo.jpg"
+    image_path.write_bytes(b"test-image")
+
+    response = make_response()
+    response.read.return_value = json.dumps(
+        {
+            "id": 123,
+            "source_url": source_url,
+        }
+    ).encode("utf-8")
+
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_post_client.build_opener"
+    ) as build_opener:
+        build_opener.return_value.open.return_value = response
+
+        with pytest.raises(
+            ValueError,
+            match="WordPress did not return a valid media URL",
+        ):
+            UrllibWordPressPostClient().upload_media(
+                site_url="https://example.com",
+                username="admin",
+                application_password="secret",
+                image_path=image_path,
+            )
+
+        build_opener.return_value.open.assert_called_once()

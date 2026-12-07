@@ -34,9 +34,13 @@ def test_http_client_rejects_invalid_site_urls(
         )
 
 
-def test_http_client_rejects_invalid_timeout() -> None:
-    with pytest.raises(ValueError):
-        UrllibWordPressHttpClient(timeout=0)
+@pytest.mark.parametrize(
+    "timeout",
+    [0, -1, float("nan"), float("inf"), float("-inf"), True, False, "10", None],
+)
+def test_http_client_rejects_invalid_timeout(timeout) -> None:
+    with pytest.raises(ValueError, match="timeout"):
+        UrllibWordPressHttpClient(timeout=timeout)
 
 
 class FakeHttpResponse:
@@ -124,3 +128,32 @@ def test_http_client_disables_redirects() -> None:
         handler.__class__.__name__ == "_NoRedirectHandler"
         for handler in handlers
     )
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "https://example.com:invalid",
+        "https://example.com:0",
+        "https://example.com:65536",
+        "https://example.com/wp-json",
+        "https://example.com/wp-json/wp/v2/users",
+        "https://example.com/path/../other",
+        "https://example.com/path/%2e%2e/other",
+        "https://example.com/path/./other",
+    ],
+)
+def test_http_client_rejects_unsafe_base_urls(site_url: str) -> None:
+    client = UrllibWordPressHttpClient()
+
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_http_client.build_opener"
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            client.get_authenticated_user(
+                site_url=site_url,
+                username="admin",
+                application_password="test-password",
+            )
+
+        build_opener.assert_not_called()

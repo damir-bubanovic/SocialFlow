@@ -1,7 +1,9 @@
 import base64
 import ssl
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
+    validate_wordpress_site_url,
+)
 from urllib.request import (
     HTTPSHandler,
     HTTPRedirectHandler,
@@ -26,8 +28,12 @@ class UrllibWordPressHttpClient(WordPressHttpClient):
     """Communicate with WordPress using HTTPS."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if timeout <= 0:
-            raise ValueError("HTTP timeout must be positive.")
+        if (
+                isinstance(timeout, bool)
+                or not isinstance(timeout, (int, float))
+                or not 0 < timeout < float("inf")
+        ):
+            raise ValueError("HTTP timeout must be positive and finite.")
 
         self._timeout = timeout
 
@@ -38,17 +44,7 @@ class UrllibWordPressHttpClient(WordPressHttpClient):
         application_password: str,
     ) -> WordPressHttpResponse:
         """Verify WordPress credentials through the REST API."""
-        parsed = urlsplit(site_url)
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS site URL is required.")
+        validate_wordpress_site_url(site_url)
 
         endpoint = (
             site_url.rstrip("/")

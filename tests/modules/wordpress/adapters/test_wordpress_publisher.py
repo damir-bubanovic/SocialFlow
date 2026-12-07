@@ -1205,3 +1205,35 @@ def test_preserves_publication_validation_error() -> None:
 
     client.create_post.assert_called_once()
     client.delete_media.assert_not_called()
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "https://example.com:invalid",
+        "https://example.com:0",
+        "https://example.com:65536",
+        "https://example.com/wp-json",
+        "https://example.com/path/%252e%252e/other",
+        "https://example.com?token=secret",
+        "https://example.com#fragment",
+        "https://example.com?",
+        "https://example.com#",
+        "https://exam%70le.com",
+        "https://example.com/%00blog",
+        "https://example.com/blog%GG",
+    ],
+)
+def test_publisher_rejects_unsafe_site_urls(
+    site_url: str,
+) -> None:
+    publisher, credentials, client = make_publisher(
+        account=make_account(site_url=site_url)
+    )
+
+    with pytest.raises(ValueError, match="HTTPS"):
+        publisher.publish(make_post())
+
+    credentials.get.assert_not_called()
+    client.create_post.assert_not_called()
+    client.upload_media.assert_not_called()
+    client.delete_media.assert_not_called()

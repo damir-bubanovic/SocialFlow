@@ -1,7 +1,9 @@
 import logging
 from html import escape
 from http.client import HTTPException
-from urllib.parse import urlsplit
+from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
+    validate_wordpress_site_url,
+)
 
 from socialflow.application.credentials.credential_store import CredentialStore
 from socialflow.modules.posts.services.errors import (
@@ -49,17 +51,13 @@ class WordPressPublisher(Publisher):
             raise ValueError("WordPress connection settings are incomplete.")
 
         config = config.normalized()
-        parsed = urlsplit(config.site_url)
 
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-        ):
-            raise ValueError("A valid HTTPS WordPress site URL is required.")
+        try:
+            validate_wordpress_site_url(config.site_url)
+        except ValueError:
+            raise ValueError(
+                "A valid HTTPS WordPress site URL is required."
+            ) from None
 
         if post.source.tags and self._tag_client is None:
             raise ValueError(

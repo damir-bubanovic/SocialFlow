@@ -2,7 +2,9 @@ import base64
 import json
 import ssl
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
+    validate_wordpress_site_url,
+)
 from urllib.request import (
     HTTPRedirectHandler,
     HTTPSHandler,
@@ -30,35 +32,19 @@ class UrllibWordPressTagClient(WordPressTagClient):
     """Retrieve WordPress tags using the authenticated REST API."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if timeout <= 0:
-            raise ValueError("HTTP timeout must be positive.")
+        if (
+            isinstance(timeout, bool)
+            or not isinstance(timeout, (int, float))
+            or not 0 < timeout < float("inf")
+        ):
+            raise ValueError("HTTP timeout must be positive and finite.")
 
         self._timeout = timeout
 
     @staticmethod
     def _validate_site_url(site_url: str) -> None:
         """Validate the WordPress site URL before sending credentials."""
-        parsed = urlsplit(site_url)
-
-        try:
-            if parsed.port is not None and parsed.port <= 0:
-                raise ValueError("Invalid port.")
-        except ValueError as error:
-            raise ValueError(
-                "A valid HTTPS WordPress URL is required."
-            ) from error
-
-        if (
-            parsed.scheme.lower() != "https"
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
-            or "/wp-json/" in parsed.path.lower()
-            or ".." in parsed.path.split("/")
-        ):
-            raise ValueError("A valid HTTPS WordPress URL is required.")
+        validate_wordpress_site_url(site_url)
 
     def list_tags(
         self,

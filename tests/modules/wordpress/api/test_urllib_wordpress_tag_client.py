@@ -108,7 +108,10 @@ def test_tag_client_rejects_invalid_urls(site_url) -> None:
         client.list_tags(site_url, "admin", "secret")
 
 
-@pytest.mark.parametrize("timeout", [0, -1])
+@pytest.mark.parametrize(
+    "timeout",
+    [0, -1, float("nan"), float("inf"), float("-inf"), True, False, "10", None],
+)
 def test_tag_client_rejects_invalid_timeout(timeout) -> None:
     with pytest.raises(ValueError, match="timeout"):
         UrllibWordPressTagClient(timeout=timeout)
@@ -595,3 +598,66 @@ def test_create_tag_rejects_malformed_duplicate_error_body(
             )
 
     assert captured.value.code == 400
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "https://example.com/wp-json",
+        "https://example.com/path/./other",
+        "https://example.com/path/%2e%2e/other",
+        "https://example.com/path/%252e%252e/other",
+        "https://example.com/%77p-json",
+        "https://example.com?",
+        "https://example.com#",
+        "https://exam%70le.com",
+        "https://example.com/blog%GG",
+        "https://example.com/%00blog",
+    ],
+)
+def test_tag_client_rejects_ambiguous_site_urls(
+    site_url: str,
+) -> None:
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_tag_client.build_opener"
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            UrllibWordPressTagClient().list_tags(
+                site_url,
+                "admin",
+                "secret",
+            )
+
+        build_opener.assert_not_called()
+
+@pytest.mark.parametrize(
+    "site_url",
+    [
+        "http://example.com",
+        "https://admin:secret@example.com",
+        "https://example.com:0",
+        "https://example.com:65536",
+        "https://example.com/wp-json",
+        "https://example.com/path/%252e%252e/other",
+        "https://example.com?",
+        "https://example.com#",
+        "https://exam%70le.com",
+        "https://example.com/%00blog",
+    ],
+)
+def test_create_tag_rejects_unsafe_site_urls(
+    site_url: str,
+) -> None:
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_tag_client.build_opener"
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            UrllibWordPressTagClient().create_tag(
+                site_url=site_url,
+                username="admin",
+                application_password="secret",
+                name="Test Tag",
+            )
+
+        build_opener.assert_not_called()

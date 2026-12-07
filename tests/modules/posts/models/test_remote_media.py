@@ -73,3 +73,55 @@ def test_remote_media_rejects_invalid_thumbnail_url():
             title="Photo",
             thumbnail_url="http://example.com/thumbnail.jpg",
         )
+
+@pytest.mark.parametrize(
+    "unsafe_url",
+    [
+        "https://example.com:invalid/photo.jpg",
+        "https://example.com:/photo.jpg",
+        "https://example.com:0/photo.jpg",
+        "https://example.com:65536/photo.jpg",
+        "https://[::1/photo.jpg",
+        "https://exam%70le.com/photo.jpg",
+        "https://example.com\\photo.jpg",
+        "https://example.com/my photo.jpg",
+        "https://example.com/photo\n.jpg",
+        "https://example.com/photo\r.jpg",
+        "https://example.com/photo\t.jpg",
+        "https://example.com/photo\x00.jpg",
+        "https://example.com/photo\x7f.jpg",
+        " https://example.com/photo.jpg",
+        "https://example.com/photo.jpg ",
+        "https://example.com/photo%.jpg",
+        "https://example.com/photo%2.jpg",
+        "https://example.com/photo%GG.jpg",
+    ],
+)
+@pytest.mark.parametrize(
+    "url_field",
+    ["source_url", "thumbnail_url"],
+)
+def test_remote_media_rejects_unsafe_urls(
+    unsafe_url: str,
+    url_field: str,
+) -> None:
+    source_url = "https://example.com/photo.jpg"
+    thumbnail_url = "https://example.com/thumbnail.jpg"
+
+    if url_field == "source_url":
+        source_url = unsafe_url
+        expected_message = "Source URL must be an HTTPS URL."
+    else:
+        thumbnail_url = unsafe_url
+        expected_message = "Thumbnail URL must be an HTTPS URL."
+
+    with pytest.raises(ValueError) as error:
+        RemoteMedia(
+            remote_id=123,
+            destination=PublishingDestination.WORDPRESS,
+            source_url=source_url,
+            title="Photo",
+            thumbnail_url=thumbnail_url,
+        )
+
+    assert str(error.value) == expected_message
