@@ -450,3 +450,35 @@ def test_unsafe_image_url_is_not_exposed_in_error() -> None:
 
     assert unsafe_url not in str(caught.value)
     assert "sensitive-value" not in str(caught.value)
+
+@pytest.mark.parametrize(
+    "image_url",
+    [
+        "https://fbcdn.net/photo%.jpg",
+        "https://fbcdn.net/photo.jpg%2",
+        "https://fbcdn.net/photo%GG.jpg",
+        "https://fbcdn.net/photo.jpg?signature=%",
+        "https://fbcdn.net/photo.jpg?signature=%2",
+        "https://fbcdn.net/photo.jpg?signature=%GG",
+    ],
+)
+def test_rejects_malformed_facebook_cdn_percent_escapes(
+    image_url: str,
+) -> None:
+    service, _ = make_service(
+        {
+            "images": [
+                {
+                    "source": image_url,
+                    "width": 1080,
+                    "height": 1080,
+                },
+            ],
+        }
+    )
+
+    with pytest.raises(ValueError, match="image URL"):
+        service.get_photo_image_url(
+            photo_id="123456",
+            access_token="secret-token",
+        )

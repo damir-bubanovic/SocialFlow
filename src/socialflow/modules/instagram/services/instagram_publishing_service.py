@@ -6,6 +6,7 @@ from collections.abc import Callable
 from http.client import HTTPException
 from urllib.parse import urlsplit
 
+from socialflow.core.https_media_url_validator import validate_https_media_url
 from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
     is_trusted_facebook_cdn_url,
 )
@@ -64,15 +65,13 @@ class InstagramPublishingService:
         if not isinstance(image_url, str) or not image_url.strip():
             raise ValueError("Instagram image URL is required.")
 
-        normalized_url = image_url.strip()
+        normalized_url = image_url
 
-        if (
-                "\\" in normalized_url
-                or any(ord(character) < 33 for character in normalized_url)
-        ):
+        if "#" in normalized_url:
             raise ValueError("Invalid Instagram image URL.")
 
         try:
+            validate_https_media_url(normalized_url)
             parsed_url = urlsplit(normalized_url)
             hostname = parsed_url.hostname
             port = parsed_url.port
@@ -128,7 +127,7 @@ class InstagramPublishingService:
             path=f"{instagram_user_id.strip()}/media",
             access_token=access_token.strip(),
             params={
-                "image_url": image_url.strip(),
+                "image_url": normalized_url,
                 "caption": caption,
             },
         )

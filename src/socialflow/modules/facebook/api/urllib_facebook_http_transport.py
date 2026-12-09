@@ -10,6 +10,8 @@ from urllib.request import (
     build_opener,
 )
 
+from socialflow.core.https_media_url_validator import validate_https_media_url
+
 from socialflow.modules.facebook.api.facebook_http_transport import (
     FacebookHttpResponse,
     FacebookHttpTransport,
@@ -90,14 +92,19 @@ class UrllibFacebookHttpTransport(FacebookHttpTransport):
         method: str,
         body: bytes | None = None,
     ) -> FacebookHttpResponse:
-        parsed = urlsplit(url)
+        if not isinstance(url, str) or "#" in url:
+            raise ValueError("A valid HTTPS URL is required.")
+
+        try:
+            parsed = urlsplit(url)
+        except ValueError:
+            raise ValueError("A valid HTTPS URL is required.") from None
 
         if (
             parsed.scheme.lower() != "https"
             or not parsed.hostname
             or parsed.username is not None
             or parsed.password is not None
-            or parsed.fragment
         ):
             raise ValueError("A valid HTTPS URL is required.")
 
@@ -122,6 +129,11 @@ class UrllibFacebookHttpTransport(FacebookHttpTransport):
             raise ValueError(
                 "Invalid HTTPS URL port."
             )
+
+        try:
+            validate_https_media_url(url)
+        except ValueError:
+            raise ValueError("A valid HTTPS URL is required.") from None
 
         request = Request(
             url,

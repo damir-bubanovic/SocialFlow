@@ -208,3 +208,40 @@ def test_transport_returns_http_error_response() -> None:
 
     assert response.status_code == 403
     assert response.body == b'{"error":{"code":200}}'
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://graph.instagram.com:/me",
+        "https://graph.instagram.com/me#",
+        "https://graph.instagram.com/me\n",
+        "https://graph.instagram.com/me\r",
+        "https://graph.instagram.com/me\t",
+        "https://graph.instagram.com/me\x00",
+        "https://graph.instagram.com/me\x7f",
+        "https://graph.instagram.com/my page",
+        " https://graph.instagram.com/me",
+        "https://graph.instagram.com/me ",
+        "https://graph.instagram.com\\evil/me",
+        "https://graph%2einstagram.com/me",
+        "https://graph.instagram.com/me%",
+        "https://graph.instagram.com/me%2",
+        "https://graph.instagram.com/me%GG",
+        "https://graph.instagram.com/me?fields=%GG",
+    ],
+)
+def test_transport_rejects_ambiguous_https_urls(url: str) -> None:
+    transport = UrllibInstagramHttpTransport()
+
+    with patch(
+        "socialflow.modules.instagram.api."
+        "urllib_instagram_http_transport.build_opener",
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            transport.get(
+                url,
+                {"Authorization": "Bearer test-token"},
+                10.0,
+            )
+
+        build_opener.assert_not_called()

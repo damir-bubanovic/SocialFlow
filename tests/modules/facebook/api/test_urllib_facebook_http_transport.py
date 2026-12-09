@@ -159,3 +159,40 @@ def test_transport_delete_rejects_insecure_url() -> None:
             {"Authorization": "Bearer token"},
             5.0,
         )
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://graph.facebook.com:/me",
+        "https://graph.facebook.com/me#",
+        "https://graph.facebook.com/me\n",
+        "https://graph.facebook.com/me\r",
+        "https://graph.facebook.com/me\t",
+        "https://graph.facebook.com/me\x00",
+        "https://graph.facebook.com/me\x7f",
+        "https://graph.facebook.com/my page",
+        " https://graph.facebook.com/me",
+        "https://graph.facebook.com/me ",
+        "https://graph.facebook.com\\evil/me",
+        "https://graph%2efacebook.com/me",
+        "https://graph.facebook.com/me%",
+        "https://graph.facebook.com/me%2",
+        "https://graph.facebook.com/me%GG",
+        "https://graph.facebook.com/me?fields=%GG",
+    ],
+)
+def test_transport_rejects_ambiguous_https_urls(url: str) -> None:
+    transport = UrllibFacebookHttpTransport()
+
+    with patch(
+        "socialflow.modules.facebook.api."
+        "urllib_facebook_http_transport.build_opener",
+    ) as build_opener:
+        with pytest.raises(ValueError, match="HTTPS"):
+            transport.get(
+                url,
+                {"Authorization": "Bearer test-token"},
+                10.0,
+            )
+
+        build_opener.assert_not_called()

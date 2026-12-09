@@ -2,6 +2,8 @@
 import re
 from urllib.parse import urlsplit
 
+from socialflow.core.https_media_url_validator import validate_https_media_url
+
 
 _HOSTNAME_LABEL_PATTERN = re.compile(
     r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
@@ -17,18 +19,11 @@ def is_trusted_facebook_cdn_url(url: object) -> bool:
     if not url.isascii():
         return False
 
-    if any(
-        character.isspace()
-        or ord(character) < 32
-        or ord(character) == 127
-        for character in url
-    ):
-        return False
-
-    if "\\" in url or "#" in url:
+    if "#" in url:
         return False
 
     try:
+        validate_https_media_url(url)
         parsed = urlsplit(url)
         hostname = parsed.hostname
         port = parsed.port

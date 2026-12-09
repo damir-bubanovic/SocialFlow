@@ -5,6 +5,7 @@ from socialflow.application.credentials.credential_store import (
     CredentialStore,
 )
 from socialflow.core.destination import PublishingDestination
+from socialflow.core.https_media_url_validator import validate_https_media_url
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.services.instagram_credential_keys import (
     InstagramCredentialKeys,
@@ -112,27 +113,17 @@ class InstagramPublisher(Publisher):
             image_path
         )
 
-        if not isinstance(image_url, str) or not image_url.strip():
-            raise ValueError(
-                "Instagram image URL must be a public HTTPS URL."
-            )
-
-        if image_url != image_url.strip():
-            raise ValueError(
-                "Instagram image URL must be a public HTTPS URL."
-            )
-
         try:
+            validate_https_media_url(image_url)
+
             parsed_url = urlsplit(image_url)
             hostname = parsed_url.hostname
 
             valid_url = (
-                parsed_url.scheme == "https"
-                and bool(hostname)
-                and parsed_url.username is None
-                and parsed_url.password is None
-                and parsed_url.port in (None, 443)
-                and not parsed_url.fragment
+                    parsed_url.scheme == "https"
+                    and bool(hostname)
+                    and parsed_url.port in (None, 443)
+                    and "#" not in image_url
             )
 
             if valid_url and hostname:

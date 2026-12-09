@@ -1450,3 +1450,33 @@ def test_publish_media_container_reports_interrupted_response() -> None:
 
     client.get.assert_called_once()
     client.post.assert_called_once()
+
+@pytest.mark.parametrize(
+    "image_url",
+    [
+        "https://example.com:/photo.jpg",
+        "https://example.com/photo.jpg#",
+        " https://example.com/photo.jpg",
+        "https://example.com/photo.jpg ",
+        "https://example.com/photo\x7f.jpg",
+        "https://example.com/photo\u00a0.jpg",
+        "https://example%2ecom/photo.jpg",
+        "https://example.com/photo%.jpg",
+        "https://example.com/photo.jpg%2",
+        "https://example.com/photo%GG.jpg",
+    ],
+)
+def test_create_image_container_rejects_ambiguous_image_urls(
+    image_url: str,
+) -> None:
+    client = Mock(spec=InstagramGraphClient)
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(ValueError, match="Instagram image URL"):
+        service.create_image_container(
+            instagram_user_id="123456789",
+            access_token="test-access-token",
+            image_url=image_url,
+        )
+
+    client.post.assert_not_called()
