@@ -11,6 +11,9 @@ from socialflow.infrastructure.logging_config import (
     configure_logging,
 )
 from socialflow.infrastructure.storage.data_directory import data_directory
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+)
 from socialflow.ui.main_window import MainWindow
 from socialflow.constants import APP_NAME, APP_ORGANIZATION
 
@@ -25,8 +28,11 @@ def create_application() -> MainWindow:
     application.setApplicationName(APP_NAME)
     application.setOrganizationName(APP_ORGANIZATION)
 
+    storage_directory = data_directory()
+    ensure_private_directory(storage_directory)
+
     try:
-        configure_logging(data_directory() / "logs")
+        configure_logging(storage_directory / "logs")
     except OSError:
         configure_fallback_logging()
         logging.getLogger("socialflow").warning(

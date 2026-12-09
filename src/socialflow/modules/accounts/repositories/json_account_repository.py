@@ -4,6 +4,11 @@ import tempfile
 from pathlib import Path
 from uuid import uuid4
 
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+    read_private_text,
+    secure_existing_file,
+)
 from socialflow.modules.accounts.models.account_id import AccountId
 from socialflow.modules.accounts.repositories.account_repository import AccountRepository
 from socialflow.modules.accounts.models.account import Account
@@ -21,11 +26,12 @@ class JsonAccountRepository(AccountRepository):
 
     def all(self) -> tuple[Account, ...]:
         """Return all stored accounts."""
-        if not self._file_path.exists():
-            return ()
-
         try:
-            content = self._file_path.read_text(encoding="utf-8")
+            try:
+                content = read_private_text(self._file_path)
+            except FileNotFoundError:
+                return ()
+
             data = json.loads(content)
 
             accounts = []
@@ -84,10 +90,8 @@ class JsonAccountRepository(AccountRepository):
 
     def _save(self, accounts: list[Account]) -> None:
         """Write accounts to the JSON file."""
-        self._file_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        ensure_private_directory(self._file_path.parent)
+        secure_existing_file(self._file_path)
 
         data = [
             AccountSerializer.to_dict(account)

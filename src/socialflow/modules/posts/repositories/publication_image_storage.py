@@ -8,6 +8,10 @@ from itertools import count
 from pathlib import Path
 from uuid import uuid4
 
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+    secure_existing_file,
+)
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 
 
@@ -34,7 +38,7 @@ class PublicationImageStorage:
             image: ImageAttachment,
     ) -> tuple[ImageAttachment, PublicationImageIdentity]:
         """Store an image together with its rollback ownership identity."""
-        self._directory.mkdir(parents=True, exist_ok=True)
+        ensure_private_directory(self._directory)
 
         staging_directory = Path(
             tempfile.mkdtemp(
@@ -67,6 +71,8 @@ class PublicationImageStorage:
 
                 if staged_stat.st_size == 0:
                     raise ValueError("Empty staged publication image.")
+
+                secure_existing_file(staged_path)
 
                 destination = self._publish_staged_image(
                     staged_path,
@@ -130,6 +136,36 @@ class PublicationImageStorage:
 
             return destination
 
+    @staticmethod
+    def _open_identity_file(path: str, flags: int) -> int:
+        """Open an image through a validated parent directory."""
+        if os.name != "posix":
+            return os.open(path, flags)
+
+        file_path = Path(path)
+
+        directory_descriptor = os.open(
+            file_path.parent,
+            os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+        )
+
+        try:
+            directory_stat = os.fstat(directory_descriptor)
+
+            if (
+                    not stat.S_ISDIR(directory_stat.st_mode)
+                    or directory_stat.st_uid != os.geteuid()
+            ):
+                raise OSError("Unsafe publication image directory.")
+
+            return os.open(
+                file_path.name,
+                flags | os.O_NOFOLLOW | os.O_NONBLOCK,
+                dir_fd=directory_descriptor,
+            )
+        finally:
+            os.close(directory_descriptor)
+
     @classmethod
     def capture_identity(
             cls,
@@ -147,7 +183,11 @@ class PublicationImageStorage:
         metadata = cls._identity_metadata(file_stat)
         digest = sha256()
 
-        with image.path.open("rb") as image_file:
+        with open(
+                image.path,
+                mode="rb",
+                opener=cls._open_identity_file,
+        ) as image_file:
             descriptor_stat = os.fstat(image_file.fileno())
 
             if cls._identity_metadata(descriptor_stat) != metadata:

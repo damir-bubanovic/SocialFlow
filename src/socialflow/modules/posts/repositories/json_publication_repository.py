@@ -6,6 +6,11 @@ from pathlib import Path
 from threading import RLock
 from uuid import UUID, uuid4
 
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+    read_private_text,
+    secure_existing_file,
+)
 from socialflow.modules.posts.repositories.publication_repository import (
     PublicationRepository,
 )
@@ -59,13 +64,11 @@ class JsonPublicationRepository(PublicationRepository):
         ):
             raise ValueError("Duplicate publication ID.")
 
-        if self._file_path.exists():
-            with self._file_path.open(
-                "r",
-                encoding="utf-8",
-            ) as file:
-                data = json.load(file)
-        else:
+        try:
+            data = json.loads(
+                read_private_text(self._file_path)
+            )
+        except FileNotFoundError:
             data = []
 
         stored_images = []
@@ -134,15 +137,11 @@ class JsonPublicationRepository(PublicationRepository):
         # noinspection PyBroadException
         try:
             try:
-                file = self._file_path.open(
-                    "r",
-                    encoding="utf-8",
+                records = json.loads(
+                    read_private_text(self._file_path)
                 )
             except FileNotFoundError:
                 return True
-
-            with file:
-                records = json.load(file)
 
             if not isinstance(records, list):
                 raise ValueError("Invalid publication history.")
@@ -215,17 +214,15 @@ class JsonPublicationRepository(PublicationRepository):
         publication_id: PublicationId,
     ) -> tuple[Path, ...]:
         """Inspect stored image paths while holding the repository lock."""
-        if not self._file_path.exists():
-            return ()
-
         # Ensure legacy publication IDs have been migrated.
         self._load()
 
-        with self._file_path.open(
-            "r",
-            encoding="utf-8",
-        ) as file:
-            records = json.load(file)
+        try:
+            records = json.loads(
+                read_private_text(self._file_path)
+            )
+        except FileNotFoundError:
+            return ()
 
         for record in records:
             if record.get("id") != str(publication_id.value):
@@ -253,14 +250,12 @@ class JsonPublicationRepository(PublicationRepository):
 
     def _load_locked(self) -> tuple[Publication, ...]:
         """Load and migrate records while holding the repository lock."""
-        if not self._file_path.exists():
+        try:
+            data = json.loads(
+                read_private_text(self._file_path)
+            )
+        except FileNotFoundError:
             return ()
-
-        with self._file_path.open(
-                "r",
-                encoding="utf-8",
-        ) as file:
-            data = json.load(file)
 
         if not isinstance(data, list):
             raise ValueError("Invalid publication history.")
@@ -416,10 +411,8 @@ class JsonPublicationRepository(PublicationRepository):
 
     def _write_data(self, data: list[dict]) -> None:
         """Atomically write JSON without changing its records."""
-        self._file_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        ensure_private_directory(self._file_path.parent)
+        secure_existing_file(self._file_path)
 
         temporary_path = None
 

@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 
 import pytest
 
@@ -609,3 +610,241 @@ def test_repository_rejects_invalid_instagram_config(tmp_path) -> None:
 
     with pytest.raises(AccountStorageError):
         repository.all()
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_creates_private_storage(
+    tmp_path,
+) -> None:
+    directory = tmp_path / "socialflow"
+    file_path = directory / "accounts.json"
+    repository = JsonAccountRepository(file_path)
+
+    account = Account(
+        name="Private Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    previous_umask = os.umask(0o022)
+
+    try:
+        repository.add(account)
+    finally:
+        os.umask(previous_umask)
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(file_path.stat().st_mode) == 0o600
+    assert repository.all() == (account,)
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_secures_existing_file(
+    tmp_path,
+) -> None:
+    file_path = tmp_path / "accounts.json"
+    file_path.write_text("[]", encoding="utf-8")
+    file_path.chmod(0o644)
+
+    repository = JsonAccountRepository(file_path)
+
+    assert repository.all() == ()
+    assert stat.S_IMODE(file_path.stat().st_mode) == 0o600
+    assert file_path.read_text(encoding="utf-8") == "[]"
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("link_type", ["symlink", "hardlink"])
+def test_account_repository_rejects_unsafe_read(
+    tmp_path,
+    link_type,
+) -> None:
+    external_file = tmp_path / "external.json"
+    external_file.write_text("[]", encoding="utf-8")
+    external_file.chmod(0o644)
+
+    file_path = tmp_path / "accounts.json"
+
+    if link_type == "symlink":
+        file_path.symlink_to(external_file)
+    else:
+        os.link(external_file, file_path)
+
+    repository = JsonAccountRepository(file_path)
+
+    with pytest.raises(OSError):
+        repository.all()
+
+    assert external_file.read_text(encoding="utf-8") == "[]"
+    assert stat.S_IMODE(external_file.stat().st_mode) == 0o644
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_rejects_dangling_symlink(
+    tmp_path,
+) -> None:
+    target = tmp_path / "missing.json"
+    file_path = tmp_path / "accounts.json"
+    file_path.symlink_to(target)
+
+    repository = JsonAccountRepository(file_path)
+
+    with pytest.raises(OSError):
+        repository.all()
+
+    assert file_path.is_symlink()
+    assert not target.exists()
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("link_type", ["symlink", "hardlink"])
+def test_account_repository_rejects_unsafe_destination(
+    tmp_path,
+    link_type,
+) -> None:
+    external_file = tmp_path / "external.json"
+    external_file.write_text("[]", encoding="utf-8")
+    external_file.chmod(0o644)
+
+    file_path = tmp_path / "accounts.json"
+
+    if link_type == "symlink":
+        file_path.symlink_to(external_file)
+    else:
+        os.link(external_file, file_path)
+
+    repository = JsonAccountRepository(file_path)
+
+    account = Account(
+        name="Private Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    with pytest.raises(OSError):
+        repository._save([account])
+
+    assert file_path.exists()
+    assert external_file.read_text(encoding="utf-8") == "[]"
+    assert stat.S_IMODE(external_file.stat().st_mode) == 0o644
+    assert sorted(tmp_path.iterdir()) == [
+        file_path,
+        external_file,
+    ]
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_rejects_symlink_directory(
+    tmp_path,
+) -> None:
+    external_directory = tmp_path / "external"
+    external_directory.mkdir()
+    external_directory.chmod(0o755)
+
+    directory = tmp_path / "socialflow"
+    directory.symlink_to(
+        external_directory,
+        target_is_directory=True,
+    )
+
+    repository = JsonAccountRepository(
+        directory / "accounts.json"
+    )
+
+    account = Account(
+        name="Private Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    with pytest.raises(OSError):
+        repository.add(account)
+
+    assert directory.is_symlink()
+    assert list(external_directory.iterdir()) == []
+    assert stat.S_IMODE(
+        external_directory.stat().st_mode
+    ) == 0o755
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_rejects_fifo_read(tmp_path) -> None:
+    file_path = tmp_path / "accounts.json"
+    os.mkfifo(file_path, 0o600)
+
+    repository = JsonAccountRepository(file_path)
+
+    with pytest.raises(OSError):
+        repository.all()
+
+    assert stat.S_ISFIFO(file_path.lstat().st_mode)
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_rejects_fifo_destination(
+    tmp_path,
+) -> None:
+    file_path = tmp_path / "accounts.json"
+    os.mkfifo(file_path, 0o600)
+
+    repository = JsonAccountRepository(file_path)
+
+    with pytest.raises(OSError):
+        repository._save([])
+
+    assert stat.S_ISFIFO(file_path.lstat().st_mode)
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_account_repository_rejects_symlink_directory_read(
+    tmp_path,
+) -> None:
+    external_directory = tmp_path / "external"
+    external_directory.mkdir()
+    external_directory.chmod(0o755)
+
+    external_file = external_directory / "accounts.json"
+    external_file.write_text("[]", encoding="utf-8")
+    external_file.chmod(0o644)
+
+    directory = tmp_path / "socialflow"
+    directory.symlink_to(
+        external_directory,
+        target_is_directory=True,
+    )
+
+    repository = JsonAccountRepository(
+        directory / "accounts.json"
+    )
+
+    with pytest.raises(OSError):
+        repository.all()
+
+    assert directory.is_symlink()
+    assert external_file.read_text(encoding="utf-8") == "[]"
+    assert stat.S_IMODE(external_file.stat().st_mode) == 0o644
+    assert stat.S_IMODE(
+        external_directory.stat().st_mode
+    ) == 0o755

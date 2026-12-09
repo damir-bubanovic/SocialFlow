@@ -4,6 +4,10 @@ from pathlib import Path
 from uuid import uuid4
 from tempfile import mkdtemp
 
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+    secure_existing_file,
+)
 from socialflow.modules.posts.services.destination_image_processor import (
     DestinationImageProcessor,
 )
@@ -49,10 +53,7 @@ class ImagePreparationService:
             output_directory: Path,
     ) -> tuple[PreparedImage, ...]:
         """Prepare privately and publish completed images exclusively."""
-        output_directory.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        ensure_private_directory(output_directory)
 
         prepared_images: list[PreparedImage] = []
         output_paths: dict[Path, tuple[int, int]] = {}
@@ -114,6 +115,8 @@ class ImagePreparationService:
                     raise ValueError(
                         "Prepared image output is empty."
                     )
+
+                secure_existing_file(staged_path)
 
                 output_identity = (
                     output_stat.st_dev,

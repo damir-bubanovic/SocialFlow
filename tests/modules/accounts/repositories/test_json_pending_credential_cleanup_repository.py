@@ -1,5 +1,6 @@
 import json
 import os
+import stat
 
 import pytest
 
@@ -272,3 +273,176 @@ def test_cleanup_journal_rejects_invalid_identity_bound_keys(
         repository.add(key)
 
     assert repository.all() == ()
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_journal_creates_private_storage(tmp_path) -> None:
+    directory = tmp_path / "socialflow"
+    path = directory / "pending_credential_cleanup.json"
+    repository = JsonPendingCredentialCleanupRepository(path)
+
+    key = (
+        "facebook:12345678-1234-5678-1234-567812345678:"
+        "page_access_token"
+    )
+
+    previous_umask = os.umask(0o022)
+
+    try:
+        repository.add(key)
+    finally:
+        os.umask(previous_umask)
+
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert repository.all() == (key,)
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+def test_journal_secures_existing_file(tmp_path) -> None:
+    path = tmp_path / "pending_credential_cleanup.json"
+    path.write_text("[]", encoding="utf-8")
+    path.chmod(0o644)
+
+    repository = JsonPendingCredentialCleanupRepository(path)
+
+    assert repository.all() == ()
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
+    assert path.read_text(encoding="utf-8") == "[]"
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("link_type", ["symlink", "hardlink"])
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_journal_rejects_unsafe_file(
+    tmp_path,
+    link_type,
+    operation,
+) -> None:
+    external_file = tmp_path / "external.json"
+    external_file.write_text("[]", encoding="utf-8")
+    external_file.chmod(0o644)
+
+    path = tmp_path / "pending_credential_cleanup.json"
+
+    if link_type == "symlink":
+        path.symlink_to(external_file)
+    else:
+        os.link(external_file, path)
+
+    repository = JsonPendingCredentialCleanupRepository(path)
+
+    with pytest.raises(OSError):
+        if operation == "read":
+            repository.all()
+        else:
+            repository._save([])
+
+    assert path.exists()
+    assert external_file.read_text(encoding="utf-8") == "[]"
+    assert stat.S_IMODE(external_file.stat().st_mode) == 0o644
+    assert sorted(tmp_path.iterdir()) == [
+        external_file,
+        path,
+    ]
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_journal_rejects_dangling_symlink(
+    tmp_path,
+    operation,
+) -> None:
+    target = tmp_path / "missing.json"
+    path = tmp_path / "pending_credential_cleanup.json"
+    path.symlink_to(target)
+
+    repository = JsonPendingCredentialCleanupRepository(path)
+
+    with pytest.raises(OSError) as error:
+        if operation == "read":
+            repository.all()
+        else:
+            repository._save([])
+
+    assert not isinstance(error.value, FileNotFoundError)
+    assert path.is_symlink()
+    assert not target.exists()
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_journal_rejects_symlink_directory(
+    tmp_path,
+    operation,
+) -> None:
+    external_directory = tmp_path / "external"
+    external_directory.mkdir()
+    external_directory.chmod(0o755)
+
+    external_file = (
+        external_directory / "pending_credential_cleanup.json"
+    )
+    external_file.write_text("[]", encoding="utf-8")
+    external_file.chmod(0o644)
+
+    directory = tmp_path / "socialflow"
+    directory.symlink_to(
+        external_directory,
+        target_is_directory=True,
+    )
+
+    repository = JsonPendingCredentialCleanupRepository(
+        directory / "pending_credential_cleanup.json"
+    )
+
+    with pytest.raises(OSError):
+        if operation == "read":
+            repository.all()
+        else:
+            repository._save([])
+
+    assert directory.is_symlink()
+    assert external_file.read_text(encoding="utf-8") == "[]"
+    assert stat.S_IMODE(external_file.stat().st_mode) == 0o644
+    assert stat.S_IMODE(
+        external_directory.stat().st_mode
+    ) == 0o755
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("operation", ["read", "write"])
+def test_journal_rejects_fifo(
+    tmp_path,
+    operation,
+) -> None:
+    path = tmp_path / "pending_credential_cleanup.json"
+    os.mkfifo(path, 0o600)
+
+    repository = JsonPendingCredentialCleanupRepository(path)
+
+    with pytest.raises(OSError):
+        if operation == "read":
+            repository.all()
+        else:
+            repository._save([])
+
+    assert stat.S_ISFIFO(path.lstat().st_mode)
+    assert stat.S_IMODE(path.lstat().st_mode) == 0o600
+    assert list(tmp_path.iterdir()) == [path]

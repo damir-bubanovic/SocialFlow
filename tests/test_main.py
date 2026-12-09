@@ -1,5 +1,7 @@
 import pytest
 import logging
+import os
+import stat
 from PySide6.QtWidgets import QApplication
 
 from socialflow.main import create_application, run
@@ -397,3 +399,125 @@ def test_run_preserves_startup_failure_when_dialog_fails(
 
     assert "Sensitive publication history details" not in caplog.text
     assert "Sensitive dialog failure details" not in caplog.text
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize("existing_directory", [False, True])
+def test_create_application_secures_data_root(
+    monkeypatch,
+    tmp_path,
+    existing_directory,
+) -> None:
+    directory = tmp_path / "socialflow"
+
+    if existing_directory:
+        directory.mkdir()
+        directory.chmod(0o755)
+
+    monkeypatch.setattr(
+        "socialflow.main.data_directory",
+        lambda: directory,
+    )
+
+    window = object()
+
+    monkeypatch.setattr(
+        "socialflow.main.MainWindow",
+        lambda: window,
+    )
+
+    monkeypatch.setattr(
+        "socialflow.main.configure_logging",
+        lambda _directory: None,
+    )
+
+    previous_umask = os.umask(0o022)
+
+    try:
+        assert create_application() is window
+    finally:
+        os.umask(previous_umask)
+
+    assert directory.is_dir()
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o700
+    assert list(directory.iterdir()) == []
+
+
+@pytest.mark.skipif(
+    os.name != "posix",
+    reason="POSIX filesystem protection required",
+)
+@pytest.mark.parametrize(
+    "root_type",
+    ["symlink", "dangling_symlink", "regular_file"],
+)
+def test_create_application_rejects_unsafe_data_root(
+    monkeypatch,
+    tmp_path,
+    root_type,
+) -> None:
+    directory = tmp_path / "socialflow"
+    external_directory = tmp_path / "external"
+
+    if root_type == "symlink":
+        external_directory.mkdir()
+        external_directory.chmod(0o755)
+
+        directory.symlink_to(
+            external_directory,
+            target_is_directory=True,
+        )
+    elif root_type == "dangling_symlink":
+        directory.symlink_to(
+            external_directory,
+            target_is_directory=True,
+        )
+    else:
+        directory.write_text(
+            "Existing content",
+            encoding="utf-8",
+        )
+        directory.chmod(0o644)
+
+    monkeypatch.setattr(
+        "socialflow.main.data_directory",
+        lambda: directory,
+    )
+
+    logging_attempts = []
+    window_attempts = []
+
+    monkeypatch.setattr(
+        "socialflow.main.configure_logging",
+        lambda path: logging_attempts.append(path),
+    )
+
+    monkeypatch.setattr(
+        "socialflow.main.MainWindow",
+        lambda: window_attempts.append(True),
+    )
+
+    with pytest.raises(OSError):
+        create_application()
+
+    assert logging_attempts == []
+    assert window_attempts == []
+
+    if root_type == "symlink":
+        assert directory.is_symlink()
+        assert list(external_directory.iterdir()) == []
+        assert stat.S_IMODE(
+            external_directory.stat().st_mode
+        ) == 0o755
+    elif root_type == "dangling_symlink":
+        assert directory.is_symlink()
+        assert not external_directory.exists()
+    else:
+        assert directory.read_text(
+            encoding="utf-8"
+        ) == "Existing content"
+        assert stat.S_IMODE(
+            directory.stat().st_mode
+        ) == 0o644

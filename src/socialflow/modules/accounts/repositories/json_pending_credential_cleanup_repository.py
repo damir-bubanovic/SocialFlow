@@ -4,6 +4,12 @@ import tempfile
 from pathlib import Path
 from uuid import UUID
 
+from socialflow.infrastructure.storage.private_storage import (
+    ensure_private_directory,
+    read_private_text,
+    secure_existing_file,
+)
+
 
 class JsonPendingCredentialCleanupRepository:
     """Persist credential cleanup requests without storing secrets."""
@@ -12,13 +18,12 @@ class JsonPendingCredentialCleanupRepository:
         self._file_path = file_path
 
     def all(self) -> tuple[str, ...]:
-        if not self._file_path.exists():
-            return ()
-
         try:
             data = json.loads(
-                self._file_path.read_text(encoding="utf-8")
+                read_private_text(self._file_path)
             )
+        except FileNotFoundError:
+            return ()
         except (json.JSONDecodeError, UnicodeError) as exc:
             raise ValueError("Invalid credential cleanup journal.") from exc
 
@@ -101,10 +106,8 @@ class JsonPendingCredentialCleanupRepository:
             return False
 
     def _save(self, pending: list[str]) -> None:
-        self._file_path.parent.mkdir(
-            parents=True,
-            exist_ok=True,
-        )
+        ensure_private_directory(self._file_path.parent)
+        secure_existing_file(self._file_path)
 
         content = json.dumps(
             pending,
