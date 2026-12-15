@@ -9,10 +9,12 @@ from socialflow.application.composition.credential_composition import (
 from socialflow.application.composition.provider_composition import (
     build_provider_composition,
 )
+from socialflow.application.composition.publishing_composition import (
+    build_publishing_composition,
+)
 from socialflow.application.composition.storage_composition import (
     build_storage_composition,
 )
-from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.wordpress.adapters.wordpress_tag_creation_service import (
     WordPressTagCreationService,
 )
@@ -38,10 +40,6 @@ from socialflow.modules.posts.controllers.wordpress_category_creation_controller
     WordPressCategoryCreationController,
 )
 from socialflow.modules.posts.services.publish_post import PublishPost
-from socialflow.modules.posts.services.publisher_router import PublisherRouter
-from socialflow.modules.posts.services.facebook_assisted_publication_context import (
-    FacebookAssistedPublicationContext,
-)
 from socialflow.modules.posts.services.unconfigured_publisher import (
     UnconfiguredPublisher,
 )
@@ -80,9 +78,6 @@ from socialflow.infrastructure.storage.data_directory import data_directory
 from socialflow.modules.accounts.views.accounts_page import AccountsPage
 from socialflow.ui.navigation import Navigation
 from socialflow.modules.posts.views.posts_page import PostsPage
-from socialflow.modules.wordpress.adapters.wordpress_publisher import (
-    WordPressPublisher,
-)
 from socialflow.modules.wordpress.api.urllib_wordpress_post_client import (
     UrllibWordPressPostClient,
 )
@@ -132,23 +127,14 @@ from socialflow.modules.instagram.services.instagram_image_provider_config impor
 from socialflow.modules.instagram.services.instagram_image_url_provider import (
     InstagramImageUrlProvider,
 )
-from socialflow.modules.instagram.adapters.instagram_publisher import (
-    InstagramPublisher,
-)
 from socialflow.modules.instagram.services.instagram_publishing_service import (
     InstagramPublishingService,
 )
 from socialflow.modules.instagram.services.instagram_image_provider_factory import (
     InstagramImageProviderFactory,
 )
-from socialflow.modules.facebook.adapters.facebook_publisher import (
-    FacebookPublisher,
-)
 from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_repository import (
     JsonPendingCredentialCleanupRepository,
-)
-from socialflow.modules.posts.services.publication_operation_snapshot import (
-    PublicationOperationSnapshot,
 )
 
 
@@ -336,140 +322,24 @@ class MainContent(QWidget):
             restorer=wordpress_post_restorer,
         )
 
-        def create_context_instagram_publisher(
-                account: Account,
-                context: object,
-                *,
-                config: InstagramImageProviderConfig | None = None,
-                factory: InstagramImageProviderFactory | None = None,
-        ) -> InstagramPublisher:
-            """Create an Instagram publisher for a Facebook publication."""
-
-            if not isinstance(
-                context,
-                FacebookAssistedPublicationContext,
-            ):
-                raise ValueError(
-                    "Invalid Facebook-assisted publication context."
-                )
-
-            if config is None:
-                config = self.instagram_image_provider_config
-
-            if factory is None:
-                factory = self.instagram_image_provider_factory
-
-            image_url_provider = (
-                factory.create_for_publication(
-                    config=config,
-                    account=context.facebook_account,
-                    receipt=context.receipt,
-                    credential_store=credential_store,
-                    publishing_service=facebook_publishing_service,
-                    image_path=context.image_path,
-                )
-            )
-
-            return InstagramPublisher(
-                account=account,
-                credential_store=credential_store,
-                publishing_service=instagram_publishing_service,
-                image_url_provider=image_url_provider,
-            )
-
-        publisher_router = PublisherRouter(
-            publishers={
-                PublishingDestination.FACEBOOK: publisher,
-                PublishingDestination.INSTAGRAM: publisher,
-                PublishingDestination.WORDPRESS: publisher,
-            },
-            account_factories={
-                PublishingDestination.FACEBOOK: (
-                    lambda account: FacebookPublisher(
-                        account=account,
-                        credential_store=credential_store,
-                        publishing_service=facebook_publishing_service,
-                    )
-                ),
-                PublishingDestination.INSTAGRAM: (
-                    lambda account: InstagramPublisher(
-                        account=account,
-                        credential_store=credential_store,
-                        publishing_service=instagram_publishing_service,
-                        image_url_provider=(
-                            self._resolve_instagram_image_provider()
-                        ),
-                    )
-                ),
-                PublishingDestination.WORDPRESS: (
-                    lambda account: WordPressPublisher(
-                        account=account,
-                        credential_store=credential_store,
-                        post_client=wordpress_post_client,
-                        tag_client=wordpress_tag_client,
-                    )
-                ),
-            },
-            context_factories={
-                PublishingDestination.INSTAGRAM: (
-                    create_context_instagram_publisher
-                ),
-            },
+        publishing = build_publishing_composition(
+            publisher=publisher,
+            credential_store=credential_store,
+            facebook_publishing_service=facebook_publishing_service,
+            instagram_publishing_service=instagram_publishing_service,
+            wordpress_post_client=wordpress_post_client,
+            wordpress_tag_client=wordpress_tag_client,
+            get_instagram_config=lambda: self.instagram_image_provider_config,
+            get_instagram_factory=lambda: self.instagram_image_provider_factory,
+            resolve_instagram_image_provider=(
+                self._resolve_instagram_image_provider
+            ),
         )
 
-
-        def create_publication_operation_snapshot(
-        ) -> PublicationOperationSnapshot:
-            """Capture Instagram publishing configuration for one operation."""
-
-            config = self.instagram_image_provider_config
-            factory = self.instagram_image_provider_factory
-
-            def create_regular_publisher(
-                account: Account,
-            ) -> InstagramPublisher:
-                return InstagramPublisher(
-                    account=account,
-                    credential_store=credential_store,
-                    publishing_service=instagram_publishing_service,
-                    image_url_provider=(
-                        self._resolve_instagram_image_provider(
-                            config=config,
-                            factory=factory,
-                        )
-                    ),
-                )
-
-            def create_context_publisher(
-                account: Account,
-                context: object,
-            ) -> InstagramPublisher:
-                return create_context_instagram_publisher(
-                    account=account,
-                    context=context,
-                    config=config,
-                    factory=factory,
-                )
-
-            operation_router = publisher_router.snapshot(
-                account_factories={
-                    PublishingDestination.INSTAGRAM: (
-                        create_regular_publisher
-                    ),
-                },
-                context_factories={
-                    PublishingDestination.INSTAGRAM: (
-                        create_context_publisher
-                    ),
-                },
-            )
-
-            return PublicationOperationSnapshot(
-                publisher_router=operation_router,
-                facebook_assisted_instagram=(
-                    config.requires_publication_context()
-                ),
-            )
+        publisher_router = publishing.publisher_router
+        create_publication_operation_snapshot = (
+            publishing.create_publication_operation_snapshot
+        )
 
         # Image preparation services.
         image_profile_provider = ImageProfileProvider(
