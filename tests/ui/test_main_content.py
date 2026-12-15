@@ -659,7 +659,7 @@ def test_main_content_wires_wordpress_trash_controller(qtbot):
     qtbot.addWidget(content)
 
     controller = (
-        content.posts_page._remote_post_trashing_controller
+        content.posts_page._remote_lifecycle._remote_post_trashing_controller
     )
 
     assert controller is not None
@@ -671,7 +671,7 @@ def test_main_content_trash_controller_uses_wordpress_trasher(qtbot):
     qtbot.addWidget(content)
 
     controller = (
-        content.posts_page._remote_post_trashing_controller
+        content.posts_page._remote_lifecycle._remote_post_trashing_controller
     )
     use_case = controller._trash_remote_post
 

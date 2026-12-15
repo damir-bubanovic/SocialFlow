@@ -9,12 +9,14 @@ from socialflow.core.destination import PublishingDestination
 def test_remote_post_save_starts_update_for_selected_post():
     """Saving must target the selected WordPress account and post."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
 
     controller = Mock()
     controller.is_running = False
     page._remote_post_updating_controller = controller
     page._remote_post_updating_shutting_down = False
-    page._remote_post_trashing_controller = None
+    page._remote_lifecycle.is_trashing = False
 
     account = Mock()
     account.destination = PublishingDestination.WORDPRESS
@@ -136,6 +138,8 @@ def test_remote_posts_loaded_ignores_stale_account():
 def test_remote_post_save_rejects_mismatched_account():
     """A post must not be updated through a different WordPress account."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
     loaded_account = Mock()
@@ -264,6 +268,8 @@ def test_posts_page_shutdown_stops_remote_post_updating():
 def test_remote_post_save_ignored_during_shutdown():
     """No WordPress update may start after shutdown begins."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
     page._remote_post_updating_controller = controller
@@ -285,6 +291,8 @@ def test_remote_post_save_ignored_during_shutdown():
 def test_remote_post_save_ignored_while_update_running():
     """A second WordPress update must not start while one is running."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
     page._remote_post_updating_controller = controller
@@ -307,12 +315,14 @@ def test_remote_post_save_ignored_while_update_running():
 def test_remote_post_save_with_tags_starts_tag_aware_update():
     """Tag-aware saving forwards the selected post and tag IDs."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
 
     controller = Mock()
     controller.is_running = False
     page._remote_post_updating_controller = controller
     page._remote_post_updating_shutting_down = False
-    page._remote_post_trashing_controller = None
+    page._remote_lifecycle.is_trashing = False
 
     account = Mock()
     account.destination = PublishingDestination.WORDPRESS
@@ -348,6 +358,8 @@ def test_remote_post_save_with_tags_starts_tag_aware_update():
 def test_remote_post_save_with_tags_rejects_invalid_ids():
     """Invalid tag IDs never reach the update controller."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     page.remote_posts_panel = Mock()
 
     PostsPage._handle_remote_post_save_with_tags(
@@ -367,11 +379,13 @@ def test_remote_post_save_with_tags_rejects_invalid_ids():
 def test_tag_aware_save_rejection_restores_editing():
     """A rejected tag-aware save must restore the editors."""
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
     page._remote_post_updating_controller = controller
     page._remote_post_updating_shutting_down = False
-    page._remote_post_trashing_controller = None
+    page._remote_lifecycle.is_trashing = False
     controller.is_running = True
 
     page._handle_remote_post_save = (
@@ -409,6 +423,8 @@ def test_rejected_remote_post_save_restores_editing(
     is_running,
 ):
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
     controller = Mock()
     controller.is_running = is_running
 
@@ -416,7 +432,7 @@ def test_rejected_remote_post_save_restores_editing(
         controller if controller_available else None
     )
     page._remote_post_updating_shutting_down = shutting_down
-    page._remote_post_trashing_controller = None
+    page._remote_lifecycle.is_trashing = False
 
     PostsPage._handle_remote_post_save(
         page,
@@ -431,6 +447,8 @@ def test_rejected_remote_post_save_restores_editing(
 
 def make_featured_media_update_page():
     page = Mock()
+    page._remote_lifecycle.is_trashing = False
+    page._remote_lifecycle.is_restoring = False
 
     controller = Mock()
     controller.is_running = False
@@ -440,7 +458,7 @@ def make_featured_media_update_page():
 
     page._remote_post_updating_controller = controller
     page._remote_post_updating_shutting_down = False
-    page._remote_post_trashing_controller = None
+    page._remote_lifecycle.is_trashing = False
     page._remote_posts.generation = 1
 
     page._remote_posts.loaded_account = account

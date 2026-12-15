@@ -1,5 +1,7 @@
 
+from socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator import RemotePostLifecycleCoordinator
 from unittest.mock import Mock, patch
+from unittest.mock import PropertyMock
 
 import pytest
 from PySide6.QtWidgets import QMessageBox
@@ -25,12 +27,12 @@ def make_trash_page():
     update_controller = Mock()
     update_controller.is_running = False
 
-    page._remote_post_trashing_controller = trash_controller
+    page._remote_lifecycle._remote_post_trashing_controller = trash_controller
     page._remote_post_updating_controller = update_controller
-    page._remote_post_trashing_shutting_down = False
-    page._remote_post_trashing_account = None
-    page._remote_post_trashing_generation = None
-    page._remote_post_trashing_succeeded = False
+    page._remote_lifecycle._remote_post_trashing_shutting_down = False
+    page._remote_lifecycle._remote_post_trashing_account = None
+    page._remote_lifecycle._remote_post_trashing_generation = None
+    page._remote_lifecycle._remote_post_trashing_succeeded = False
 
     page._remote_posts.generation = 3
     page._remote_posts.loaded_account = account
@@ -39,6 +41,40 @@ def make_trash_page():
     # noinspection PyProtectedMember
     page._selected_wordpress_account.return_value = account
     page.remote_posts_panel.posts_list.currentRow.return_value = 0
+
+    lifecycle = page._remote_lifecycle
+    lifecycle._dialog_parent = page
+    lifecycle._remote_posts = page._remote_posts
+    lifecycle._trashed_posts = page._trashed_posts
+    lifecycle._remote_posts_panel = page.remote_posts_panel
+    lifecycle._remote_trashed_posts_panel = (
+        page.remote_trashed_posts_panel
+    )
+    lifecycle._selected_wordpress_account = (
+        lambda: page._selected_wordpress_account()
+    )
+    lifecycle._get_update_controller.side_effect = (
+        lambda: page._remote_post_updating_controller
+    )
+    lifecycle._notify = page._notify_post_operation
+    if '_remote_post_restoring_controller' not in vars(lifecycle):
+        lifecycle._remote_post_restoring_controller = None
+    if '_remote_post_trashing_controller' not in vars(lifecycle):
+        lifecycle._remote_post_trashing_controller = None
+    type(lifecycle).is_trashing = PropertyMock(
+        side_effect=lambda: (
+            RemotePostLifecycleCoordinator.is_trashing.fget(
+                lifecycle
+            )
+        )
+    )
+    type(lifecycle).is_restoring = PropertyMock(
+        side_effect=lambda: (
+            RemotePostLifecycleCoordinator.is_restoring.fget(
+                lifecycle
+            )
+        )
+    )
 
     return page, trash_controller, update_controller, account
 
@@ -54,10 +90,10 @@ def test_trash_confirmation_rejected_does_not_start(answer):
     page, controller, _, _ = make_trash_page()
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
         return_value=answer,
     ):
-        PostsPage._handle_remote_post_trash(page, "42")
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, "42")
 
     controller.start.assert_not_called()
     page.remote_posts_panel.set_trashing.assert_not_called()
@@ -67,10 +103,10 @@ def test_trash_confirmation_starts_selected_post():
     page, controller, _, account = make_trash_page()
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
         return_value=QMessageBox.StandardButton.Yes,
     ) as confirmation:
-        PostsPage._handle_remote_post_trash(page, "42")
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, "42")
 
     controller.start.assert_called_once_with(
         account=account,
@@ -78,9 +114,9 @@ def test_trash_confirmation_starts_selected_post():
     )
     page.remote_posts_panel.set_trashing.assert_called_once_with(True)
 
-    assert page._remote_post_trashing_account is account
-    assert page._remote_post_trashing_generation == 3
-    assert page._remote_post_trashing_succeeded is False
+    assert page._remote_lifecycle._remote_post_trashing_account is account
+    assert page._remote_lifecycle._remote_post_trashing_generation == 3
+    assert page._remote_lifecycle._remote_post_trashing_succeeded is False
 
     assert "does not permanently delete" in confirmation.call_args.args[2]
 
@@ -93,9 +129,9 @@ def test_trash_rejects_invalid_or_mismatched_post(remote_id):
     page, controller, _, _ = make_trash_page()
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
     ) as confirmation:
-        PostsPage._handle_remote_post_trash(page, remote_id)
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, remote_id)
 
     confirmation.assert_not_called()
     controller.start.assert_not_called()
@@ -107,9 +143,9 @@ def test_trash_rejects_other_selected_account():
     page._selected_wordpress_account.return_value = Mock()
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
     ) as confirmation:
-        PostsPage._handle_remote_post_trash(page, "42")
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, "42")
 
     confirmation.assert_not_called()
     controller.start.assert_not_called()
@@ -130,9 +166,9 @@ def test_trash_cannot_start_during_conflicting_operation(
         update_controller.is_running = True
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
     ) as confirmation:
-        PostsPage._handle_remote_post_trash(page, "42")
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, "42")
 
     confirmation.assert_not_called()
     trash_controller.start.assert_not_called()
@@ -146,10 +182,10 @@ def test_trash_revalidates_selection_after_confirmation():
         return QMessageBox.StandardButton.Yes
 
     with patch(
-        "socialflow.modules.posts.views.posts_page.QMessageBox.question",
+        "socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator.QMessageBox.question",
         side_effect=change_selection,
     ):
-        PostsPage._handle_remote_post_trash(page, "42")
+        RemotePostLifecycleCoordinator.trash(page._remote_lifecycle, "42")
 
     controller.start.assert_not_called()
     page.remote_posts_panel.set_trashing.assert_not_called()
@@ -158,31 +194,31 @@ def test_trash_revalidates_selection_after_confirmation():
 def test_successful_trash_refreshes_remote_posts():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
 
-    PostsPage._on_remote_post_trashed(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trashed(page._remote_lifecycle)
 
-    assert page._remote_post_trashing_succeeded is True
+    assert page._remote_lifecycle._remote_post_trashing_succeeded is True
 
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
     page._remote_posts.refresh.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_not_called()
 
-    assert page._remote_post_trashing_account is None
-    assert page._remote_post_trashing_generation is None
-    assert page._remote_post_trashing_succeeded is False
+    assert page._remote_lifecycle._remote_post_trashing_account is None
+    assert page._remote_lifecycle._remote_post_trashing_generation is None
+    assert page._remote_lifecycle._remote_post_trashing_succeeded is False
 
 
 def test_failed_trash_restores_editing_without_refresh():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
 
-    PostsPage._on_remote_post_trash_error(page, "HTTP 403")
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_error(page._remote_lifecycle, "HTTP 403")
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
         "The WordPress post could not be moved to Trash."
@@ -194,12 +230,12 @@ def test_failed_trash_restores_editing_without_refresh():
 def test_trash_completion_ignores_stale_account():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
-    page._remote_post_trashing_succeeded = True
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_succeeded = True
     page._remote_posts.loaded_account = Mock()
 
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -208,11 +244,11 @@ def test_trash_completion_ignores_stale_account():
 def test_trash_completion_ignores_stale_generation():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 2
-    page._remote_post_trashing_succeeded = True
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 2
+    page._remote_lifecycle._remote_post_trashing_succeeded = True
 
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -221,15 +257,15 @@ def test_trash_completion_ignores_stale_generation():
 def test_trash_callbacks_ignored_during_shutdown():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_shutting_down = True
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_shutting_down = True
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
 
-    PostsPage._on_remote_post_trashed(page)
-    PostsPage._on_remote_post_trash_error(page, "HTTP 500")
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trashed(page._remote_lifecycle)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_error(page._remote_lifecycle, "HTTP 500")
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
-    assert page._remote_post_trashing_succeeded is False
+    assert page._remote_lifecycle._remote_post_trashing_succeeded is False
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
     page.remote_posts_panel.status_label.setText.assert_not_called()
@@ -259,14 +295,14 @@ def test_save_during_trash_does_not_restore_editing():
 def test_trash_error_ignored_after_account_switch():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
 
     # The user selected a different WordPress account.
     page._remote_posts.loaded_account = Mock()
 
-    PostsPage._on_remote_post_trash_error(
-        page,
+    RemotePostLifecycleCoordinator._on_remote_post_trash_error(
+        page._remote_lifecycle,
         "HTTP 403",
     )
 
@@ -276,11 +312,11 @@ def test_trash_error_ignored_after_account_switch():
 def test_successful_trash_refreshes_both_post_lists():
     page, _, _, account = make_trash_page()
 
-    page._remote_post_trashing_account = account
-    page._remote_post_trashing_generation = 3
-    page._remote_post_trashing_succeeded = True
+    page._remote_lifecycle._remote_post_trashing_account = account
+    page._remote_lifecycle._remote_post_trashing_generation = 3
+    page._remote_lifecycle._remote_post_trashing_succeeded = True
 
-    PostsPage._on_remote_post_trash_finished(page)
+    RemotePostLifecycleCoordinator._on_remote_post_trash_finished(page._remote_lifecycle)
 
     page._remote_posts.refresh.assert_called_once_with()
     page._trashed_posts.refresh.assert_called_once_with()
