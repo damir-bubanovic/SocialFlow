@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.wordpress_tag_preparation_coordinator import (
+    WordPressTagPreparationCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_media_coordinator import (
     RemoteMediaCoordinator,
 )
@@ -20,7 +23,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PySide6.QtWidgets import QDialog, QMessageBox
 
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.posts.services.list_recent_publications import (
@@ -39,7 +41,6 @@ from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.create_tag import CreateTag
 from socialflow.modules.posts.services.list_tags import ListTags
 from socialflow.modules.accounts.models.account import Account
-from socialflow.modules.posts.models.remote_post import RemotePost
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.views.post_editor import PostEditor
@@ -78,12 +79,6 @@ from socialflow.modules.posts.controllers.remote_post_editing_coordinator import
 )
 from socialflow.modules.posts.controllers.wordpress_tag_preparation_controller import (
     WordPressTagPreparationController,
-)
-from socialflow.modules.posts.models.remote_tag_creation_plan import (
-    RemoteTagCreationPlan,
-)
-from socialflow.modules.posts.components.wordpress_tag_confirmation_dialog import (
-    WordPressTagConfirmationDialog,
 )
 from socialflow.modules.posts.controllers.wordpress_tag_creation_controller import (
     WordPressTagCreationController,
@@ -135,54 +130,6 @@ class PostsPage(QWidget):
     ) -> None:
         super().__init__(parent)
 
-
-        self._wordpress_tag_preparation_controller = (
-            wordpress_tag_preparation_controller
-        )
-        self._wordpress_tag_creation_controller = (
-            wordpress_tag_creation_controller
-        )
-
-        if self._wordpress_tag_creation_controller is not None:
-            self._wordpress_tag_creation_controller.setParent(self)
-
-        if self._wordpress_tag_creation_controller is not None:
-            self._wordpress_tag_creation_controller.tags_created.connect(
-                self._on_wordpress_tags_created
-            )
-            self._wordpress_tag_creation_controller.error_occurred.connect(
-                self._on_wordpress_tag_creation_error
-            )
-            self._wordpress_tag_creation_controller.finished.connect(
-                self._on_wordpress_tag_creation_finished
-            )
-
-        if self._wordpress_tag_preparation_controller is not None:
-            self._wordpress_tag_preparation_controller.setParent(self)
-
-        self._pending_publish_request: PublishRequest | None = None
-        self._pending_wordpress_accounts: list[Account] = []
-        self._preparing_wordpress_account: Account | None = None
-        self._wordpress_preparation_shutting_down = False
-
-        self._approved_wordpress_tag_plans: dict[
-            object,
-            RemoteTagCreationPlan,
-        ] = {}
-
-        self._wordpress_tag_creation_failed = False
-        self._wordpress_tag_creation_completed = False
-
-        if self._wordpress_tag_preparation_controller is not None:
-            self._wordpress_tag_preparation_controller.plan_ready.connect(
-                self._on_wordpress_tag_plan_ready
-            )
-            self._wordpress_tag_preparation_controller.error_occurred.connect(
-                self._on_wordpress_tag_preparation_error
-            )
-            self._wordpress_tag_preparation_controller.finished.connect(
-                self._on_wordpress_tag_preparation_finished
-            )
 
         self._publishing_controller = PublishingController(
             publish_post,
@@ -236,6 +183,29 @@ class PostsPage(QWidget):
             self._retry_failed_publications
         )
         self.publish_status = PublishStatus(self)
+
+        self._wordpress_tag_preparation = WordPressTagPreparationCoordinator(
+            wordpress_tag_preparation_controller=(
+                wordpress_tag_preparation_controller
+            ),
+            wordpress_tag_creation_controller=(
+                wordpress_tag_creation_controller
+            ),
+            publish_status=self.publish_status,
+            retry_failed_button=self.retry_failed_button,
+            set_publishing_busy=(
+                lambda busy: self.post_editor.set_publishing_busy(busy)
+            ),
+            publishing_workflow_is_busy=(
+                lambda: self._publishing_workflow_is_busy()
+            ),
+            start_publishing=lambda request: self._start_publishing(request),
+            build_failed_retry_request=(
+                lambda: self._build_failed_retry_request()
+            ),
+            notify=lambda *args: self._notify_publishing(*args),
+            parent=self,
+        )
         self.recent_posts_panel = RecentPostsPanel(
             list_recent_publications,
             self,
@@ -567,277 +537,6 @@ class PostsPage(QWidget):
         self._last_publish_results = ()
         self.retry_failed_button.setEnabled(False)
 
-    def _begin_wordpress_tag_preparation(
-            self,
-            request: PublishRequest,
-    ) -> None:
-        """Check selected WordPress accounts before publishing."""
-        if self._publishing_workflow_is_busy():
-            return
-
-        controller = self._wordpress_tag_preparation_controller
-
-        wordpress_accounts = [
-            account
-            for account in request.accounts
-            if account.destination == PublishingDestination.WORDPRESS
-        ]
-
-        if not wordpress_accounts or not request.post.tags:
-            self._start_publishing(request)
-            return
-
-        if controller is None:
-            self.publish_status.setText(
-                "WordPress tag preparation is unavailable."
-            )
-            self._notify_publishing(
-                NotificationSeverity.ERROR,
-                "Publishing preparation failed",
-                "WordPress tag preparation is unavailable.",
-            )
-            return
-
-        self._pending_publish_request = request
-        self._pending_wordpress_accounts = wordpress_accounts
-
-        self.post_editor.set_publishing_busy(True)
-        self.retry_failed_button.setEnabled(False)
-
-        self.publish_status.setText(
-            "Checking WordPress tags before publishing..."
-        )
-
-        self._start_next_wordpress_tag_preparation()
-
-    def _start_next_wordpress_tag_preparation(self) -> None:
-        """Prepare tags for the next selected WordPress account."""
-        controller = self._wordpress_tag_preparation_controller
-
-        if (
-                controller is None
-                or self._wordpress_preparation_shutting_down
-                or controller.is_running
-                or self._pending_publish_request is None
-        ):
-            return
-
-        if not self._pending_wordpress_accounts:
-            return
-
-        account = self._pending_wordpress_accounts.pop(0)
-        self._preparing_wordpress_account = account
-
-        controller.start(
-            account=account,
-            selected_tags=self._pending_publish_request.post.tags,
-        )
-
-    def _on_wordpress_tag_plan_ready(
-            self,
-            plan: RemoteTagCreationPlan,
-    ) -> None:
-        """Request confirmation for missing WordPress tags."""
-        if (
-                self._wordpress_preparation_shutting_down
-                or self._pending_publish_request is None
-        ):
-            return
-
-        if not plan.requires_confirmation:
-            return
-
-        account = self._preparing_wordpress_account
-
-        if account is None:
-            self._cancel_wordpress_tag_preparation()
-            return
-
-        dialog = WordPressTagConfirmationDialog(
-            plan=plan,
-            parent=self,
-        )
-
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            self.publish_status.setText(
-                "Publishing cancelled. WordPress tags were not approved."
-            )
-            self._cancel_wordpress_tag_preparation()
-            return
-
-        if self._wordpress_tag_creation_controller is None:
-            self.publish_status.setText(
-                "WordPress tag creation is unavailable."
-            )
-            self._cancel_wordpress_tag_preparation()
-            self._notify_publishing(
-                NotificationSeverity.ERROR,
-                "Publishing preparation failed",
-                "WordPress tag creation is unavailable.",
-            )
-            return
-
-        self._approved_wordpress_tag_plans[account.id] = plan
-
-        self.publish_status.setText(
-            f"WordPress tag creation approved for {account.name}."
-        )
-
-    def _on_wordpress_tag_preparation_error(self, _message: str) -> None:
-        """Cancel publishing when tag preparation fails."""
-        if self._wordpress_preparation_shutting_down:
-            return
-
-        self.publish_status.setText(
-            "WordPress tags could not be prepared."
-        )
-        self._cancel_wordpress_tag_preparation()
-        self._notify_publishing(
-            NotificationSeverity.ERROR,
-            "Publishing preparation failed",
-            "WordPress tags could not be prepared.",
-        )
-
-    def _on_wordpress_tag_preparation_finished(self) -> None:
-        """Start approved creation or continue checking accounts."""
-        if self._wordpress_preparation_shutting_down:
-            return
-
-        account = self._preparing_wordpress_account
-        self._preparing_wordpress_account = None
-
-        if self._pending_publish_request is None:
-            return
-
-        if account is not None:
-            plan = self._approved_wordpress_tag_plans.pop(
-                account.id,
-                None,
-            )
-
-            if plan is not None:
-                controller = self._wordpress_tag_creation_controller
-
-                if controller is None:
-                    self._cancel_wordpress_tag_preparation()
-                    self._notify_publishing(
-                        NotificationSeverity.ERROR,
-                        "Publishing preparation failed",
-                        "WordPress tag creation is unavailable.",
-                    )
-                    return
-
-                self._preparing_wordpress_account = account
-                self._wordpress_tag_creation_failed = False
-                self._wordpress_tag_creation_completed = False
-
-                self.publish_status.setText(
-                    f"Creating approved WordPress tags for {account.name}..."
-                )
-
-                controller.start(
-                    account=account,
-                    plan=plan,
-                )
-                return
-
-        self._continue_wordpress_tag_preparation()
-
-    def _continue_wordpress_tag_preparation(self) -> None:
-        """Check remaining accounts or begin publishing."""
-        if (
-                self._wordpress_preparation_shutting_down
-                or self._pending_publish_request is None
-        ):
-            return
-
-        if self._pending_wordpress_accounts:
-            self._start_next_wordpress_tag_preparation()
-            return
-
-        request = self._pending_publish_request
-
-        self._pending_publish_request = None
-        self._pending_wordpress_accounts.clear()
-        self._approved_wordpress_tag_plans.clear()
-
-        self._start_publishing(request)
-
-    def _on_wordpress_tags_created(self, _tags: object) -> None:
-        """Record success only for an active tag-creation workflow."""
-        if self._wordpress_preparation_shutting_down:
-            return
-
-        if (
-                self._pending_publish_request is None
-                or self._preparing_wordpress_account is None
-        ):
-            return
-
-        self._wordpress_tag_creation_completed = True
-
-    def _on_wordpress_tag_creation_error(self, _message: str) -> None:
-        """Handle creation errors only for an active workflow."""
-        if self._wordpress_preparation_shutting_down:
-            return
-
-        if (
-                self._pending_publish_request is None
-                or self._preparing_wordpress_account is None
-        ):
-            return
-
-        self._wordpress_tag_creation_failed = True
-
-        self.publish_status.setText(
-            "WordPress tags could not be created."
-        )
-
-        self._cancel_wordpress_tag_preparation()
-        self._notify_publishing(
-            NotificationSeverity.ERROR,
-            "Publishing preparation failed",
-            "WordPress tags could not be created.",
-        )
-
-    def _on_wordpress_tag_creation_finished(self) -> None:
-        """Continue only after successful creation and thread cleanup."""
-        if (
-                self._wordpress_preparation_shutting_down
-                or self._pending_publish_request is None
-                or self._preparing_wordpress_account is None
-        ):
-            return
-
-        succeeded = (
-                self._wordpress_tag_creation_completed
-                and not self._wordpress_tag_creation_failed
-        )
-
-        self._wordpress_tag_creation_completed = False
-        self._wordpress_tag_creation_failed = False
-        self._preparing_wordpress_account = None
-
-        if not succeeded:
-            self._cancel_wordpress_tag_preparation()
-            return
-
-        self._continue_wordpress_tag_preparation()
-
-    def _cancel_wordpress_tag_preparation(self) -> None:
-        """Discard the pending request and all approvals."""
-        self._pending_publish_request = None
-        self._pending_wordpress_accounts.clear()
-        self._approved_wordpress_tag_plans.clear()
-
-        self._preparing_wordpress_account = None
-        self._wordpress_tag_creation_completed = False
-        self._wordpress_tag_creation_failed = False
-
-        self.post_editor.set_publishing_busy(False)
-        self.retry_failed_button.setEnabled(
-            self._build_failed_retry_request() is not None
-        )
 
     def _notify_post_operation(
         self,
@@ -972,23 +671,21 @@ class PostsPage(QWidget):
 
     def _publishing_workflow_is_busy(self) -> bool:
         """Check whether publishing or WordPress tag processing is active."""
-        if self._wordpress_preparation_shutting_down:
+        preparation = self._wordpress_tag_preparation
+
+        if preparation.is_shutting_down:
             return True
 
-        if self._pending_publish_request is not None:
+        if preparation.has_pending_request:
             return True
 
         if self._publishing_controller.is_running:
             return True
 
-        preparation = self._wordpress_tag_preparation_controller
-
-        if preparation is not None and preparation.is_running:
+        if preparation.is_preparing:
             return True
 
-        creation = self._wordpress_tag_creation_controller
-
-        if creation is not None and creation.is_running:
+        if preparation.is_creating:
             return True
 
         return False
@@ -1005,7 +702,7 @@ class PostsPage(QWidget):
         self._last_publish_request = retry_request
         self._last_publish_results = ()
 
-        self._begin_wordpress_tag_preparation(retry_request)
+        self._wordpress_tag_preparation.begin(retry_request)
 
     def _handle_publish_request(
             self,
@@ -1018,7 +715,7 @@ class PostsPage(QWidget):
         self._last_publish_request = request
         self._last_publish_results = ()
 
-        self._begin_wordpress_tag_preparation(request)
+        self._wordpress_tag_preparation.begin(request)
 
     def _build_failed_retry_request(self) -> PublishRequest | None:
         """Build a retry request for eligible failed accounts."""
@@ -1038,7 +735,7 @@ class PostsPage(QWidget):
 
     def _on_publish_progress(self, result: PublishResult) -> None:
         """Display progress and the outcome of the completed account."""
-        if self._wordpress_preparation_shutting_down:
+        if self._wordpress_tag_preparation.is_shutting_down:
             return
 
         self._publishing_completed += 1
@@ -1061,7 +758,7 @@ class PostsPage(QWidget):
             results: tuple[PublishResult, ...],
     ) -> None:
         """Store publishing results and refresh the interface."""
-        if self._wordpress_preparation_shutting_down:
+        if self._wordpress_tag_preparation.is_shutting_down:
             return
 
         self._last_publish_results = results
@@ -1105,7 +802,7 @@ class PostsPage(QWidget):
 
     def _on_publish_error(self, _message: str) -> None:
         """Clear retry state after an unexpected publishing error."""
-        if self._wordpress_preparation_shutting_down:
+        if self._wordpress_tag_preparation.is_shutting_down:
             return
 
         self._last_publish_request = None
@@ -1123,7 +820,7 @@ class PostsPage(QWidget):
 
     def _on_publishing_finished(self) -> None:
         """Restore publishing controls after thread cleanup."""
-        if self._wordpress_preparation_shutting_down:
+        if self._wordpress_tag_preparation.is_shutting_down:
             return
 
         self.post_editor.set_publishing_busy(False)
@@ -1160,14 +857,9 @@ class PostsPage(QWidget):
 
         self._remote_lifecycle.shutdown_restoring()
 
-        self._wordpress_preparation_shutting_down = True
-        self._pending_publish_request = None
-        self._pending_wordpress_accounts.clear()
-
-        if self._wordpress_tag_preparation_controller is not None:
-            self._wordpress_tag_preparation_controller.shutdown()
+        self._wordpress_tag_preparation.prepare_shutdown()
+        self._wordpress_tag_preparation.shutdown_preparation()
 
         self._publishing_controller.shutdown()
 
-        if self._wordpress_tag_creation_controller is not None:
-            self._wordpress_tag_creation_controller.shutdown()
+        self._wordpress_tag_preparation.shutdown_creation()

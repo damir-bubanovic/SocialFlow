@@ -4541,12 +4541,12 @@ def test_wordpress_tags_created_ignored_without_active_workflow(qtbot):
     qtbot.addWidget(page)
 
     try:
-        assert page._pending_publish_request is None
-        assert page._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
 
-        page._on_wordpress_tags_created(())
+        page._wordpress_tag_preparation._on_wordpress_tags_created(())
 
-        assert page._wordpress_tag_creation_completed is False
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is False
     finally:
         page.shutdown()
 
@@ -4559,10 +4559,10 @@ def test_wordpress_tag_creation_error_ignored_without_active_workflow(qtbot):
     try:
         original_status = page.publish_status.text()
 
-        page._on_wordpress_tag_creation_error("Delayed creation error")
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_error("Delayed creation error")
 
-        assert page._pending_publish_request is None
-        assert page._wordpress_tag_creation_failed is False
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_failed is False
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
@@ -4574,13 +4574,13 @@ def test_wordpress_tags_created_ignored_after_cancellation(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
-        page._on_wordpress_tags_created(())
+        page._wordpress_tag_preparation._on_wordpress_tags_created(())
 
-        assert page._pending_publish_request is None
-        assert page._wordpress_tag_creation_completed is False
-        assert page._wordpress_tag_creation_failed is False
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is False
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_failed is False
     finally:
         page.shutdown()
 
@@ -4591,13 +4591,13 @@ def test_wordpress_tag_creation_error_ignored_after_cancellation(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
         original_status = page.publish_status.text()
 
-        page._on_wordpress_tag_creation_error("Delayed creation error")
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_error("Delayed creation error")
 
-        assert page._pending_publish_request is None
-        assert page._wordpress_tag_creation_failed is False
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_failed is False
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
@@ -4610,13 +4610,13 @@ def test_wordpress_tags_created_accepted_during_active_workflow(qtbot):
     try:
         account = page.post_editor.destination_selector._accounts[0]
 
-        page._pending_publish_request = object()
-        page._preparing_wordpress_account = account
+        page._wordpress_tag_preparation._pending_publish_request = object()
+        page._wordpress_tag_preparation._preparing_wordpress_account = account
 
-        page._on_wordpress_tags_created(())
+        page._wordpress_tag_preparation._on_wordpress_tags_created(())
 
-        assert page._wordpress_tag_creation_completed is True
-        assert page._wordpress_tag_creation_failed is False
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is True
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_failed is False
     finally:
         page.shutdown()
 
@@ -4629,14 +4629,14 @@ def test_wordpress_tag_creation_error_handled_during_active_workflow(qtbot):
     try:
         account = page.post_editor.destination_selector._accounts[0]
 
-        page._pending_publish_request = object()
-        page._preparing_wordpress_account = account
+        page._wordpress_tag_preparation._pending_publish_request = object()
+        page._wordpress_tag_preparation._preparing_wordpress_account = account
 
-        page._on_wordpress_tag_creation_error("HTTP 403")
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_error("HTTP 403")
 
         assert page.publish_status.text() == "WordPress tags could not be created."
-        assert page._pending_publish_request is None
-        assert page._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
     finally:
         page.shutdown()
 
@@ -4647,12 +4647,12 @@ def test_wordpress_tag_creation_finished_ignored_without_active_workflow(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._wordpress_tag_creation_completed = True
+        page._wordpress_tag_preparation._wordpress_tag_creation_completed = True
 
-        page._on_wordpress_tag_creation_finished()
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_finished()
 
-        assert page._wordpress_tag_creation_completed is True
-        assert page._pending_publish_request is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is True
+        assert page._wordpress_tag_preparation._pending_publish_request is None
     finally:
         page.shutdown()
 
@@ -4663,15 +4663,15 @@ def test_wordpress_tag_creation_finished_ignored_after_cancellation(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
-        page._wordpress_tag_creation_completed = True
+        page._wordpress_tag_preparation._wordpress_tag_creation_completed = True
 
-        page._on_wordpress_tag_creation_finished()
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_finished()
 
-        assert page._wordpress_tag_creation_completed is True
-        assert page._pending_publish_request is None
-        assert page._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is True
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
     finally:
         page.shutdown()
 
@@ -4684,25 +4684,25 @@ def test_wordpress_tag_creation_finished_accepted_during_active_workflow(qtbot):
     try:
         account = page.post_editor.destination_selector._accounts[0]
 
-        page._pending_publish_request = object()
-        page._preparing_wordpress_account = account
-        page._wordpress_tag_creation_completed = True
+        page._wordpress_tag_preparation._pending_publish_request = object()
+        page._wordpress_tag_preparation._preparing_wordpress_account = account
+        page._wordpress_tag_preparation._wordpress_tag_creation_completed = True
 
         continued = []
 
-        original_continue = page._continue_wordpress_tag_preparation
+        original_continue = page._wordpress_tag_preparation._continue_wordpress_tag_preparation
 
-        page._continue_wordpress_tag_preparation = (
+        page._wordpress_tag_preparation._continue_wordpress_tag_preparation = (
             lambda: continued.append(True)
         )
 
-        page._on_wordpress_tag_creation_finished()
+        page._wordpress_tag_preparation._on_wordpress_tag_creation_finished()
 
         assert continued == [True]
-        assert page._preparing_wordpress_account is None
-        assert page._wordpress_tag_creation_completed is False
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._wordpress_tag_creation_completed is False
 
-        page._continue_wordpress_tag_preparation = original_continue
+        page._wordpress_tag_preparation._continue_wordpress_tag_preparation = original_continue
     finally:
         page.shutdown()
 
@@ -4717,16 +4717,16 @@ def test_wordpress_creation_worker_keeps_publishing_busy_after_cancellation(
     qtbot.addWidget(page)
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
         with monkeypatch.context() as patch:
             patch.setattr(
-                page,
+                page._wordpress_tag_preparation,
                 "_wordpress_tag_creation_controller",
                 SimpleNamespace(is_running=True),
             )
 
-            assert page._pending_publish_request is None
+            assert page._wordpress_tag_preparation._pending_publish_request is None
             assert page._publishing_workflow_is_busy() is True
     finally:
         page.shutdown()
@@ -4743,16 +4743,16 @@ def test_wordpress_creation_idle_after_cancellation_when_workers_idle(
     qtbot.addWidget(page)
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
         with monkeypatch.context() as patch:
             patch.setattr(
-                page,
+                page._wordpress_tag_preparation,
                 "_wordpress_tag_creation_controller",
                 SimpleNamespace(is_running=False),
             )
             patch.setattr(
-                page,
+                page._wordpress_tag_preparation,
                 "_wordpress_tag_preparation_controller",
                 SimpleNamespace(is_running=False),
             )
@@ -4762,7 +4762,7 @@ def test_wordpress_creation_idle_after_cancellation_when_workers_idle(
                 SimpleNamespace(is_running=False),
             )
 
-            assert page._pending_publish_request is None
+            assert page._wordpress_tag_preparation._pending_publish_request is None
             assert page._publishing_workflow_is_busy() is False
     finally:
         page.shutdown()
@@ -5169,8 +5169,8 @@ def test_new_request_replaces_retry_context_before_wordpress_preparation(
         )
 
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         capture_preparation,
     )
 
@@ -5209,8 +5209,8 @@ def test_busy_workflow_preserves_existing_retry_context(
         lambda: True,
     )
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         preparation,
     )
 
@@ -5256,8 +5256,8 @@ def test_retry_replaces_active_context_before_wordpress_preparation(
         lambda: retry_request,
     )
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         capture_preparation,
     )
 
@@ -5295,8 +5295,8 @@ def test_retry_without_failed_accounts_preserves_existing_context(
         lambda: None,
     )
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         preparation,
     )
 
@@ -5321,14 +5321,14 @@ def test_pending_wordpress_preparation_blocks_new_publish_request(
     pending_request = Mock()
     replacement_request = Mock()
 
-    page._pending_publish_request = pending_request
+    page._wordpress_tag_preparation._pending_publish_request = pending_request
     page._last_publish_request = pending_request
     page._last_publish_results = ()
 
     preparation = Mock()
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         preparation,
     )
 
@@ -5337,7 +5337,7 @@ def test_pending_wordpress_preparation_blocks_new_publish_request(
 
         page._handle_publish_request(replacement_request)
 
-        assert page._pending_publish_request is pending_request
+        assert page._wordpress_tag_preparation._pending_publish_request is pending_request
         assert page._last_publish_request is pending_request
         assert page._last_publish_results == ()
 
@@ -5357,9 +5357,9 @@ def test_cancelled_wordpress_preparation_cannot_resume_publishing(
     pending_request = Mock()
     pending_account = Mock()
 
-    page._pending_publish_request = pending_request
-    page._pending_wordpress_accounts = [pending_account]
-    page._preparing_wordpress_account = pending_account
+    page._wordpress_tag_preparation._pending_publish_request = pending_request
+    page._wordpress_tag_preparation._pending_wordpress_accounts = [pending_account]
+    page._wordpress_tag_preparation._preparing_wordpress_account = pending_account
 
     start_publishing = Mock()
     monkeypatch.setattr(
@@ -5369,18 +5369,18 @@ def test_cancelled_wordpress_preparation_cannot_resume_publishing(
     )
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
-        assert page._pending_publish_request is None
-        assert page._pending_wordpress_accounts == []
-        assert page._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._pending_wordpress_accounts == []
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
 
         # Simulate the preparation worker's completion arriving
         # after the user has cancelled the operation.
-        page._on_wordpress_tag_preparation_finished()
+        page._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
 
         start_publishing.assert_not_called()
-        assert page._pending_publish_request is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
     finally:
         page.shutdown()
 
@@ -5396,13 +5396,13 @@ def test_cancelled_wordpress_preparation_restores_page_state(
     pending_request = Mock()
     pending_account = Mock()
 
-    page._pending_publish_request = pending_request
-    page._pending_wordpress_accounts = [pending_account]
-    page._approved_wordpress_tag_plans["previous"] = Mock()
-    page._preparing_wordpress_account = pending_account
+    page._wordpress_tag_preparation._pending_publish_request = pending_request
+    page._wordpress_tag_preparation._pending_wordpress_accounts = [pending_account]
+    page._wordpress_tag_preparation._approved_wordpress_tag_plans["previous"] = Mock()
+    page._wordpress_tag_preparation._preparing_wordpress_account = pending_account
 
-    page._wordpress_tag_creation_completed = True
-    page._wordpress_tag_creation_failed = True
+    page._wordpress_tag_preparation._wordpress_tag_creation_completed = True
+    page._wordpress_tag_preparation._wordpress_tag_creation_failed = True
 
     editor = page.post_editor
     editor.destination_selector._checkboxes[0].setChecked(True)
@@ -5422,15 +5422,15 @@ def test_cancelled_wordpress_preparation_restores_page_state(
     )
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
-        assert page._pending_publish_request is None
-        assert page._pending_wordpress_accounts == []
-        assert page._approved_wordpress_tag_plans == {}
-        assert page._preparing_wordpress_account is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
+        assert page._wordpress_tag_preparation._pending_wordpress_accounts == []
+        assert page._wordpress_tag_preparation._approved_wordpress_tag_plans == {}
+        assert page._wordpress_tag_preparation._preparing_wordpress_account is None
 
-        assert not page._wordpress_tag_creation_completed
-        assert not page._wordpress_tag_creation_failed
+        assert not page._wordpress_tag_preparation._wordpress_tag_creation_completed
+        assert not page._wordpress_tag_preparation._wordpress_tag_creation_failed
 
         assert page.post_editor.publish_button.isEnabled()
         assert not page.retry_failed_button.isEnabled()
@@ -5449,15 +5449,15 @@ def test_fresh_request_is_accepted_after_cancelled_wordpress_preparation(
     cancelled_request = Mock()
     fresh_request = Mock()
 
-    page._pending_publish_request = cancelled_request
+    page._wordpress_tag_preparation._pending_publish_request = cancelled_request
     page._last_publish_request = cancelled_request
     page._last_publish_results = (Mock(),)
 
     preparation = Mock()
 
     monkeypatch.setattr(
-        page,
-        "_begin_wordpress_tag_preparation",
+        page._wordpress_tag_preparation,
+        "begin",
         preparation,
     )
     monkeypatch.setattr(
@@ -5467,13 +5467,13 @@ def test_fresh_request_is_accepted_after_cancelled_wordpress_preparation(
     )
 
     try:
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
         assert not page._publishing_workflow_is_busy()
 
         # A delayed completion from the cancelled operation
         # must not restart publishing.
-        page._on_wordpress_tag_preparation_finished()
+        page._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
 
         page._handle_publish_request(fresh_request)
 
@@ -6706,7 +6706,7 @@ def test_wordpress_preparation_failure_notification_is_safe(
         destination=PublishingDestination.WORDPRESS,
     )
 
-    page._pending_publish_request = PublishRequest(
+    page._wordpress_tag_preparation._pending_publish_request = PublishRequest(
         post=Post(
             text="Publishing preparation test",
             language=Language.ENGLISH,
@@ -6714,7 +6714,7 @@ def test_wordpress_preparation_failure_notification_is_safe(
         accounts=(account,),
     )
 
-    page._preparing_wordpress_account = account
+    page._wordpress_tag_preparation._preparing_wordpress_account = account
 
     editor = page.post_editor
     editor.set_accounts((account,))
@@ -6733,11 +6733,11 @@ def test_wordpress_preparation_failure_notification_is_safe(
 
     try:
         if stage == "preparation":
-            page._on_wordpress_tag_preparation_error(
+            page._wordpress_tag_preparation._on_wordpress_tag_preparation_error(
                 "Sensitive preparation error: secret-token"
             )
         else:
-            page._on_wordpress_tag_creation_error(
+            page._wordpress_tag_preparation._on_wordpress_tag_creation_error(
                 "Sensitive creation error: secret-token"
             )
 
@@ -6754,7 +6754,7 @@ def test_wordpress_preparation_failure_notification_is_safe(
             "WordPress tags could not be prepared.",
             "WordPress tags could not be created.",
         )
-        assert page._pending_publish_request is None
+        assert page._wordpress_tag_preparation._pending_publish_request is None
         assert page.post_editor.publish_button.isEnabled()
     finally:
         page.shutdown()
@@ -6841,7 +6841,7 @@ def test_wordpress_cancellation_preserves_invalid_draft(qtbot) -> None:
         editor = page.post_editor
         editor.set_publishing_busy(True)
 
-        page._cancel_wordpress_tag_preparation()
+        page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
         assert not editor.publish_button.isEnabled()
     finally:
