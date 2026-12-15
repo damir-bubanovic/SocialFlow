@@ -9,6 +9,9 @@ from socialflow.application.composition.credential_composition import (
 from socialflow.application.composition.provider_composition import (
     build_provider_composition,
 )
+from socialflow.application.composition.post_publishing_composition import (
+    build_publish_post,
+)
 from socialflow.application.composition.publishing_composition import (
     build_publishing_composition,
 )
@@ -17,15 +20,6 @@ from socialflow.application.composition.storage_composition import (
 )
 from socialflow.modules.wordpress.adapters.wordpress_tag_creation_service import (
     WordPressTagCreationService,
-)
-from socialflow.modules.posts.services.default_image_profiles import (
-    DEFAULT_IMAGE_PROFILES,
-)
-from socialflow.modules.posts.services.image_preparation_service import (
-    ImagePreparationService,
-)
-from socialflow.modules.posts.services.image_profile_provider import (
-    ImageProfileProvider,
 )
 from socialflow.modules.posts.services.list_remote_posts import (
     ListRemotePosts,
@@ -39,7 +33,6 @@ from socialflow.modules.posts.services.restore_remote_post import (
 from socialflow.modules.posts.controllers.wordpress_category_creation_controller import (
     WordPressCategoryCreationController,
 )
-from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.unconfigured_publisher import (
     UnconfiguredPublisher,
 )
@@ -69,9 +62,6 @@ from socialflow.core.destination import (
 )
 from socialflow.ui.credential_revision_bridge import (
     CredentialRevisionBridge,
-)
-from socialflow.modules.posts.services.uuid_publication_id_generator import (
-    UuidPublicationIdGenerator,
 )
 from socialflow.infrastructure.storage.app_paths import AppPaths
 from socialflow.infrastructure.storage.data_directory import data_directory
@@ -341,26 +331,16 @@ class MainContent(QWidget):
             publishing.create_publication_operation_snapshot
         )
 
-        # Image preparation services.
-        image_profile_provider = ImageProfileProvider(
-            profiles=DEFAULT_IMAGE_PROFILES,
-        )
-
-        image_preparation_service = ImagePreparationService(
-            profile_provider=image_profile_provider,
-        )
-
-        publish_post = PublishPost(
+        # Image preparation and post publishing.
+        publish_post = build_publish_post(
+            paths=paths,
             publisher_router=publisher_router,
-            publication_id_generator=UuidPublicationIdGenerator(),
-            image_preparation_service=image_preparation_service,
-            image_output_directory=paths.prepared_images_directory,
             publication_repository=publication_repository,
             clock=clock,
             facebook_assisted_instagram=(
                 lambda: self.instagram_image_provider_config.requires_publication_context()
             ),
-            operation_snapshot_factory=(
+            create_publication_operation_snapshot=(
                 create_publication_operation_snapshot
             ),
         )
