@@ -54,7 +54,7 @@ def create_page():
         page._selected_wordpress_account
     )
     lifecycle._get_update_controller.side_effect = (
-        lambda: page._remote_post_updating_controller
+        lambda: page._remote_editing._remote_post_updating_controller
     )
     lifecycle._notify = page._notify_post_operation
     if '_remote_post_restoring_controller' not in vars(lifecycle):

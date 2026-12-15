@@ -34,7 +34,7 @@ def make_restore_page(
 
     page._remote_lifecycle._remote_post_restoring_controller = restore_controller
     page._remote_lifecycle._remote_post_trashing_controller = trash_controller
-    page._remote_post_updating_controller = update_controller
+    page._remote_editing._remote_post_updating_controller = update_controller
 
     page._remote_lifecycle._remote_post_restoring_shutting_down = False
     page._remote_lifecycle._remote_post_restoring_account = None
@@ -65,7 +65,7 @@ def make_restore_page(
         lambda: page._selected_wordpress_account()
     )
     lifecycle._get_update_controller.side_effect = (
-        lambda: page._remote_post_updating_controller
+        lambda: page._remote_editing._remote_post_updating_controller
     )
     lifecycle._notify = page._notify_post_operation
     if '_remote_post_restoring_controller' not in vars(lifecycle):
@@ -180,7 +180,7 @@ def test_restore_rejected_during_concurrent_operation(busy_controller):
     controllers = {
         "restore": page._remote_lifecycle._remote_post_restoring_controller,
         "trash": page._remote_lifecycle._remote_post_trashing_controller,
-        "update": page._remote_post_updating_controller,
+        "update": page._remote_editing._remote_post_updating_controller,
     }
     controllers[busy_controller].is_running = True
 

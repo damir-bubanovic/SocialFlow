@@ -1,4 +1,7 @@
 
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator import RemotePostLifecycleCoordinator
 from unittest.mock import Mock, patch
 from unittest.mock import PropertyMock
@@ -28,7 +31,7 @@ def make_trash_page():
     update_controller.is_running = False
 
     page._remote_lifecycle._remote_post_trashing_controller = trash_controller
-    page._remote_post_updating_controller = update_controller
+    page._remote_editing._remote_post_updating_controller = update_controller
     page._remote_lifecycle._remote_post_trashing_shutting_down = False
     page._remote_lifecycle._remote_post_trashing_account = None
     page._remote_lifecycle._remote_post_trashing_generation = None
@@ -54,7 +57,7 @@ def make_trash_page():
         lambda: page._selected_wordpress_account()
     )
     lifecycle._get_update_controller.side_effect = (
-        lambda: page._remote_post_updating_controller
+        lambda: page._remote_editing._remote_post_updating_controller
     )
     lifecycle._notify = page._notify_post_operation
     if '_remote_post_restoring_controller' not in vars(lifecycle):
@@ -280,8 +283,8 @@ def test_save_during_trash_does_not_restore_editing():
 
     trash_controller.is_running = True
 
-    PostsPage._handle_remote_post_save(
-        page,
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
     )

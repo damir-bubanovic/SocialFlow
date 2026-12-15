@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 from datetime import datetime, timezone
 from PySide6.QtCore import Qt
 from unittest.mock import Mock
@@ -373,18 +376,35 @@ def test_successful_remote_post_update_refreshes_posts():
     page = Mock()
     account = Mock()
 
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_posts.generation = 1
-    page._remote_post_updating_generation = 1
-    page._remote_post_updating_account = account
+    page._remote_editing._remote_post_updating_generation = 1
+    page._remote_editing._remote_post_updating_account = account
     page._remote_posts.loaded_account = account
-    page._remote_post_update_succeeded = True
+    page._remote_editing._remote_post_update_succeeded = True
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
 
-    assert page._remote_post_updating_generation is None
-    assert page._remote_post_updating_account is None
-    assert page._remote_post_update_succeeded is False
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
+
+    assert page._remote_editing._remote_post_updating_generation is None
+    assert page._remote_editing._remote_post_updating_account is None
+    assert page._remote_editing._remote_post_update_succeeded is False
 
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
         "WordPress post updated successfully."
@@ -398,18 +418,35 @@ def test_failed_remote_post_update_restores_editing():
     page = Mock()
     account = Mock()
 
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_posts.generation = 1
-    page._remote_post_updating_generation = 1
-    page._remote_post_updating_account = account
+    page._remote_editing._remote_post_updating_generation = 1
+    page._remote_editing._remote_post_updating_account = account
     page._remote_posts.loaded_account = account
-    page._remote_post_update_succeeded = False
+    page._remote_editing._remote_post_update_succeeded = False
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
 
-    assert page._remote_post_updating_generation is None
-    assert page._remote_post_updating_account is None
-    assert page._remote_post_update_succeeded is False
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
+
+    assert page._remote_editing._remote_post_updating_generation is None
+    assert page._remote_editing._remote_post_updating_account is None
+    assert page._remote_editing._remote_post_update_succeeded is False
 
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_called_once_with()

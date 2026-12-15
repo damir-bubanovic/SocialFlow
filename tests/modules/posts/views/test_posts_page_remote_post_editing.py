@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_posts_coordinator import RemotePostsCoordinator
 from unittest.mock import Mock
 from typing import cast
@@ -14,8 +17,8 @@ def test_remote_post_save_starts_update_for_selected_post():
 
     controller = Mock()
     controller.is_running = False
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_lifecycle.is_trashing = False
 
     account = Mock()
@@ -27,8 +30,25 @@ def test_remote_post_save_starts_update_for_selected_post():
 
     page.remote_posts_panel = Mock()
 
-    PostsPage._handle_remote_post_save(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
     )
@@ -44,15 +64,32 @@ def test_remote_post_update_error_restores_editing():
     page = Mock()
     account = Mock()
 
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_posts.generation = 1
-    page._remote_post_updating_generation = 1
-    page._remote_post_updating_account = account
+    page._remote_editing._remote_post_updating_generation = 1
+    page._remote_editing._remote_post_updating_account = account
     page._remote_posts.loaded_account = account
     page.post_editor.selected_accounts.return_value = (account,)
 
-    PostsPage._on_remote_post_update_error(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_update_error(
+        page._remote_editing,
         "HTTP 403",
     )
 
@@ -68,18 +105,35 @@ def test_remote_post_update_finished_ignores_previous_account():
     original_account = Mock()
     newly_selected_account = Mock()
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = original_account
-    page._remote_post_update_succeeded = True
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = original_account
+    page._remote_editing._remote_post_update_succeeded = True
 
     page.post_editor.selected_accounts.return_value = (
         newly_selected_account,
     )
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
 
-    assert page._remote_post_updating_account is None
-    assert page._remote_post_update_succeeded is False
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
+
+    assert page._remote_editing._remote_post_updating_account is None
+    assert page._remote_editing._remote_post_update_succeeded is False
 
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -89,18 +143,35 @@ def test_remote_post_update_callbacks_ignored_during_shutdown():
     """Update callbacks must not modify the UI during shutdown."""
     page = Mock()
 
-    page._remote_post_updating_shutting_down = True
-    page._remote_post_updating_account = Mock()
-    page._remote_post_update_succeeded = False
+    page._remote_editing._remote_post_updating_shutting_down = True
+    page._remote_editing._remote_post_updating_account = Mock()
+    page._remote_editing._remote_post_update_succeeded = False
 
-    PostsPage._on_remote_post_updated(page)
-    PostsPage._on_remote_post_update_error(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_updated(page._remote_editing)
+    RemotePostEditingCoordinator._on_remote_post_update_error(
+        page._remote_editing,
         "HTTP 500",
     )
-    PostsPage._on_remote_post_update_finished(page)
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
 
-    assert page._remote_post_update_succeeded is False
+    assert page._remote_editing._remote_post_update_succeeded is False
 
     page.remote_posts_panel.status_label.setText.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -148,8 +219,8 @@ def test_remote_post_save_rejects_mismatched_account():
     loaded_account.destination = PublishingDestination.WORDPRESS
     selected_account.destination = PublishingDestination.WORDPRESS
 
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
 
     controller.is_running = False
 
@@ -160,8 +231,25 @@ def test_remote_post_save_rejects_mismatched_account():
         selected_account,
     )
 
-    PostsPage._handle_remote_post_save(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
     )
@@ -177,15 +265,32 @@ def test_remote_post_update_error_ignores_previous_account():
     original_account = Mock()
     newly_selected_account = Mock()
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = original_account
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = original_account
 
     page.post_editor.selected_accounts.return_value = (
         newly_selected_account,
     )
 
-    PostsPage._on_remote_post_update_error(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_update_error(
+        page._remote_editing,
         "HTTP 403",
     )
 
@@ -202,8 +307,8 @@ def test_remote_post_update_error_ignores_other_displayed_account():
     account_a.destination = PublishingDestination.WORDPRESS
     account_b.destination = PublishingDestination.WORDPRESS
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = account_a
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = account_a
     page._remote_posts.loaded_account = account_b
 
     page.post_editor.selected_accounts.return_value = (
@@ -211,8 +316,25 @@ def test_remote_post_update_error_ignores_other_displayed_account():
         account_a,
     )
 
-    PostsPage._on_remote_post_update_error(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_update_error(
+        page._remote_editing,
         "HTTP 403",
     )
 
@@ -229,9 +351,9 @@ def test_remote_post_update_finished_ignores_other_displayed_account():
     account_a.destination = PublishingDestination.WORDPRESS
     account_b.destination = PublishingDestination.WORDPRESS
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = account_a
-    page._remote_post_update_succeeded = True
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = account_a
+    page._remote_editing._remote_post_update_succeeded = True
     page._remote_posts.loaded_account = account_b
 
     page.post_editor.selected_accounts.return_value = (
@@ -239,10 +361,27 @@ def test_remote_post_update_finished_ignores_other_displayed_account():
         account_a,
     )
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
 
-    assert page._remote_post_updating_account is None
-    assert page._remote_post_update_succeeded is False
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
+
+    assert page._remote_editing._remote_post_updating_account is None
+    assert page._remote_editing._remote_post_update_succeeded is False
 
     page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -252,13 +391,13 @@ def test_posts_page_shutdown_stops_remote_post_updating():
     """Shutdown must stop updates and prevent further callbacks."""
     page = Mock()
 
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_shutting_down = False
 
     PostsPage.shutdown(page)
 
-    assert page._remote_post_updating_shutting_down is True
+    page._remote_editing.prepare_shutdown.assert_called_once_with()
 
-    page._remote_post_updating_controller.shutdown.assert_called_once_with()
+    page._remote_editing.shutdown.assert_called_once_with()
     page._remote_posts.prepare_shutdown.assert_called_once_with()
     page._remote_posts.shutdown.assert_called_once_with()
     page._available_tags.prepare_shutdown.assert_called_once_with()
@@ -272,13 +411,30 @@ def test_remote_post_save_ignored_during_shutdown():
     page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = True
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = True
 
     controller.is_running = False
 
-    PostsPage._handle_remote_post_save(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
     )
@@ -295,13 +451,30 @@ def test_remote_post_save_ignored_while_update_running():
     page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
 
     controller.is_running = True
 
-    PostsPage._handle_remote_post_save(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Another WordPress update",
     )
@@ -320,8 +493,8 @@ def test_remote_post_save_with_tags_starts_tag_aware_update():
 
     controller = Mock()
     controller.is_running = False
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_lifecycle.is_trashing = False
 
     account = Mock()
@@ -333,15 +506,32 @@ def test_remote_post_save_with_tags_starts_tag_aware_update():
     page.remote_posts_panel = Mock()
 
     # Bind the real save handler for this isolated test.
-    page._handle_remote_post_save = (
+    page._remote_editing.save = (
         lambda remote_id, content, tags=None:
-        PostsPage._handle_remote_post_save(
-            page, remote_id, content, tags
+        RemotePostEditingCoordinator.save(
+            page._remote_editing, remote_id, content, tags
         )
     )
 
-    PostsPage._handle_remote_post_save_with_tags(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save_with_tags(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
         (12, 34),
@@ -362,14 +552,31 @@ def test_remote_post_save_with_tags_rejects_invalid_ids():
     page._remote_lifecycle.is_restoring = False
     page.remote_posts_panel = Mock()
 
-    PostsPage._handle_remote_post_save_with_tags(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save_with_tags(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
         (0, 34),
     )
 
-    page._handle_remote_post_save.assert_not_called()
+    page._remote_editing.save.assert_not_called()
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
         "WordPress tag IDs must be positive integers."
     )
@@ -383,20 +590,37 @@ def test_tag_aware_save_rejection_restores_editing():
     page._remote_lifecycle.is_restoring = False
     controller = Mock()
 
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_lifecycle.is_trashing = False
     controller.is_running = True
 
-    page._handle_remote_post_save = (
+    page._remote_editing.save = (
         lambda remote_id, content, tags=None:
-        PostsPage._handle_remote_post_save(
-            page, remote_id, content, tags
+        RemotePostEditingCoordinator.save(
+            page._remote_editing, remote_id, content, tags
         )
     )
 
-    PostsPage._handle_remote_post_save_with_tags(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save_with_tags(
+        page._remote_editing,
         "42",
         "Updated WordPress content",
         (12, 34),
@@ -428,14 +652,31 @@ def test_rejected_remote_post_save_restores_editing(
     controller = Mock()
     controller.is_running = is_running
 
-    page._remote_post_updating_controller = (
+    page._remote_editing._remote_post_updating_controller = (
         controller if controller_available else None
     )
-    page._remote_post_updating_shutting_down = shutting_down
+    page._remote_editing._remote_post_updating_shutting_down = shutting_down
     page._remote_lifecycle.is_trashing = False
 
-    PostsPage._handle_remote_post_save(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save(
+        page._remote_editing,
         "42",
         "Updated content",
     )
@@ -456,8 +697,8 @@ def make_featured_media_update_page():
     account = Mock()
     account.destination = PublishingDestination.WORDPRESS
 
-    page._remote_post_updating_controller = controller
-    page._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_controller = controller
+    page._remote_editing._remote_post_updating_shutting_down = False
     page._remote_lifecycle.is_trashing = False
     page._remote_posts.generation = 1
 
@@ -467,13 +708,30 @@ def make_featured_media_update_page():
     page.post_editor.selected_accounts.return_value = (account,)
 
     save_handler = getattr(
-        PostsPage,
-        "_handle_remote_post_save",
+        RemotePostEditingCoordinator,
+        "save",
     )
 
-    page._handle_remote_post_save = lambda *args, **kwargs: (
-        save_handler(page, *args, **kwargs)
+    page._remote_editing.save = lambda *args, **kwargs: (
+        save_handler(page._remote_editing, *args, **kwargs)
     )
+
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
 
     return page, controller, account
 
@@ -488,8 +746,8 @@ def test_featured_media_update_reaches_controller(
 ):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_media(
-        page,
+    RemotePostEditingCoordinator.save_with_media(
+        page._remote_editing,
         "42",
         "Updated content čćžšđ",
         None,
@@ -503,9 +761,9 @@ def test_featured_media_update_reaches_controller(
         featured_media_id=featured_media_id,
     )
 
-    assert page._remote_post_updating_account is account
-    assert page._remote_post_updating_generation == 1
-    assert page._remote_post_update_succeeded is False
+    assert page._remote_editing._remote_post_updating_account is account
+    assert page._remote_editing._remote_post_updating_generation == 1
+    assert page._remote_editing._remote_post_update_succeeded is False
 
 
 @pytest.mark.parametrize(
@@ -518,8 +776,8 @@ def test_featured_media_update_preserves_explicit_tags(
 ):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_media(
-        page,
+    RemotePostEditingCoordinator.save_with_media(
+        page._remote_editing,
         "42",
         "Updated content",
         (12, 34),
@@ -544,8 +802,8 @@ def test_invalid_featured_media_id_does_not_start_update(
 ):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_media(
-        page,
+    RemotePostEditingCoordinator.save_with_media(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -575,8 +833,8 @@ def test_invalid_tags_block_featured_media_update(
 ):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_media(
-        page,
+    RemotePostEditingCoordinator.save_with_media(
+        page._remote_editing,
         "42",
         "Updated content",
         cast(tuple[int, ...] | None, invalid_tags),
@@ -603,8 +861,8 @@ def test_invalid_tags_block_featured_media_update(
 def test_excerpt_update_reaches_controller(excerpt):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_excerpt(
-        page,
+    RemotePostEditingCoordinator.save_with_excerpt(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -620,15 +878,15 @@ def test_excerpt_update_reaches_controller(excerpt):
         excerpt=excerpt,
     )
 
-    assert page._remote_post_updating_account is account
-    assert page._remote_post_update_succeeded is False
+    assert page._remote_editing._remote_post_updating_account is account
+    assert page._remote_editing._remote_post_update_succeeded is False
 
 
 def test_excerpt_update_preserves_combined_metadata():
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_excerpt(
-        page,
+    RemotePostEditingCoordinator.save_with_excerpt(
+        page._remote_editing,
         "42",
         "Updated content",
         (12, 34),
@@ -651,8 +909,8 @@ def test_excerpt_update_preserves_combined_metadata():
 def test_excerpt_update_rejects_invalid_tag_ids():
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_excerpt(
-        page,
+    RemotePostEditingCoordinator.save_with_excerpt(
+        page._remote_editing,
         "42",
         "Updated content",
         (0,),
@@ -668,8 +926,8 @@ def test_excerpt_update_rejects_invalid_tag_ids():
 def test_excerpt_update_rejects_invalid_status():
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_excerpt(
-        page,
+    RemotePostEditingCoordinator.save_with_excerpt(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -690,8 +948,8 @@ def test_excerpt_update_rejects_invalid_status():
 def test_title_update_reaches_controller(title):
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -708,15 +966,15 @@ def test_title_update_reaches_controller(title):
         title=title,
     )
 
-    assert page._remote_post_updating_account is account
-    assert page._remote_post_update_succeeded is False
+    assert page._remote_editing._remote_post_updating_account is account
+    assert page._remote_editing._remote_post_update_succeeded is False
 
 
 def test_title_update_preserves_combined_metadata():
     page, controller, account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         (12, 34),
@@ -745,8 +1003,8 @@ def test_title_update_preserves_combined_metadata():
 def test_title_update_rejects_invalid_title(invalid_title):
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -763,8 +1021,8 @@ def test_title_update_rejects_invalid_title(invalid_title):
 def test_title_update_rejects_invalid_tags():
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         (0,),
@@ -781,8 +1039,8 @@ def test_title_update_rejects_invalid_tags():
 def test_title_update_rejects_invalid_status():
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         None,
@@ -799,8 +1057,8 @@ def test_title_update_rejects_invalid_status():
 def test_title_update_rejects_invalid_excerpt():
     page, controller, _account = make_featured_media_update_page()
 
-    PostsPage._handle_remote_post_save_with_title(
-        page,
+    RemotePostEditingCoordinator.save_with_title(
+        page._remote_editing,
         "42",
         "Updated content",
         None,

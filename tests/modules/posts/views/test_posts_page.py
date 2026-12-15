@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_posts_coordinator import RemotePostsCoordinator
 from socialflow.application.notifications.notification import (
     Notification,
@@ -3052,7 +3055,7 @@ def test_posts_page_assigns_featured_media(qtbot):
         assert panel.save_button.isEnabled()
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.post_updated,
+            page._remote_editing._remote_post_updating_controller.post_updated,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3081,7 +3084,7 @@ def test_posts_page_removes_featured_media(qtbot):
         assert panel.save_button.isEnabled()
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.post_updated,
+            page._remote_editing._remote_post_updating_controller.post_updated,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3113,7 +3116,7 @@ def test_posts_page_preserves_featured_media_after_update_error(qtbot):
         assert panel.save_button.isEnabled()
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.error_occurred,
+            page._remote_editing._remote_post_updating_controller.error_occurred,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3146,7 +3149,7 @@ def test_posts_page_rejects_invalid_featured_media_id(qtbot):
     )
 
     try:
-        page._handle_remote_post_save_with_media(
+        page._remote_editing.save_with_media(
             remote_id="123",
             content="Original content",
             tags=None,
@@ -3283,7 +3286,7 @@ def test_posts_page_saves_wordpress_status_only(qtbot):
         )
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.post_updated,
+            page._remote_editing._remote_post_updating_controller.post_updated,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3313,7 +3316,7 @@ def test_posts_page_saves_status_with_featured_media(qtbot):
         )
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.post_updated,
+            page._remote_editing._remote_post_updating_controller.post_updated,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3346,7 +3349,7 @@ def test_posts_page_preserves_status_after_update_error(qtbot):
         )
 
         with qtbot.waitSignal(
-            page._remote_post_updating_controller.error_occurred,
+            page._remote_editing._remote_post_updating_controller.error_occurred,
             timeout=5000,
         ):
             panel.save_button.click()
@@ -3371,16 +3374,16 @@ def test_shutdown_ignores_late_remote_post_update_success(qtbot):
     )
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_update_succeeded = False
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_update_succeeded = False
 
         page.shutdown()
 
-        page._on_remote_post_updated()
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_updated()
+        page._remote_editing._on_remote_post_update_finished()
 
-        assert not page._remote_post_update_succeeded
-        assert page._remote_post_updating_shutting_down
+        assert not page._remote_editing._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_shutting_down
     finally:
         page.shutdown()
 
@@ -3394,13 +3397,13 @@ def test_shutdown_ignores_late_remote_post_update_error(qtbot):
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_account = account
 
         original_status = page.remote_posts_panel.status_label.text()
 
         page.shutdown()
 
-        page._on_remote_post_update_error(
+        page._remote_editing._on_remote_post_update_error(
             "Late WordPress update failure"
         )
 
@@ -3408,7 +3411,7 @@ def test_shutdown_ignores_late_remote_post_update_error(qtbot):
             page.remote_posts_panel.status_label.text()
             == original_status
         )
-        assert page._remote_post_updating_shutting_down
+        assert page._remote_editing._remote_post_updating_shutting_down
     finally:
         page.shutdown()
 
@@ -3420,7 +3423,7 @@ def test_remote_post_update_error_ignores_previous_account(qtbot):
     )
 
     try:
-        page._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_account = account
 
         # Simulate switching away from the account that started the save.
         page._remote_posts._loaded_remote_posts_account = None
@@ -3429,7 +3432,7 @@ def test_remote_post_update_error_ignores_previous_account(qtbot):
 
         original_status = page.remote_posts_panel.status_label.text()
 
-        page._on_remote_post_update_error(
+        page._remote_editing._on_remote_post_update_error(
             "Old account WordPress failure"
         )
 
@@ -3457,19 +3460,19 @@ def test_remote_post_update_success_does_not_refresh_previous_account(
     )
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_update_succeeded = True
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_update_succeeded = True
 
         # The active account has changed before the update completes.
         page._remote_posts._loaded_remote_posts_account = None
         page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_update_finished()
 
         assert refresh_calls == []
-        assert page._remote_post_updating_account is None
-        assert not page._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_account is None
+        assert not page._remote_editing._remote_post_update_succeeded
         assert page.remote_posts_panel.posts_list.count() == 0
     finally:
         page.shutdown()
@@ -3491,19 +3494,19 @@ def test_remote_post_update_failure_does_not_restore_new_account_editor(
     )
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_update_succeeded = False
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_update_succeeded = False
 
         # The previous save finishes after its account was deselected.
         page._remote_posts._loaded_remote_posts_account = None
         page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_update_finished()
 
         assert restore_calls == []
-        assert page._remote_post_updating_account is None
-        assert not page._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_account is None
+        assert not page._remote_editing._remote_post_update_succeeded
     finally:
         page.shutdown()
 
@@ -3525,11 +3528,11 @@ def test_remote_post_update_success_ignores_reselected_same_account(
 
     try:
         # An update started in the original account session.
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
-        page._remote_post_update_succeeded = True
+        page._remote_editing._remote_post_update_succeeded = True
 
         # Switching away invalidates the original session.
         page._remote_posts._remote_posts_generation += 1
@@ -3541,11 +3544,11 @@ def test_remote_post_update_success_ignores_reselected_same_account(
         page._remote_posts._remote_posts_generation += 1
         page._remote_posts._loaded_remote_posts_account = account
 
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_update_finished()
 
         assert refresh_calls == []
-        assert page._remote_post_updating_account is None
-        assert not page._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_account is None
+        assert not page._remote_editing._remote_post_update_succeeded
     finally:
         page.shutdown()
 
@@ -3568,8 +3571,8 @@ def test_remote_post_update_error_ignores_reselected_same_account(
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
 
@@ -3587,7 +3590,7 @@ def test_remote_post_update_error_ignores_reselected_same_account(
             page.remote_posts_panel.status_label.text()
         )
 
-        page._on_remote_post_update_error(
+        page._remote_editing._on_remote_post_update_error(
             "Failure from the previous account session"
         )
 
@@ -3619,21 +3622,21 @@ def test_remote_post_update_success_accepts_current_generation(
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
-        page._remote_post_update_succeeded = True
+        page._remote_editing._remote_post_update_succeeded = True
 
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_update_finished()
 
         assert refresh_calls == [True]
         assert page.remote_posts_panel.status_label.text() == (
             "WordPress post updated successfully."
         )
-        assert page._remote_post_updating_account is None
-        assert page._remote_post_updating_generation is None
-        assert not page._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_account is None
+        assert page._remote_editing._remote_post_updating_generation is None
+        assert not page._remote_editing._remote_post_update_succeeded
     finally:
         page.shutdown()
 
@@ -3663,12 +3666,12 @@ def test_remote_post_update_error_accepts_current_generation(
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_post_update_error(
+        page._remote_editing._on_remote_post_update_error(
             "WordPress permission denied"
         )
 
@@ -3702,18 +3705,18 @@ def test_remote_post_update_failure_accepts_current_generation(
     )
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
-        page._remote_post_update_succeeded = False
+        page._remote_editing._remote_post_update_succeeded = False
 
-        page._on_remote_post_update_finished()
+        page._remote_editing._on_remote_post_update_finished()
 
         assert restore_calls == [True]
-        assert page._remote_post_updating_account is None
-        assert page._remote_post_updating_generation is None
-        assert not page._remote_post_update_succeeded
+        assert page._remote_editing._remote_post_updating_account is None
+        assert page._remote_editing._remote_post_updating_generation is None
+        assert not page._remote_editing._remote_post_update_succeeded
     finally:
         page.shutdown()
 
@@ -6220,8 +6223,25 @@ def test_category_load_error_clears_my_posts_names(qtbot):
 def test_category_save_handler_forwards_changes(categories):
     page = Mock()
 
-    PostsPage._handle_remote_post_save_with_categories(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save_with_categories(
+        page._remote_editing,
         "123",
         "Updated content",
         None,
@@ -6232,7 +6252,7 @@ def test_category_save_handler_forwards_changes(categories):
         categories,
     )
 
-    page._handle_remote_post_save.assert_called_once_with(
+    page._remote_editing.save.assert_called_once_with(
         "123",
         "Updated content",
         tags=None,
@@ -6253,8 +6273,25 @@ def test_category_save_handler_rejects_invalid_ids(
 ):
     page = Mock()
 
-    PostsPage._handle_remote_post_save_with_categories(
-        page,
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator.save_with_categories(
+        page._remote_editing,
         "123",
         "Updated content",
         None,
@@ -6265,7 +6302,7 @@ def test_category_save_handler_rejects_invalid_ids(
         categories,
     )
 
-    page._handle_remote_post_save.assert_not_called()
+    page._remote_editing.save.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_called_once_with()
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
         "WordPress category IDs must be positive integers."
@@ -6469,14 +6506,31 @@ def test_failed_post_update_resynchronizes_category_editing():
     page = Mock()
     account = object()
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = account
-    page._remote_post_updating_generation = 4
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = account
+    page._remote_editing._remote_post_updating_generation = 4
     page._remote_posts.generation = 4
     page._remote_posts.loaded_account = account
-    page._remote_post_update_succeeded = False
+    page._remote_editing._remote_post_update_succeeded = False
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
 
     page._wordpress_categories.sync_editing.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_called_once_with()
@@ -6489,14 +6543,31 @@ def test_stale_post_update_does_not_restore_category_editing():
 
     page = Mock()
 
-    page._remote_post_updating_shutting_down = False
-    page._remote_post_updating_account = object()
-    page._remote_post_updating_generation = 3
+    page._remote_editing._remote_post_updating_shutting_down = False
+    page._remote_editing._remote_post_updating_account = object()
+    page._remote_editing._remote_post_updating_generation = 3
     page._remote_posts.generation = 4
     page._remote_posts.loaded_account = object()
-    page._remote_post_update_succeeded = False
+    page._remote_editing._remote_post_update_succeeded = False
 
-    PostsPage._on_remote_post_update_finished(page)
+    editing = page._remote_editing
+    editing._remote_posts = page._remote_posts
+    editing._remote_posts_panel = page.remote_posts_panel
+    editing._selected_accounts = (
+        lambda: page.post_editor.selected_accounts()
+    )
+    editing._is_trashing = (
+        lambda: page._remote_lifecycle.is_trashing
+    )
+    editing._is_restoring = (
+        lambda: page._remote_lifecycle.is_restoring
+    )
+    editing._sync_category_editing = (
+        page._wordpress_categories.sync_editing
+    )
+    editing._notify = page._notify_post_operation
+
+    RemotePostEditingCoordinator._on_remote_post_update_finished(page._remote_editing)
 
     page._wordpress_categories.sync_editing.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
@@ -6717,12 +6788,12 @@ def test_post_operation_notification_is_credential_safe(qtbot):
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_updating_account = account
-        page._remote_post_updating_generation = (
+        page._remote_editing._remote_post_updating_account = account
+        page._remote_editing._remote_post_updating_generation = (
             page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_post_update_error(
+        page._remote_editing._on_remote_post_update_error(
             "Sensitive remote error: secret-token"
         )
 

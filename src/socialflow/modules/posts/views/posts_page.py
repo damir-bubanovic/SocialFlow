@@ -73,8 +73,8 @@ from socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator impo
 from socialflow.modules.posts.controllers.trashed_posts_coordinator import (
     TrashedPostsCoordinator,
 )
-from socialflow.modules.posts.controllers.remote_post_updating_controller import (
-    RemotePostUpdatingController,
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
 )
 from socialflow.modules.posts.controllers.wordpress_tag_preparation_controller import (
     WordPressTagPreparationController,
@@ -210,30 +210,7 @@ class PostsPage(QWidget):
         self._last_publish_results: tuple[PublishResult, ...] = ()
         self._list_accounts = list_accounts
         self._list_recent_publications = list_recent_publications
-        self._remote_post_updating_controller = (
-            RemotePostUpdatingController(
-                update_remote_post=update_remote_post,
-                parent=self,
-            )
-            if update_remote_post is not None
-            else None
-        )
 
-
-        self._remote_post_updating_generation: int | None = None
-        self._remote_post_updating_account: Account | None = None
-        self._remote_post_update_succeeded = False
-        self._remote_post_updating_shutting_down = False
-        if self._remote_post_updating_controller is not None:
-            self._remote_post_updating_controller.post_updated.connect(
-                self._on_remote_post_updated
-            )
-            self._remote_post_updating_controller.error_occurred.connect(
-                self._on_remote_post_update_error
-            )
-            self._remote_post_updating_controller.finished.connect(
-                self._on_remote_post_update_finished
-            )
 
         self.post_editor = PostEditor(self)
         self._available_tags = AvailableTagsCoordinator(
@@ -264,24 +241,6 @@ class PostsPage(QWidget):
             self,
         )
         self.remote_posts_panel = RemotePostsPanel(self)
-        self.remote_posts_panel.save_requested.connect(
-            self._handle_remote_post_save
-        )
-        self.remote_posts_panel.save_with_tags_requested.connect(
-            self._handle_remote_post_save_with_tags
-        )
-        self.remote_posts_panel.save_with_media_requested.connect(
-            self._handle_remote_post_save_with_media
-        )
-        self.remote_posts_panel.save_with_status_requested.connect(
-            self._handle_remote_post_save_with_status
-        )
-        self.remote_posts_panel.save_with_excerpt_requested.connect(
-            self._handle_remote_post_save_with_excerpt
-        )
-        self.remote_posts_panel.save_with_title_requested.connect(
-            self._handle_remote_post_save_with_title
-        )
         self._remote_posts = RemotePostsCoordinator(
             list_remote_posts=list_remote_posts,
             selected_accounts=(
@@ -312,7 +271,7 @@ class PostsPage(QWidget):
                 lambda: self._remote_posts.loaded_account
             ),
             get_remote_post_updating_account=(
-                lambda: self._remote_post_updating_account
+                lambda: self._remote_editing.updating_account
             ),
             is_remote_post_loading_shutting_down=(
                 lambda: self._remote_posts.is_shutting_down
@@ -323,9 +282,45 @@ class PostsPage(QWidget):
             parent=self,
         )
 
-        self.remote_posts_panel.save_with_categories_requested.connect(
-            self._handle_remote_post_save_with_categories
+        self._remote_editing = RemotePostEditingCoordinator(
+            update_remote_post=update_remote_post,
+            selected_accounts=(
+                lambda: self.post_editor.selected_accounts()
+            ),
+            remote_posts=self._remote_posts,
+            remote_posts_panel=self.remote_posts_panel,
+            is_trashing=lambda: self._remote_lifecycle.is_trashing,
+            is_restoring=lambda: self._remote_lifecycle.is_restoring,
+            sync_category_editing=(
+                lambda: self._wordpress_categories.sync_editing()
+            ),
+            notify=lambda severity, title, message: (
+                self._notify_post_operation(severity, title, message)
+            ),
+            parent=self,
         )
+        self.remote_posts_panel.save_requested.connect(
+            self._remote_editing.save
+        )
+        self.remote_posts_panel.save_with_tags_requested.connect(
+            self._remote_editing.save_with_tags
+        )
+        self.remote_posts_panel.save_with_media_requested.connect(
+            self._remote_editing.save_with_media
+        )
+        self.remote_posts_panel.save_with_status_requested.connect(
+            self._remote_editing.save_with_status
+        )
+        self.remote_posts_panel.save_with_excerpt_requested.connect(
+            self._remote_editing.save_with_excerpt
+        )
+        self.remote_posts_panel.save_with_title_requested.connect(
+            self._remote_editing.save_with_title
+        )
+        self.remote_posts_panel.save_with_categories_requested.connect(
+            self._remote_editing.save_with_categories
+        )
+
         self._remote_media = RemoteMediaCoordinator(
             list_remote_media=list_remote_media,
             selected_wordpress_account=(
@@ -372,7 +367,7 @@ class PostsPage(QWidget):
             remote_posts_panel=self.remote_posts_panel,
             remote_trashed_posts_panel=self.remote_trashed_posts_panel,
             get_update_controller=(
-                lambda: self._remote_post_updating_controller
+                lambda: self._remote_editing.update_controller
             ),
             notify=lambda severity, title, message: (
                 self._notify_post_operation(severity, title, message)
@@ -541,465 +536,6 @@ class PostsPage(QWidget):
             None,
         )
 
-
-    def _handle_remote_post_save(
-            self,
-            remote_id: str,
-            content: str,
-            tags: tuple[int, ...] | None = None,
-            featured_media_id: int | None = None,
-            status: str | None = None,
-            excerpt: str | None = None,
-            title: str | None = None,
-            categories: tuple[int, ...] | None = None,
-    ) -> None:
-        """Save an existing WordPress post asynchronously."""
-        controller = self._remote_post_updating_controller
-
-        if self._remote_lifecycle.is_trashing:
-            return
-        if self._remote_lifecycle.is_restoring:
-            self.remote_posts_panel.restore_editing()
-            return
-        if (
-                controller is None
-                or self._remote_post_updating_shutting_down
-                or controller.is_running
-        ):
-            self.remote_posts_panel.restore_editing()
-            return
-
-        account = next(
-            (
-                selected
-                for selected in self.post_editor.selected_accounts()
-                if selected.destination == PublishingDestination.WORDPRESS
-            ),
-            None,
-        )
-
-        if (
-                account is None
-                or account != self._remote_posts.loaded_account
-        ):
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if not any(
-                post.remote_id == remote_id
-                for post in self._remote_posts.loaded_posts
-        ):
-            self.remote_posts_panel.restore_editing()
-            return
-
-        try:
-            post_id = int(remote_id)
-        except (ValueError, TypeError):
-            self.remote_posts_panel.status_label.setText(
-                "Invalid WordPress post ID."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if post_id <= 0 or not content.strip():
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._remote_post_updating_account = account
-        self._remote_post_updating_generation = (
-            self._remote_posts.generation
-        )
-        self._remote_post_update_succeeded = False
-        self.remote_posts_panel.save_button.setEnabled(False)
-        self.remote_posts_panel.content_editor.setEnabled(False)
-        self.remote_posts_panel.post_title_editor.setEnabled(False)
-        self.remote_posts_panel.excerpt_editor.setEnabled(False)
-        self.remote_posts_panel.post_status_selector.setEnabled(False)
-        self.remote_posts_panel.remote_tag_selector.tags_list.setEnabled(
-            False
-        )
-        self.remote_posts_panel.remote_category_selector.setEnabled(False)
-        self.remote_posts_panel.featured_media_checkbox.setEnabled(False)
-        self.remote_posts_panel.featured_media_input.setEnabled(False)
-        self.remote_posts_panel.status_label.setText(
-            "Saving WordPress post..."
-        )
-
-        update_kwargs = {
-            "account": account,
-            "post_id": post_id,
-            "content": content,
-        }
-
-        if tags is not None:
-            update_kwargs["tags"] = tags
-
-        if featured_media_id is not None:
-            update_kwargs["featured_media_id"] = featured_media_id
-
-        if status is not None:
-            update_kwargs["status"] = status
-
-        if excerpt is not None:
-            update_kwargs["excerpt"] = excerpt
-
-        if title is not None:
-            update_kwargs["title"] = title
-
-        if categories is not None:
-            update_kwargs["categories"] = categories
-
-        controller.start(**update_kwargs)
-
-
-    def _handle_remote_post_save_with_categories(
-            self,
-            remote_id: str,
-            content: str,
-            tags: tuple[int, ...] | None,
-            featured_media_id: int | None,
-            status: str | None,
-            excerpt: str | None,
-            title: str | None,
-            categories: tuple[int, ...],
-    ) -> None:
-        """Forward explicitly changed WordPress categories."""
-        if not isinstance(categories, tuple) or any(
-                type(category_id) is not int or category_id <= 0
-                for category_id in categories
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress category IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-            featured_media_id=featured_media_id,
-            status=status,
-            excerpt=excerpt,
-            title=title,
-            categories=categories,
-        )
-
-
-    def _handle_remote_post_save_with_tags(
-        self,
-        remote_id: str,
-        content: str,
-        tags: tuple[int, ...],
-    ) -> None:
-        """Forward a tag-aware remote-post update."""
-        if not isinstance(tags, tuple) or any(
-            type(tag_id) is not int or tag_id <= 0
-            for tag_id in tags
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress tag IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-        )
-
-    def _handle_remote_post_save_with_media(
-        self,
-        remote_id: str,
-        content: str,
-        tags: tuple[int, ...] | None,
-        featured_media_id: int,
-    ) -> None:
-        """Forward a remote-post update involving featured media."""
-        if tags is not None and (
-            not isinstance(tags, tuple)
-            or any(
-                type(tag_id) is not int or tag_id <= 0
-                for tag_id in tags
-            )
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress tag IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if (
-            type(featured_media_id) is not int
-            or featured_media_id < 0
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress featured media ID must be "
-                "a non-negative integer."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-            featured_media_id=featured_media_id,
-        )
-
-
-    def _handle_remote_post_save_with_excerpt(
-        self,
-        remote_id: str,
-        content: str,
-        tags: tuple[int, ...] | None,
-        featured_media_id: int | None,
-        status: str | None,
-        excerpt: str,
-    ) -> None:
-        """Forward an update containing a changed WordPress excerpt."""
-        if type(excerpt) is not str:
-            self.remote_posts_panel.status_label.setText(
-                "WordPress excerpt must be a string."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if tags is not None and (
-            not isinstance(tags, tuple)
-            or any(
-                type(tag_id) is not int or tag_id <= 0
-                for tag_id in tags
-            )
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress tag IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if featured_media_id is not None and (
-            type(featured_media_id) is not int
-            or featured_media_id < 0
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress featured media ID must be "
-                "a non-negative integer."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if status is not None and status not in (
-            "draft", "pending", "private", "publish"
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "Unsupported WordPress post status."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-            featured_media_id=featured_media_id,
-            status=status,
-            excerpt=excerpt,
-        )
-
-
-    def _handle_remote_post_save_with_title(
-        self,
-        remote_id: str,
-        content: str,
-        tags: tuple[int, ...] | None,
-        featured_media_id: int | None,
-        status: str | None,
-        excerpt: str | None,
-        title: str,
-    ) -> None:
-        """Forward an update containing a changed WordPress title."""
-        if type(title) is not str or not title.strip():
-            self.remote_posts_panel.status_label.setText(
-                "WordPress post title must be a non-empty string."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if excerpt is not None and type(excerpt) is not str:
-            self.remote_posts_panel.status_label.setText(
-                "WordPress excerpt must be a string."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if tags is not None and (
-            not isinstance(tags, tuple)
-            or any(
-                type(tag_id) is not int or tag_id <= 0
-                for tag_id in tags
-            )
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress tag IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if featured_media_id is not None and (
-            type(featured_media_id) is not int
-            or featured_media_id < 0
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress featured media ID must be "
-                "a non-negative integer."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if status is not None and status not in (
-            "draft", "pending", "private", "publish"
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "Unsupported WordPress post status."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-            featured_media_id=featured_media_id,
-            status=status,
-            excerpt=excerpt,
-            title=title,
-        )
-
-
-    def _handle_remote_post_save_with_status(
-            self,
-            remote_id: str,
-            content: str,
-            tags: tuple[int, ...] | None,
-            featured_media_id: int | None,
-            status: str,
-    ) -> None:
-        """Forward a WordPress post update involving status."""
-        if status not in (
-                "draft",
-                "pending",
-                "private",
-                "publish",
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "Unsupported WordPress post status."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if tags is not None and (
-                not isinstance(tags, tuple)
-                or any(
-            type(tag_id) is not int or tag_id <= 0
-            for tag_id in tags
-        )
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress tag IDs must be positive integers."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        if featured_media_id is not None and (
-                type(featured_media_id) is not int
-                or featured_media_id < 0
-        ):
-            self.remote_posts_panel.status_label.setText(
-                "WordPress featured media ID must be "
-                "a non-negative integer."
-            )
-            self.remote_posts_panel.restore_editing()
-            return
-
-        self._handle_remote_post_save(
-            remote_id,
-            content,
-            tags=tags,
-            featured_media_id=featured_media_id,
-            status=status,
-        )
-
-
-    def _on_remote_post_updated(self) -> None:
-        """Record a successful update."""
-        if self._remote_post_updating_shutting_down:
-            return
-
-        self._remote_post_update_succeeded = True
-
-    def _on_remote_post_update_error(
-        self,
-        _message: str,
-    ) -> None:
-        """Display update errors for the active account."""
-        if self._remote_post_updating_shutting_down:
-            return
-
-        account = self._remote_post_updating_account
-
-        if (
-                account is None
-                or account != self._remote_posts.loaded_account
-                or self._remote_post_updating_generation
-                != self._remote_posts.generation
-        ):
-            return
-
-        self.remote_posts_panel.status_label.setText(
-            "The WordPress post could not be updated."
-        )
-        self.remote_posts_panel.restore_editing()
-        self._notify_post_operation(
-            NotificationSeverity.ERROR,
-            'Post update failed',
-            'The WordPress post could not be updated.',
-        )
-
-    def _on_remote_post_update_finished(self) -> None:
-        """Refresh posts after the update thread has stopped."""
-        if self._remote_post_updating_shutting_down:
-            return
-
-        account = self._remote_post_updating_account
-        generation = self._remote_post_updating_generation
-        succeeded = self._remote_post_update_succeeded
-
-        self._remote_post_updating_account = None
-        self._remote_post_updating_generation = None
-        self._remote_post_update_succeeded = False
-
-        if (
-                account is None
-                or account != self._remote_posts.loaded_account
-                or generation != self._remote_posts.generation
-        ):
-            return
-
-        if succeeded:
-            self.remote_posts_panel.status_label.setText(
-                "WordPress post updated successfully."
-            )
-            self._remote_posts.refresh()
-            self._notify_post_operation(
-                NotificationSeverity.SUCCESS,
-                'Post updated',
-                'The WordPress post was updated successfully.',
-            )
-        else:
-            self._wordpress_categories.sync_editing()
-            self.remote_posts_panel.restore_editing()
 
     def _refresh_recent_posts(self) -> None:
         """Refresh history for the first selected account."""
@@ -1597,7 +1133,7 @@ class PostsPage(QWidget):
         self._available_tags.prepare_shutdown()
 
         self._remote_posts.prepare_shutdown()
-        self._remote_post_updating_shutting_down = True
+        self._remote_editing.prepare_shutdown()
         self._remote_lifecycle.prepare_shutdown()
         self._trashed_posts.prepare_shutdown()
 
@@ -1616,8 +1152,7 @@ class PostsPage(QWidget):
 
         self._remote_posts.shutdown()
 
-        if self._remote_post_updating_controller is not None:
-            self._remote_post_updating_controller.shutdown()
+        self._remote_editing.shutdown()
 
         self._remote_lifecycle.shutdown_trashing()
 
