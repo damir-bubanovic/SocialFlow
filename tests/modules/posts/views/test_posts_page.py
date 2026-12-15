@@ -2697,18 +2697,18 @@ def test_posts_page_loads_remote_tags_for_selected_wordpress_account(
 
         qtbot.waitUntil(
             lambda: (
-                page._loaded_remote_tags_account == account
-                and page._loaded_remote_tags == expected_tags
+                page._remote_tags._loaded_remote_tags_account == account
+                and page._remote_tags._loaded_remote_tags == expected_tags
             ),
             timeout=5000,
         )
 
         qtbot.waitUntil(
-            lambda: not page._remote_tag_loading_controller.is_running,
+            lambda: not page._remote_tags._remote_tag_loading_controller.is_running,
             timeout=5000,
         )
 
-        assert page._remote_tags_error is None
+        assert page._remote_tags._remote_tags_error is None
         list_remote_tags.execute.assert_called_once_with(account)
     finally:
         page.shutdown()
@@ -2776,18 +2776,18 @@ def test_posts_page_ignores_outdated_remote_tag_results(
 
         qtbot.waitUntil(
             lambda: (
-                page._loaded_remote_tags_account == second_account
-                and page._loaded_remote_tags == second_tags
+                page._remote_tags._loaded_remote_tags_account == second_account
+                and page._remote_tags._loaded_remote_tags == second_tags
             ),
             timeout=5000,
         )
 
         qtbot.waitUntil(
-            lambda: not page._remote_tag_loading_controller.is_running,
+            lambda: not page._remote_tags._remote_tag_loading_controller.is_running,
             timeout=5000,
         )
 
-        assert page._loaded_remote_tags != first_tags
+        assert page._remote_tags._loaded_remote_tags != first_tags
         assert list_remote_tags.execute.call_count == 2
     finally:
         release_first.set()
@@ -2821,14 +2821,14 @@ def test_posts_page_stores_remote_tag_loading_error(
 
         qtbot.waitUntil(
             lambda: (
-                page._remote_tags_error
+                page._remote_tags._remote_tags_error
                 == "WordPress tags could not be retrieved."
             ),
             timeout=5000,
         )
 
-        assert page._loaded_remote_tags == ()
-        assert page._loaded_remote_tags_account is None
+        assert page._remote_tags._loaded_remote_tags == ()
+        assert page._remote_tags._loaded_remote_tags_account is None
         assert page.post_editor.tag_selector.available_tags() == ()
 
         list_remote_tags.execute.assert_called_once_with(account)
@@ -2853,20 +2853,20 @@ def test_posts_page_shutdown_prevents_remote_tag_loading(
     )
     qtbot.addWidget(page)
 
-    controller = page._remote_tag_loading_controller
+    controller = page._remote_tags._remote_tag_loading_controller
     assert controller is not None
 
-    page._pending_remote_tag_account = account
+    page._remote_tags._pending_remote_tag_account = account
 
     page.shutdown()
 
-    assert page._remote_tag_loading_shutting_down
-    assert page._pending_remote_tag_account is None
-    assert page._loaded_remote_tags == ()
-    assert page._loaded_remote_tags_account is None
+    assert page._remote_tags._remote_tag_loading_shutting_down
+    assert page._remote_tags._pending_remote_tag_account is None
+    assert page._remote_tags._loaded_remote_tags == ()
+    assert page._remote_tags._loaded_remote_tags_account is None
 
-    page._refresh_remote_tags()
-    page._start_remote_tag_loading()
+    page._remote_tags.refresh()
+    page._remote_tags._start_remote_tag_loading()
 
     assert not controller.is_running
     list_remote_tags.execute.assert_not_called()
@@ -2923,7 +2923,7 @@ def test_switching_wordpress_accounts_clears_visible_remote_tag_names(
         first_checkbox.setChecked(True)
 
         qtbot.waitUntil(
-            lambda: page._loaded_remote_tags_account == first_account,
+            lambda: page._remote_tags._loaded_remote_tags_account == first_account,
             timeout=5000,
         )
 
@@ -2940,7 +2940,7 @@ def test_switching_wordpress_accounts_clears_visible_remote_tag_names(
         # The previous account's names must disappear immediately,
         # before the second request finishes.
         assert tag_selector.available_tags() == ()
-        assert page._loaded_remote_tags_account is None
+        assert page._remote_tags._loaded_remote_tags_account is None
 
         qtbot.waitUntil(second_started.is_set, timeout=5000)
 
@@ -2950,7 +2950,7 @@ def test_switching_wordpress_accounts_clears_visible_remote_tag_names(
 
         qtbot.waitUntil(
             lambda: (
-                page._loaded_remote_tags_account == second_account
+                page._remote_tags._loaded_remote_tags_account == second_account
                 and tag_selector.available_tags() == second_tags
             ),
             timeout=5000,
@@ -3905,19 +3905,19 @@ def test_remote_tags_loading_ignores_reselected_same_account(
 
     try:
         # The original request belongs to an earlier A session.
-        page._remote_tag_loading_account = account
-        page._remote_tag_loading_generation = 1
+        page._remote_tags._remote_tag_loading_account = account
+        page._remote_tags._remote_tag_loading_generation = 1
 
         # Simulate A -> B -> A, with no pending request
         # at the moment the old callback arrives.
-        page._remote_tags_generation = 3
-        page._pending_remote_tag_account = None
+        page._remote_tags._remote_tags_generation = 3
+        page._remote_tags._pending_remote_tag_account = None
 
-        page._on_remote_tags_loaded(stale_tags)
+        page._remote_tags._on_remote_tags_loaded(stale_tags)
 
         assert displayed_tags == []
-        assert page._loaded_remote_tags != stale_tags
-        assert page._loaded_remote_tags_account is None
+        assert page._remote_tags._loaded_remote_tags != stale_tags
+        assert page._remote_tags._loaded_remote_tags_account is None
     finally:
         page.shutdown()
 
@@ -3956,17 +3956,17 @@ def test_remote_tags_loading_accepts_current_generation(
     )
 
     try:
-        page._remote_tag_loading_account = account
-        page._remote_tag_loading_generation = (
-            page._remote_tags_generation
+        page._remote_tags._remote_tag_loading_account = account
+        page._remote_tags._remote_tag_loading_generation = (
+            page._remote_tags._remote_tags_generation
         )
-        page._pending_remote_tag_account = None
+        page._remote_tags._pending_remote_tag_account = None
 
-        page._on_remote_tags_loaded(tags)
+        page._remote_tags._on_remote_tags_loaded(tags)
 
         assert displayed_tags == [tags]
-        assert page._loaded_remote_tags == tags
-        assert page._loaded_remote_tags_account == account
+        assert page._remote_tags._loaded_remote_tags == tags
+        assert page._remote_tags._loaded_remote_tags_account == account
     finally:
         page.shutdown()
 
@@ -3991,11 +3991,11 @@ def test_remote_tags_loading_error_accepts_current_generation(
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_tag_loading_account = account
-        page._remote_tag_loading_generation = (
-            page._remote_tags_generation
+        page._remote_tags._remote_tag_loading_account = account
+        page._remote_tags._remote_tag_loading_generation = (
+            page._remote_tags._remote_tags_generation
         )
-        page._pending_remote_tag_account = None
+        page._remote_tags._pending_remote_tag_account = None
 
         monkeypatch.setattr(
             page,
@@ -4003,11 +4003,11 @@ def test_remote_tags_loading_error_accepts_current_generation(
             lambda: account,
         )
 
-        page._on_remote_tags_error("WordPress tag request failed")
+        page._remote_tags._on_remote_tags_error("WordPress tag request failed")
 
-        assert page._remote_tags_error == "WordPress tags could not be retrieved."
-        assert page._loaded_remote_tags == ()
-        assert page._loaded_remote_tags_account is None
+        assert page._remote_tags._remote_tags_error == "WordPress tags could not be retrieved."
+        assert page._remote_tags._loaded_remote_tags == ()
+        assert page._remote_tags._loaded_remote_tags_account is None
     finally:
         page.shutdown()
 
@@ -4038,21 +4038,21 @@ def test_remote_tags_loading_finished_clears_generation(
 
     next_load_calls = []
     monkeypatch.setattr(
-        page,
+        page._remote_tags,
         "_start_remote_tag_loading",
         lambda: next_load_calls.append(True),
     )
 
     try:
-        page._remote_tag_loading_account = account
-        page._remote_tag_loading_generation = (
-            page._remote_tags_generation
+        page._remote_tags._remote_tag_loading_account = account
+        page._remote_tags._remote_tag_loading_generation = (
+            page._remote_tags._remote_tags_generation
         )
 
-        page._on_remote_tag_loading_finished()
+        page._remote_tags._on_remote_tag_loading_finished()
 
-        assert page._remote_tag_loading_account is None
-        assert page._remote_tag_loading_generation is None
+        assert page._remote_tags._remote_tag_loading_account is None
+        assert page._remote_tags._remote_tag_loading_generation is None
         assert next_load_calls == [True]
     finally:
         page.shutdown()
