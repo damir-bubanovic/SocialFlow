@@ -3022,19 +3022,19 @@ def _open_test_media_dialog(page, account):
     """Simulate an open picker for the currently selected post."""
     dialog = RemoteMediaSelectionDialog(page)
 
-    page._remote_media_dialog = dialog
-    page._remote_media_loading_account = account
-    page._remote_media_loading_generation = (
+    page._remote_media._remote_media_dialog = dialog
+    page._remote_media._remote_media_loading_account = account
+    page._remote_media._remote_media_loading_generation = (
         page._remote_posts._remote_posts_generation
     )
-    page._remote_media_loading_shutting_down = False
+    page._remote_media._remote_media_loading_shutting_down = False
 
     selected_row = page.remote_posts_panel.posts_list.currentRow()
-    page._remote_media_selected_post_id = (
+    page._remote_media._remote_media_selected_post_id = (
         page._remote_posts._loaded_remote_posts[selected_row].remote_id
     )
 
-    dialog.finished.connect(page._on_remote_media_dialog_finished)
+    dialog.finished.connect(page._remote_media._on_remote_media_dialog_finished)
 
     return dialog
 
@@ -3169,13 +3169,13 @@ def test_media_dialog_does_not_apply_cancelled_selection(qtbot):
     qtbot.addWidget(page)
 
     dialog = RemoteMediaSelectionDialog(page)
-    page._remote_media_dialog = dialog
+    page._remote_media._remote_media_dialog = dialog
 
-    dialog.finished.connect(page._on_remote_media_dialog_finished)
+    dialog.finished.connect(page._remote_media._on_remote_media_dialog_finished)
 
     dialog.reject()
 
-    assert page._remote_media_dialog is None
+    assert page._remote_media._remote_media_dialog is None
     assert not page.remote_posts_panel.featured_media_checkbox.isChecked()
 
 def test_media_selection_applies_selected_image(qtbot):
@@ -3191,14 +3191,14 @@ def test_media_selection_applies_selected_image(qtbot):
             title="Featured image",
         )
 
-        page._on_remote_media_loaded((media,))
+        page._remote_media._on_remote_media_loaded((media,))
 
         assert dialog.media_list.count() == 1
 
         dialog.media_list.setCurrentRow(0)
         dialog.accept()
 
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
         assert page.remote_posts_panel.featured_media_checkbox.isChecked()
         assert page.remote_posts_panel.featured_media_input.value() == 789
     finally:
@@ -3218,7 +3218,7 @@ def test_media_selection_does_not_apply_to_different_post(qtbot):
             title="Featured image",
         )
 
-        page._on_remote_media_loaded((media,))
+        page._remote_media._on_remote_media_loaded((media,))
         dialog.media_list.setCurrentRow(0)
 
         second_post = RemotePost(
@@ -3240,7 +3240,7 @@ def test_media_selection_does_not_apply_to_different_post(qtbot):
 
         dialog.accept()
 
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
         assert page.remote_posts_panel.featured_media_input.value() == 555
         assert not page.remote_posts_panel.featured_media_checkbox.isChecked()
     finally:
@@ -3253,7 +3253,7 @@ def test_media_loading_error_preserves_featured_image(qtbot):
     try:
         dialog = _open_test_media_dialog(page, account)
 
-        page._on_remote_media_error("HTTP 403")
+        page._remote_media._on_remote_media_error("HTTP 403")
 
         assert (
             "WordPress media could not be retrieved."
@@ -3264,7 +3264,7 @@ def test_media_loading_error_preserves_featured_image(qtbot):
 
         dialog.reject()
 
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
         assert page.remote_posts_panel.featured_media_input.value() == 456
         assert not page.remote_posts_panel.featured_media_checkbox.isChecked()
     finally:
@@ -4078,14 +4078,14 @@ def test_remote_media_loading_ignores_reselected_same_account(
     try:
         # Media loading started during the original A session.
         original_generation = page._remote_posts._remote_posts_generation
-        page._remote_media_loading_generation = original_generation
+        page._remote_media._remote_media_loading_generation = original_generation
 
         # Simulate leaving A and returning to A.
         # The account and post IDs are the same, but the
         # original media request belongs to an older session.
         page._remote_posts._remote_posts_generation += 2
 
-        page._on_remote_media_loaded(())
+        page._remote_media._on_remote_media_loaded(())
 
         assert displayed_media == []
     finally:
@@ -4108,11 +4108,11 @@ def test_remote_media_loading_accepts_current_generation(
     )
 
     try:
-        assert page._remote_media_loading_generation == (
+        assert page._remote_media._remote_media_loading_generation == (
             page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_media_loaded(())
+        page._remote_media._on_remote_media_loaded(())
 
         assert displayed_media == [()]
     finally:
@@ -4127,11 +4127,11 @@ def test_remote_media_error_accepts_current_generation(qtbot):
     page.notification_requested.connect(received.append)
 
     try:
-        assert page._remote_media_loading_generation == (
+        assert page._remote_media._remote_media_loading_generation == (
             page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_media_error("WordPress media request failed")
+        page._remote_media._on_remote_media_error("WordPress media request failed")
 
         assert (
             "WordPress media could not be retrieved."
@@ -4154,16 +4154,16 @@ def test_remote_media_dialog_finished_clears_generation(qtbot):
     _open_test_media_dialog(page, account)
 
     try:
-        assert page._remote_media_loading_generation == (
+        assert page._remote_media._remote_media_loading_generation == (
             page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_dialog_finished(0)
 
-        assert page._remote_media_dialog is None
-        assert page._remote_media_loading_account is None
-        assert page._remote_media_loading_generation is None
-        assert page._remote_media_selected_post_id is None
+        assert page._remote_media._remote_media_dialog is None
+        assert page._remote_media._remote_media_loading_account is None
+        assert page._remote_media._remote_media_loading_generation is None
+        assert page._remote_media._remote_media_selected_post_id is None
     finally:
         page.shutdown()
 
@@ -4173,18 +4173,18 @@ def test_remote_media_loading_finished_preserves_open_dialog_state(qtbot):
     dialog = _open_test_media_dialog(page, account)
 
     try:
-        original_generation = page._remote_media_loading_generation
-        original_post_id = page._remote_media_selected_post_id
+        original_generation = page._remote_media._remote_media_loading_generation
+        original_post_id = page._remote_media._remote_media_selected_post_id
 
         assert original_generation == page._remote_posts._remote_posts_generation
-        assert page._remote_media_loading_account == account
+        assert page._remote_media._remote_media_loading_account == account
 
-        page._on_remote_media_loading_finished()
+        page._remote_media._on_remote_media_loading_finished()
 
-        assert page._remote_media_dialog is dialog
-        assert page._remote_media_loading_account == account
-        assert page._remote_media_loading_generation == original_generation
-        assert page._remote_media_selected_post_id == original_post_id
+        assert page._remote_media._remote_media_dialog is dialog
+        assert page._remote_media._remote_media_loading_account == account
+        assert page._remote_media._remote_media_loading_generation == original_generation
+        assert page._remote_media._remote_media_selected_post_id == original_post_id
     finally:
         page.shutdown()
 
@@ -4194,21 +4194,21 @@ def test_remote_media_loading_finished_clears_closed_dialog_state(qtbot):
     _open_test_media_dialog(page, account)
 
     try:
-        assert page._remote_media_loading_account == account
-        assert page._remote_media_loading_generation is not None
+        assert page._remote_media._remote_media_loading_account == account
+        assert page._remote_media._remote_media_loading_generation is not None
 
         # The user closes the picker before worker completion.
-        page._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_dialog_finished(0)
 
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
 
         # A delayed worker-finished signal arrives afterward.
-        page._on_remote_media_loading_finished()
+        page._remote_media._on_remote_media_loading_finished()
 
-        assert page._remote_media_dialog is None
-        assert page._remote_media_loading_account is None
-        assert page._remote_media_loading_generation is None
-        assert page._remote_media_selected_post_id is None
+        assert page._remote_media._remote_media_dialog is None
+        assert page._remote_media._remote_media_loading_account is None
+        assert page._remote_media._remote_media_loading_generation is None
+        assert page._remote_media._remote_media_selected_post_id is None
     finally:
         page.shutdown()
 
@@ -4231,10 +4231,10 @@ def test_remote_media_loading_ignores_callback_after_shutdown(
         page.shutdown()
 
         # Simulate a delayed worker callback after shutdown.
-        page._on_remote_media_loaded(())
+        page._remote_media._on_remote_media_loaded(())
 
         assert displayed_media == []
-        assert page._remote_media_loading_shutting_down is True
+        assert page._remote_media._remote_media_loading_shutting_down is True
     finally:
         page.shutdown()
 
@@ -4261,10 +4261,10 @@ def test_remote_media_error_ignored_after_shutdown(
         page.shutdown()
 
         # Simulate a delayed worker error after shutdown.
-        page._on_remote_media_error("WordPress media request failed")
+        page._remote_media._on_remote_media_error("WordPress media request failed")
 
         assert displayed_errors == []
-        assert page._remote_media_loading_shutting_down is True
+        assert page._remote_media._remote_media_loading_shutting_down is True
     finally:
         page.shutdown()
 
@@ -4283,21 +4283,21 @@ def test_remote_media_picker_cannot_reopen_while_loading(
 
     try:
         # Simulate closing the first picker.
-        page._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_dialog_finished(0)
 
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
 
         # Simulate the original media request still running.
         monkeypatch.setattr(
-            page,
+            page._remote_media,
             "_remote_media_loading_controller",
             RunningMediaController(),
         )
 
-        page._browse_remote_media()
+        page._remote_media.browse()
 
         # No second picker should have been created.
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
     finally:
         # Restore the original controller before shutdown.
         monkeypatch.undo()
@@ -4310,26 +4310,26 @@ def test_remote_media_picker_state_cleared_before_reopening(qtbot):
     _open_test_media_dialog(page, account)
 
     try:
-        assert page._remote_media_loading_account == account
-        assert page._remote_media_loading_generation is not None
+        assert page._remote_media._remote_media_loading_account == account
+        assert page._remote_media._remote_media_loading_generation is not None
 
         # Close the original picker.
-        page._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_dialog_finished(0)
 
         # The original worker finishes afterward.
-        page._on_remote_media_loading_finished()
+        page._remote_media._on_remote_media_loading_finished()
 
-        assert page._remote_media_dialog is None
-        assert page._remote_media_loading_account is None
-        assert page._remote_media_loading_generation is None
-        assert page._remote_media_selected_post_id is None
+        assert page._remote_media._remote_media_dialog is None
+        assert page._remote_media._remote_media_loading_account is None
+        assert page._remote_media._remote_media_loading_generation is None
+        assert page._remote_media._remote_media_selected_post_id is None
 
         # Simulate starting a new picker session.
         new_dialog = _open_test_media_dialog(page, account)
 
-        assert page._remote_media_dialog is new_dialog
-        assert page._remote_media_loading_account == account
-        assert page._remote_media_loading_generation == (
+        assert page._remote_media._remote_media_dialog is new_dialog
+        assert page._remote_media._remote_media_loading_account == account
+        assert page._remote_media._remote_media_loading_generation == (
             page._remote_posts._remote_posts_generation
         )
     finally:
@@ -4352,11 +4352,11 @@ def test_remote_media_results_ignored_after_dialog_closes(
     )
 
     try:
-        page._on_remote_media_dialog_finished(0)
-        page._on_remote_media_loaded(())
+        page._remote_media._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_loaded(())
 
         assert displayed_media == []
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
     finally:
         page.shutdown()
 
@@ -4380,11 +4380,11 @@ def test_remote_media_errors_ignored_after_dialog_closes(
     page.notification_requested.connect(received.append)
 
     try:
-        page._on_remote_media_dialog_finished(0)
-        page._on_remote_media_error("Delayed media error")
+        page._remote_media._on_remote_media_dialog_finished(0)
+        page._remote_media._on_remote_media_error("Delayed media error")
 
         assert displayed_errors == []
-        assert page._remote_media_dialog is None
+        assert page._remote_media._remote_media_dialog is None
     finally:
         page.shutdown()
 

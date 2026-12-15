@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_media_coordinator import (
+    RemoteMediaCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_tags_coordinator import (
     RemoteTagsCoordinator,
 )
@@ -95,12 +98,6 @@ from socialflow.modules.posts.services.list_remote_categories import (
 from socialflow.modules.posts.services.list_remote_media import (
     ListRemoteMedia,
 )
-from socialflow.modules.posts.components.remote_media_selection_dialog import (
-    RemoteMediaSelectionDialog,
-)
-from socialflow.modules.posts.controllers.remote_media_loading_controller import (
-    RemoteMediaLoadingController,
-)
 from socialflow.modules.posts.views.create_post_view import CreatePostView
 from socialflow.modules.posts.views.my_posts_view import MyPostsView
 from socialflow.modules.posts.views.trash_view import TrashView
@@ -137,32 +134,6 @@ class PostsPage(QWidget):
         ) = None,
     ) -> None:
         super().__init__(parent)
-
-        self._remote_media_loading_controller = (
-            RemoteMediaLoadingController(
-                list_remote_media=list_remote_media,
-                parent=self,
-            )
-            if list_remote_media is not None
-            else None
-        )
-
-        self._remote_media_dialog: RemoteMediaSelectionDialog | None = None
-        self._remote_media_loading_account: Account | None = None
-        self._remote_media_loading_generation: int | None = None
-        self._remote_media_selected_post_id: str | None = None
-        self._remote_media_loading_shutting_down = False
-
-        if self._remote_media_loading_controller is not None:
-            self._remote_media_loading_controller.media_ready.connect(
-                self._on_remote_media_loaded
-            )
-            self._remote_media_loading_controller.error_occurred.connect(
-                self._on_remote_media_error
-            )
-            self._remote_media_loading_controller.finished.connect(
-                self._on_remote_media_loading_finished
-            )
 
 
         self._wordpress_tag_preparation_controller = (
@@ -355,8 +326,22 @@ class PostsPage(QWidget):
         self.remote_posts_panel.save_with_categories_requested.connect(
             self._handle_remote_post_save_with_categories
         )
+        self._remote_media = RemoteMediaCoordinator(
+            list_remote_media=list_remote_media,
+            selected_wordpress_account=(
+                lambda: self._selected_wordpress_account()
+            ),
+            remote_posts=self._remote_posts,
+            remote_posts_panel=self.remote_posts_panel,
+            notify=lambda severity, title, message: (
+                self._notify_post_operation(
+                    severity, title, message
+                )
+            ),
+            parent=self,
+        )
         self.remote_posts_panel.browse_media_requested.connect(
-            self._browse_remote_media
+            self._remote_media.browse
         )
 
         self.remote_trashed_posts_panel = RemoteTrashedPostsPanel(self)
@@ -556,133 +541,6 @@ class PostsPage(QWidget):
             None,
         )
 
-
-    def _browse_remote_media(self) -> None:
-        """Open the media picker and start loading WordPress images."""
-        controller = self._remote_media_loading_controller
-
-        if (
-            controller is None
-            or self._remote_media_loading_shutting_down
-            or controller.is_running
-            or self._remote_media_dialog is not None
-        ):
-            return
-
-        account = self._selected_wordpress_account()
-
-        if (
-            account is None
-            or account != self._remote_posts.loaded_account
-            or not self.remote_posts_panel.browse_media_button.isEnabled()
-        ):
-            return
-
-        dialog = RemoteMediaSelectionDialog(self)
-        dialog.show_loading()
-
-        self._remote_media_dialog = dialog
-        self._remote_media_loading_account = account
-        self._remote_media_loading_generation = (
-            self._remote_posts.generation
-        )
-
-        selected_row = self.remote_posts_panel.posts_list.currentRow()
-        self._remote_media_selected_post_id = (
-            self._remote_posts.loaded_posts[selected_row].remote_id
-            if 0 <= selected_row < len(self._remote_posts.loaded_posts)
-            else None
-        )
-
-        dialog.finished.connect(self._on_remote_media_dialog_finished)
-
-        dialog.open()
-        controller.start(account=account)
-
-    def _is_current_remote_media_account(self) -> bool:
-        """Check that the picker still belongs to the selected account."""
-        return (
-                not self._remote_media_loading_shutting_down
-                and self._remote_media_dialog is not None
-                and self._remote_media_loading_account is not None
-                and self._remote_media_loading_account
-                == self._remote_posts.loaded_account
-                and self._remote_media_loading_account
-                == self._selected_wordpress_account()
-                and self._remote_media_loading_generation
-                == self._remote_posts.generation
-        )
-
-    def _on_remote_media_loaded(self, media: tuple) -> None:
-        """Display retrieved images in the active picker."""
-        if not self._is_current_remote_media_account():
-            return
-
-        dialog = self._remote_media_dialog
-        if dialog is not None:
-            dialog.show_media(media)
-
-    def _on_remote_media_error(self, _message: str) -> None:
-        """Display a media retrieval error in the picker."""
-        if not self._is_current_remote_media_account():
-            return
-
-        dialog = self._remote_media_dialog
-        if dialog is not None:
-            dialog.show_error(
-                "WordPress media could not be retrieved."
-            )
-            self._notify_post_operation(
-                NotificationSeverity.ERROR,
-                'Media retrieval failed',
-                'WordPress media could not be retrieved.',
-            )
-
-    def _on_remote_media_loading_finished(self) -> None:
-        """Retain the request account while its dialog is open."""
-        if self._remote_media_dialog is None:
-            self._remote_media_loading_account = None
-            self._remote_media_loading_generation = None
-
-    def _on_remote_media_dialog_finished(self, result: int) -> None:
-        """Apply media only to the post that opened the picker."""
-        dialog = self._remote_media_dialog
-        if dialog is None:
-            return
-
-        selected_row = self.remote_posts_panel.posts_list.currentRow()
-
-        current_post_id = (
-            self._remote_posts.loaded_posts[selected_row].remote_id
-            if 0 <= selected_row < len(self._remote_posts.loaded_posts)
-            else None
-        )
-
-        selection_is_current = (
-                self._is_current_remote_media_account()
-                and self._remote_media_selected_post_id is not None
-                and self._remote_media_selected_post_id == current_post_id
-        )
-
-        media_id = (
-            dialog.selected_media_id()
-            if result == QDialog.DialogCode.Accepted
-            else None
-        )
-
-        self._remote_media_dialog = None
-        self._remote_media_loading_account = None
-        self._remote_media_loading_generation = None
-        self._remote_media_selected_post_id = None
-
-        if (
-                media_id is not None
-                and selection_is_current
-                and self.remote_posts_panel.browse_media_button.isEnabled()
-        ):
-            self.remote_posts_panel.apply_selected_media(media_id)
-
-        dialog.deleteLater()
 
     def _handle_remote_post_save(
             self,
@@ -1743,10 +1601,7 @@ class PostsPage(QWidget):
         self._remote_lifecycle.prepare_shutdown()
         self._trashed_posts.prepare_shutdown()
 
-        self._remote_media_loading_shutting_down = True
-
-        if self._remote_media_dialog is not None:
-            self._remote_media_dialog.reject()
+        self._remote_media.prepare_shutdown()
 
         self._wordpress_categories.prepare_shutdown()
         self._remote_tags.prepare_shutdown()
@@ -1757,8 +1612,7 @@ class PostsPage(QWidget):
 
         self._wordpress_categories.shutdown()
 
-        if self._remote_media_loading_controller is not None:
-            self._remote_media_loading_controller.shutdown()
+        self._remote_media.shutdown()
 
         self._remote_posts.shutdown()
 
