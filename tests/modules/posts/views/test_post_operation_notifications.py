@@ -20,11 +20,11 @@ def create_page():
         lambda *args: PostsPage._notify_post_operation(page, *args)
     )
 
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_account = account
     page._loaded_trashed_posts_account = account
     page._selected_wordpress_account.return_value = account
 
-    page._remote_posts_generation = 3
+    page._remote_posts.generation = 3
     page._trashed_posts_generation = 5
 
     page._remote_post_trashing_account = account
@@ -98,7 +98,7 @@ def test_successful_operation_emits_one_notification(
         message,
     )
 
-    page._refresh_remote_posts.assert_called_once_with()
+    page._remote_posts.refresh.assert_called_once_with()
     page._refresh_trashed_posts.assert_called_once_with()
 
 
@@ -140,7 +140,7 @@ def test_failed_operation_emits_safe_notification(
         message,
     )
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page._refresh_trashed_posts.assert_not_called()
 
 
@@ -152,7 +152,7 @@ def test_stale_operation_does_not_emit_notification(operation):
     page = create_page()
 
     if operation == "trash":
-        page._remote_posts_generation += 1
+        page._remote_posts.generation += 1
 
         PostsPage._on_remote_post_trash_error(
             page,
@@ -173,7 +173,7 @@ def test_stale_operation_does_not_emit_notification(operation):
         PostsPage._on_remote_post_restore_finished(page)
 
     page.notification_requested.emit.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page._refresh_trashed_posts.assert_not_called()
 
 
@@ -192,7 +192,7 @@ def test_shutdown_suppresses_operation_notifications():
     PostsPage._on_remote_post_restore_finished(page)
 
     page.notification_requested.emit.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page._refresh_trashed_posts.assert_not_called()
 
 

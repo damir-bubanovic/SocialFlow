@@ -1,3 +1,4 @@
+from socialflow.modules.posts.controllers.remote_posts_coordinator import RemotePostsCoordinator
 from unittest.mock import Mock
 from typing import cast
 
@@ -19,8 +20,8 @@ def test_remote_post_save_starts_update_for_selected_post():
     account.destination = PublishingDestination.WORDPRESS
 
     page.post_editor.selected_accounts.return_value = (account,)
-    page._loaded_remote_posts = (Mock(remote_id="42"),)
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_posts = (Mock(remote_id="42"),)
+    page._remote_posts.loaded_account = account
 
     page.remote_posts_panel = Mock()
 
@@ -42,10 +43,10 @@ def test_remote_post_update_error_restores_editing():
     account = Mock()
 
     page._remote_post_updating_shutting_down = False
-    page._remote_posts_generation = 1
+    page._remote_posts.generation = 1
     page._remote_post_updating_generation = 1
     page._remote_post_updating_account = account
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_account = account
     page.post_editor.selected_accounts.return_value = (account,)
 
     PostsPage._on_remote_post_update_error(
@@ -78,7 +79,7 @@ def test_remote_post_update_finished_ignores_previous_account():
     assert page._remote_post_updating_account is None
     assert page._remote_post_update_succeeded is False
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
     page.remote_posts_panel.status_label.setText.assert_not_called()
 
@@ -101,7 +102,7 @@ def test_remote_post_update_callbacks_ignored_during_shutdown():
 
     page.remote_posts_panel.status_label.setText.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
 def test_remote_posts_loaded_ignores_stale_account():
     """Results from a previous account must not replace current posts."""
@@ -114,12 +115,12 @@ def test_remote_posts_loaded_ignores_stale_account():
     page._remote_post_loading_shutting_down = False
     page._pending_remote_post_account = newly_selected_account
 
-    page.post_editor.selected_accounts.return_value = (
+    page._selected_accounts.return_value = (
         newly_selected_account,
     )
 
     page._is_current_remote_post_account = (
-        lambda: PostsPage._is_current_remote_post_account(page)
+        lambda: RemotePostsCoordinator._is_current_remote_post_account(page)
     )
 
     previous_posts = (Mock(remote_id="100"),)
@@ -127,10 +128,10 @@ def test_remote_posts_loaded_ignores_stale_account():
 
     page._loaded_remote_posts = previous_posts
 
-    PostsPage._on_remote_posts_loaded(page, stale_posts)
+    RemotePostsCoordinator._on_remote_posts_loaded(page, stale_posts)
 
     assert page._loaded_remote_posts == previous_posts
-    page.remote_posts_panel.show_posts.assert_not_called()
+    page._remote_posts_panel.show_posts.assert_not_called()
 
 def test_remote_post_save_rejects_mismatched_account():
     """A post must not be updated through a different WordPress account."""
@@ -148,8 +149,8 @@ def test_remote_post_save_rejects_mismatched_account():
 
     controller.is_running = False
 
-    page._loaded_remote_posts_account = loaded_account
-    page._loaded_remote_posts = (Mock(remote_id="42"),)
+    page._remote_posts.loaded_account = loaded_account
+    page._remote_posts.loaded_posts = (Mock(remote_id="42"),)
 
     page.post_editor.selected_accounts.return_value = (
         selected_account,
@@ -199,7 +200,7 @@ def test_remote_post_update_error_ignores_other_displayed_account():
 
     page._remote_post_updating_shutting_down = False
     page._remote_post_updating_account = account_a
-    page._loaded_remote_posts_account = account_b
+    page._remote_posts.loaded_account = account_b
 
     page.post_editor.selected_accounts.return_value = (
         account_b,
@@ -227,7 +228,7 @@ def test_remote_post_update_finished_ignores_other_displayed_account():
     page._remote_post_updating_shutting_down = False
     page._remote_post_updating_account = account_a
     page._remote_post_update_succeeded = True
-    page._loaded_remote_posts_account = account_b
+    page._remote_posts.loaded_account = account_b
 
     page.post_editor.selected_accounts.return_value = (
         account_b,
@@ -239,7 +240,7 @@ def test_remote_post_update_finished_ignores_other_displayed_account():
     assert page._remote_post_updating_account is None
     assert page._remote_post_update_succeeded is False
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
     page.remote_posts_panel.status_label.setText.assert_not_called()
 
@@ -254,7 +255,8 @@ def test_posts_page_shutdown_stops_remote_post_updating():
     assert page._remote_post_updating_shutting_down is True
 
     page._remote_post_updating_controller.shutdown.assert_called_once_with()
-    page._remote_post_loading_controller.shutdown.assert_called_once_with()
+    page._remote_posts.prepare_shutdown.assert_called_once_with()
+    page._remote_posts.shutdown.assert_called_once_with()
     page._available_tags.prepare_shutdown.assert_called_once_with()
     page._available_tags.shutdown.assert_called_once_with()
     page._publishing_controller.shutdown.assert_called_once_with()
@@ -316,8 +318,8 @@ def test_remote_post_save_with_tags_starts_tag_aware_update():
     account.destination = PublishingDestination.WORDPRESS
 
     page.post_editor.selected_accounts.return_value = (account,)
-    page._loaded_remote_posts = (Mock(remote_id="42"),)
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_posts = (Mock(remote_id="42"),)
+    page._remote_posts.loaded_account = account
     page.remote_posts_panel = Mock()
 
     # Bind the real save handler for this isolated test.
@@ -439,10 +441,10 @@ def make_featured_media_update_page():
     page._remote_post_updating_controller = controller
     page._remote_post_updating_shutting_down = False
     page._remote_post_trashing_controller = None
-    page._remote_posts_generation = 1
+    page._remote_posts.generation = 1
 
-    page._loaded_remote_posts_account = account
-    page._loaded_remote_posts = (Mock(remote_id="42"),)
+    page._remote_posts.loaded_account = account
+    page._remote_posts.loaded_posts = (Mock(remote_id="42"),)
 
     page.post_editor.selected_accounts.return_value = (account,)
 

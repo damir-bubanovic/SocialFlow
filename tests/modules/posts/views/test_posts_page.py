@@ -1,3 +1,4 @@
+from socialflow.modules.posts.controllers.remote_posts_coordinator import RemotePostsCoordinator
 from socialflow.application.notifications.notification import (
     Notification,
     NotificationSeverity,
@@ -2324,7 +2325,7 @@ def test_posts_page_loads_remote_wordpress_posts(qtbot):
 
     try:
         with qtbot.waitSignal(
-            page._remote_post_loading_controller.posts_ready,
+            page._remote_posts._remote_post_loading_controller.posts_ready,
             timeout=5000,
         ):
             page.post_editor.destination_selector._checkboxes[0].setChecked(
@@ -3008,8 +3009,8 @@ def _create_featured_media_test_page(qtbot):
     checkboxes[0].setChecked(True)
 
     # Simulate the state after remote posts have finished loading.
-    page._loaded_remote_posts_account = account
-    page._loaded_remote_posts = (remote_post,)
+    page._remote_posts._loaded_remote_posts_account = account
+    page._remote_posts._loaded_remote_posts = (remote_post,)
 
     page.remote_posts_panel.show_posts((remote_post,))
     page.remote_posts_panel.posts_list.setCurrentRow(0)
@@ -3024,13 +3025,13 @@ def _open_test_media_dialog(page, account):
     page._remote_media_dialog = dialog
     page._remote_media_loading_account = account
     page._remote_media_loading_generation = (
-        page._remote_posts_generation
+        page._remote_posts._remote_posts_generation
     )
     page._remote_media_loading_shutting_down = False
 
     selected_row = page.remote_posts_panel.posts_list.currentRow()
     page._remote_media_selected_post_id = (
-        page._loaded_remote_posts[selected_row].remote_id
+        page._remote_posts._loaded_remote_posts[selected_row].remote_id
     )
 
     dialog.finished.connect(page._on_remote_media_dialog_finished)
@@ -3229,12 +3230,12 @@ def test_media_selection_does_not_apply_to_different_post(qtbot):
             featured_media_id=555,
         )
 
-        page._loaded_remote_posts = (
-            page._loaded_remote_posts[0],
+        page._remote_posts._loaded_remote_posts = (
+            page._remote_posts._loaded_remote_posts[0],
             second_post,
         )
 
-        page.remote_posts_panel.show_posts(page._loaded_remote_posts)
+        page.remote_posts_panel.show_posts(page._remote_posts._loaded_remote_posts)
         page.remote_posts_panel.posts_list.setCurrentRow(1)
 
         dialog.accept()
@@ -3422,8 +3423,8 @@ def test_remote_post_update_error_ignores_previous_account(qtbot):
         page._remote_post_updating_account = account
 
         # Simulate switching away from the account that started the save.
-        page._loaded_remote_posts_account = None
-        page._loaded_remote_posts = ()
+        page._remote_posts._loaded_remote_posts_account = None
+        page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
         original_status = page.remote_posts_panel.status_label.text()
@@ -3450,8 +3451,8 @@ def test_remote_post_update_success_does_not_refresh_previous_account(
 
     refresh_calls = []
     monkeypatch.setattr(
-        page,
-        "_refresh_remote_posts",
+        page._remote_posts,
+        "refresh",
         lambda: refresh_calls.append(True),
     )
 
@@ -3460,8 +3461,8 @@ def test_remote_post_update_success_does_not_refresh_previous_account(
         page._remote_post_update_succeeded = True
 
         # The active account has changed before the update completes.
-        page._loaded_remote_posts_account = None
-        page._loaded_remote_posts = ()
+        page._remote_posts._loaded_remote_posts_account = None
+        page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
         page._on_remote_post_update_finished()
@@ -3494,8 +3495,8 @@ def test_remote_post_update_failure_does_not_restore_new_account_editor(
         page._remote_post_update_succeeded = False
 
         # The previous save finishes after its account was deselected.
-        page._loaded_remote_posts_account = None
-        page._loaded_remote_posts = ()
+        page._remote_posts._loaded_remote_posts_account = None
+        page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
         page._on_remote_post_update_finished()
@@ -3517,8 +3518,8 @@ def test_remote_post_update_success_ignores_reselected_same_account(
 
     refresh_calls = []
     monkeypatch.setattr(
-        page,
-        "_refresh_remote_posts",
+        page._remote_posts,
+        "refresh",
         lambda: refresh_calls.append(True),
     )
 
@@ -3526,19 +3527,19 @@ def test_remote_post_update_success_ignores_reselected_same_account(
         # An update started in the original account session.
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
         page._remote_post_update_succeeded = True
 
         # Switching away invalidates the original session.
-        page._remote_posts_generation += 1
-        page._loaded_remote_posts_account = None
-        page._loaded_remote_posts = ()
+        page._remote_posts._remote_posts_generation += 1
+        page._remote_posts._loaded_remote_posts_account = None
+        page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
         # The user returns to the same account.
-        page._remote_posts_generation += 1
-        page._loaded_remote_posts_account = account
+        page._remote_posts._remote_posts_generation += 1
+        page._remote_posts._loaded_remote_posts_account = account
 
         page._on_remote_post_update_finished()
 
@@ -3569,18 +3570,18 @@ def test_remote_post_update_error_ignores_reselected_same_account(
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         # Leave the original session.
-        page._remote_posts_generation += 1
-        page._loaded_remote_posts_account = None
-        page._loaded_remote_posts = ()
+        page._remote_posts._remote_posts_generation += 1
+        page._remote_posts._loaded_remote_posts_account = None
+        page._remote_posts._loaded_remote_posts = ()
         page.remote_posts_panel.show_empty()
 
         # Return to the same account in a different session.
-        page._remote_posts_generation += 1
-        page._loaded_remote_posts_account = account
+        page._remote_posts._remote_posts_generation += 1
+        page._remote_posts._loaded_remote_posts_account = account
 
         original_status = (
             page.remote_posts_panel.status_label.text()
@@ -3609,8 +3610,8 @@ def test_remote_post_update_success_accepts_current_generation(
     refresh_calls = []
 
     monkeypatch.setattr(
-        page,
-        "_refresh_remote_posts",
+        page._remote_posts,
+        "refresh",
         lambda: refresh_calls.append(True),
     )
 
@@ -3620,7 +3621,7 @@ def test_remote_post_update_success_accepts_current_generation(
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
         page._remote_post_update_succeeded = True
 
@@ -3664,7 +3665,7 @@ def test_remote_post_update_error_accepts_current_generation(
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         page._on_remote_post_update_error(
@@ -3703,7 +3704,7 @@ def test_remote_post_update_failure_accepts_current_generation(
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
         page._remote_post_update_succeeded = False
 
@@ -3743,21 +3744,21 @@ def test_remote_posts_loading_ignores_reselected_same_account(
 
     try:
         # The original request started for account A.
-        page._remote_post_loading_account = account
-        original_generation = page._remote_posts_generation
+        page._remote_posts._remote_post_loading_account = account
+        original_generation = page._remote_posts._remote_posts_generation
 
         # Simulate leaving A and returning to A.
-        page._remote_posts_generation += 2
-        page._pending_remote_post_account = None
+        page._remote_posts._remote_posts_generation += 2
+        page._remote_posts._pending_remote_post_account = None
 
         # The selected account is A again, but this response
         # belongs to the earlier generation.
-        page._remote_post_loading_generation = original_generation
+        page._remote_posts._remote_post_loading_generation = original_generation
 
-        page._on_remote_posts_loaded(stale_posts)
+        page._remote_posts._on_remote_posts_loaded(stale_posts)
 
         assert displayed_posts == []
-        assert page._loaded_remote_posts != stale_posts
+        assert page._remote_posts._loaded_remote_posts != stale_posts
     finally:
         page.shutdown()
 
@@ -3787,17 +3788,17 @@ def test_remote_posts_loading_accepts_current_generation(
     )
 
     try:
-        page._remote_post_loading_account = account
-        page._remote_post_loading_generation = (
-            page._remote_posts_generation
+        page._remote_posts._remote_post_loading_account = account
+        page._remote_posts._remote_post_loading_generation = (
+            page._remote_posts._remote_posts_generation
         )
-        page._pending_remote_post_account = None
+        page._remote_posts._pending_remote_post_account = None
 
-        page._on_remote_posts_loaded(posts)
+        page._remote_posts._on_remote_posts_loaded(posts)
 
         assert displayed_posts == [posts]
-        assert page._loaded_remote_posts == posts
-        assert page._loaded_remote_posts_account == account
+        assert page._remote_posts._loaded_remote_posts == posts
+        assert page._remote_posts._loaded_remote_posts_account == account
     finally:
         page.shutdown()
 
@@ -3820,13 +3821,13 @@ def test_remote_posts_loading_error_accepts_current_generation(
     page.notification_requested.connect(received.append)
 
     try:
-        page._remote_post_loading_account = account
-        page._remote_post_loading_generation = (
-            page._remote_posts_generation
+        page._remote_posts._remote_post_loading_account = account
+        page._remote_posts._remote_post_loading_generation = (
+            page._remote_posts._remote_posts_generation
         )
-        page._pending_remote_post_account = None
+        page._remote_posts._pending_remote_post_account = None
 
-        page._on_remote_posts_error("WordPress request failed")
+        page._remote_posts._on_remote_posts_error("WordPress request failed")
 
         assert errors == ["WordPress posts could not be retrieved."]
     finally:
@@ -3850,21 +3851,21 @@ def test_remote_posts_loading_finished_clears_generation(
 
     next_load_calls = []
     monkeypatch.setattr(
-        page,
+        page._remote_posts,
         "_start_remote_post_loading",
         lambda: next_load_calls.append(True),
     )
 
     try:
-        page._remote_post_loading_account = account
-        page._remote_post_loading_generation = (
-            page._remote_posts_generation
+        page._remote_posts._remote_post_loading_account = account
+        page._remote_posts._remote_post_loading_generation = (
+            page._remote_posts._remote_posts_generation
         )
 
-        page._on_remote_post_loading_finished()
+        page._remote_posts._on_remote_post_loading_finished()
 
-        assert page._remote_post_loading_account is None
-        assert page._remote_post_loading_generation is None
+        assert page._remote_posts._remote_post_loading_account is None
+        assert page._remote_posts._remote_post_loading_generation is None
         assert next_load_calls == [True]
     finally:
         page.shutdown()
@@ -4076,13 +4077,13 @@ def test_remote_media_loading_ignores_reselected_same_account(
 
     try:
         # Media loading started during the original A session.
-        original_generation = page._remote_posts_generation
+        original_generation = page._remote_posts._remote_posts_generation
         page._remote_media_loading_generation = original_generation
 
         # Simulate leaving A and returning to A.
         # The account and post IDs are the same, but the
         # original media request belongs to an older session.
-        page._remote_posts_generation += 2
+        page._remote_posts._remote_posts_generation += 2
 
         page._on_remote_media_loaded(())
 
@@ -4108,7 +4109,7 @@ def test_remote_media_loading_accepts_current_generation(
 
     try:
         assert page._remote_media_loading_generation == (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         page._on_remote_media_loaded(())
@@ -4127,7 +4128,7 @@ def test_remote_media_error_accepts_current_generation(qtbot):
 
     try:
         assert page._remote_media_loading_generation == (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         page._on_remote_media_error("WordPress media request failed")
@@ -4154,7 +4155,7 @@ def test_remote_media_dialog_finished_clears_generation(qtbot):
 
     try:
         assert page._remote_media_loading_generation == (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         page._on_remote_media_dialog_finished(0)
@@ -4175,7 +4176,7 @@ def test_remote_media_loading_finished_preserves_open_dialog_state(qtbot):
         original_generation = page._remote_media_loading_generation
         original_post_id = page._remote_media_selected_post_id
 
-        assert original_generation == page._remote_posts_generation
+        assert original_generation == page._remote_posts._remote_posts_generation
         assert page._remote_media_loading_account == account
 
         page._on_remote_media_loading_finished()
@@ -4329,7 +4330,7 @@ def test_remote_media_picker_state_cleared_before_reopening(qtbot):
         assert page._remote_media_dialog is new_dialog
         assert page._remote_media_loading_account == account
         assert page._remote_media_loading_generation == (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
     finally:
         page.shutdown()
@@ -6419,7 +6420,6 @@ def test_wordpress_category_editing_stays_disabled_during_shutdown():
 
 def test_remote_post_loading_error_revokes_category_editing():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     page._is_current_remote_post_account.return_value = True
@@ -6427,24 +6427,23 @@ def test_remote_post_loading_error_revokes_category_editing():
     page._loaded_remote_posts_account = object()
     page._remote_posts_error = None
 
-    PostsPage._on_remote_posts_error(
+    RemotePostsCoordinator._on_remote_posts_error(
         page, "WordPress connection failed"
     )
 
     assert page._loaded_remote_posts == ()
     assert page._loaded_remote_posts_account is None
     assert page._remote_posts_error == "WordPress posts could not be retrieved."
-    page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
+    page._remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
-    page.remote_posts_panel.show_error.assert_called_once_with(
+    page._remote_posts_panel.show_error.assert_called_once_with(
         'WordPress posts could not be retrieved.'
     )
 
 
 def test_stale_post_loading_error_does_not_clear_new_account():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     page._is_current_remote_post_account.return_value = False
@@ -6453,14 +6452,14 @@ def test_stale_post_loading_error_does_not_clear_new_account():
     page._loaded_remote_posts_account = account
     page._loaded_remote_posts = posts
 
-    PostsPage._on_remote_posts_error(
+    RemotePostsCoordinator._on_remote_posts_error(
         page, "Old account request failed"
     )
 
     assert page._loaded_remote_posts_account is account
     assert page._loaded_remote_posts is posts
-    page.remote_posts_panel.show_error.assert_not_called()
-    page.remote_posts_panel.set_remote_categories_editable.assert_not_called()
+    page._remote_posts_panel.show_error.assert_not_called()
+    page._remote_posts_panel.set_remote_categories_editable.assert_not_called()
 
 
 def test_failed_post_update_resynchronizes_category_editing():
@@ -6473,15 +6472,15 @@ def test_failed_post_update_resynchronizes_category_editing():
     page._remote_post_updating_shutting_down = False
     page._remote_post_updating_account = account
     page._remote_post_updating_generation = 4
-    page._remote_posts_generation = 4
-    page._loaded_remote_posts_account = account
+    page._remote_posts.generation = 4
+    page._remote_posts.loaded_account = account
     page._remote_post_update_succeeded = False
 
     PostsPage._on_remote_post_update_finished(page)
 
     page._wordpress_categories.sync_editing.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_called_once_with()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
 
 def test_stale_post_update_does_not_restore_category_editing():
@@ -6493,15 +6492,15 @@ def test_stale_post_update_does_not_restore_category_editing():
     page._remote_post_updating_shutting_down = False
     page._remote_post_updating_account = object()
     page._remote_post_updating_generation = 3
-    page._remote_posts_generation = 4
-    page._loaded_remote_posts_account = object()
+    page._remote_posts.generation = 4
+    page._remote_posts.loaded_account = object()
     page._remote_post_update_succeeded = False
 
     PostsPage._on_remote_post_update_finished(page)
 
     page._wordpress_categories.sync_editing.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
 
 def test_category_refresh_during_save_keeps_editing_disabled():
@@ -6720,7 +6719,7 @@ def test_post_operation_notification_is_credential_safe(qtbot):
     try:
         page._remote_post_updating_account = account
         page._remote_post_updating_generation = (
-            page._remote_posts_generation
+            page._remote_posts._remote_posts_generation
         )
 
         page._on_remote_post_update_error(

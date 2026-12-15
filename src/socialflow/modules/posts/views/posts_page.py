@@ -54,8 +54,8 @@ from socialflow.modules.posts.services.build_retry_request import (
 from socialflow.modules.posts.controllers.available_tags_coordinator import (
     AvailableTagsCoordinator,
 )
-from socialflow.modules.posts.controllers.remote_post_loading_controller import (
-    RemotePostLoadingController,
+from socialflow.modules.posts.controllers.remote_posts_coordinator import (
+    RemotePostsCoordinator,
 )
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.posts.services.update_remote_post import (
@@ -242,14 +242,6 @@ class PostsPage(QWidget):
         self._last_publish_results: tuple[PublishResult, ...] = ()
         self._list_accounts = list_accounts
         self._list_recent_publications = list_recent_publications
-        self._remote_post_loading_controller = (
-            RemotePostLoadingController(
-                list_remote_posts=list_remote_posts,
-                parent=self,
-            )
-            if list_remote_posts is not None
-            else None
-        )
         self._remote_post_updating_controller = (
             RemotePostUpdatingController(
                 update_remote_post=update_remote_post,
@@ -325,7 +317,6 @@ class PostsPage(QWidget):
         self._remote_post_trashing_generation: int | None = None
         self._remote_post_trashing_succeeded = False
 
-        self._remote_posts_generation = 0
         if self._remote_post_trashing_controller is not None:
             self._remote_post_trashing_controller.post_trashed.connect(
                 self._on_remote_post_trashed
@@ -349,23 +340,6 @@ class PostsPage(QWidget):
             )
             self._remote_post_updating_controller.finished.connect(
                 self._on_remote_post_update_finished
-            )
-        self._remote_post_loading_account: Account | None = None
-        self._remote_post_loading_generation: int | None = None
-        self._pending_remote_post_account: Account | None = None
-        self._remote_post_loading_shutting_down = False
-        self._loaded_remote_posts: tuple[RemotePost, ...] = ()
-        self._loaded_remote_posts_account: Account | None = None
-        self._remote_posts_error: str | None = None
-        if self._remote_post_loading_controller is not None:
-            self._remote_post_loading_controller.posts_ready.connect(
-                self._on_remote_posts_loaded
-            )
-            self._remote_post_loading_controller.error_occurred.connect(
-                self._on_remote_posts_error
-            )
-            self._remote_post_loading_controller.finished.connect(
-                self._on_remote_post_loading_finished
             )
 
         self.post_editor = PostEditor(self)
@@ -415,6 +389,21 @@ class PostsPage(QWidget):
         self.remote_posts_panel.save_with_title_requested.connect(
             self._handle_remote_post_save_with_title
         )
+        self._remote_posts = RemotePostsCoordinator(
+            list_remote_posts=list_remote_posts,
+            selected_accounts=(
+                lambda: self.post_editor.selected_accounts()
+            ),
+            remote_posts_panel=self.remote_posts_panel,
+            sync_category_editing=(
+                lambda: self._wordpress_categories.sync_editing()
+            ),
+            notify=lambda severity, title, message: (
+                self._notify_post_operation(severity, title, message)
+            ),
+            parent=self,
+        )
+
         self._wordpress_categories = WordPressCategoryCoordinator(
             list_remote_categories=list_remote_categories,
             wordpress_category_creation_controller=(
@@ -427,13 +416,13 @@ class PostsPage(QWidget):
             add_category_button=self.post_editor.add_category_button,
             remote_posts_panel=self.remote_posts_panel,
             get_loaded_remote_posts_account=(
-                lambda: self._loaded_remote_posts_account
+                lambda: self._remote_posts.loaded_account
             ),
             get_remote_post_updating_account=(
                 lambda: self._remote_post_updating_account
             ),
             is_remote_post_loading_shutting_down=(
-                lambda: self._remote_post_loading_shutting_down
+                lambda: self._remote_posts.is_shutting_down
             ),
             notify_post_operation=(
                 lambda *args: self._notify_post_operation(*args)
@@ -529,7 +518,7 @@ class PostsPage(QWidget):
             self._refresh_recent_posts
         )
         self.post_editor.account_selection_changed.connect(
-            self._refresh_remote_posts
+            self._remote_posts.refresh
         )
         self.post_editor.account_selection_changed.connect(
             self._refresh_trashed_posts
@@ -613,113 +602,6 @@ class PostsPage(QWidget):
             None,
         )
 
-
-    def _refresh_remote_posts(self) -> None:
-        """Queue retrieval for the first selected WordPress account."""
-        if self._remote_post_loading_shutting_down:
-            return
-
-        controller = self._remote_post_loading_controller
-        if controller is None:
-            return
-
-        self._remote_posts_generation += 1
-        account = next(
-            (
-                selected
-                for selected in self.post_editor.selected_accounts()
-                if selected.destination == PublishingDestination.WORDPRESS
-            ),
-            None,
-        )
-
-        self._loaded_remote_posts = ()
-        self._loaded_remote_posts_account = None
-        self.remote_posts_panel.set_remote_categories_editable(False)
-        self._remote_posts_error = None
-        self._pending_remote_post_account = account
-        if account is None:
-            self.remote_posts_panel.show_empty()
-        else:
-            self.remote_posts_panel.show_loading()
-        self._start_remote_post_loading()
-
-    def _start_remote_post_loading(self) -> None:
-        """Start the latest queued request once the controller is idle."""
-        controller = self._remote_post_loading_controller
-        if (
-            controller is None
-            or self._remote_post_loading_shutting_down
-            or controller.is_running
-        ):
-            return
-
-        account = self._pending_remote_post_account
-        self._pending_remote_post_account = None
-        if account is None:
-            return
-
-        self._remote_post_loading_account = account
-        self._remote_post_loading_generation = (
-            self._remote_posts_generation
-        )
-        controller.start(account)
-
-    def _is_current_remote_post_account(self) -> bool:
-        """Check whether the in-flight request still matches selection."""
-        account = self._remote_post_loading_account
-        if account is None or self._remote_post_loading_shutting_down:
-            return False
-
-        selected = next(
-            (
-                item
-                for item in self.post_editor.selected_accounts()
-                if item.destination == PublishingDestination.WORDPRESS
-            ),
-            None,
-        )
-        return (
-                account == selected
-                and self._pending_remote_post_account is None
-                and self._remote_post_loading_generation
-                == self._remote_posts_generation
-        )
-
-    def _on_remote_posts_loaded(self, posts: tuple) -> None:
-        """Display remote posts for the currently selected account."""
-        if not self._is_current_remote_post_account():
-            return
-
-        self._loaded_remote_posts = posts
-        self._loaded_remote_posts_account = (
-            self._remote_post_loading_account
-        )
-        self.remote_posts_panel.show_posts(posts)
-        self._wordpress_categories.sync_editing()
-
-    def _on_remote_posts_error(self, _message: str) -> None:
-        """Display remote retrieval errors."""
-        if not self._is_current_remote_post_account():
-            return
-
-        self._loaded_remote_posts = ()
-        self._loaded_remote_posts_account = None
-        self._remote_posts_error = "WordPress posts could not be retrieved."
-        self.remote_posts_panel.set_remote_categories_editable(False)
-        self.remote_posts_panel.show_error(self._remote_posts_error)
-        self._notify_post_operation(
-            NotificationSeverity.ERROR,
-            'Post retrieval failed',
-            'WordPress posts could not be retrieved.',
-        )
-
-
-    def _on_remote_post_loading_finished(self) -> None:
-        """Process the latest request after worker thread cleanup."""
-        self._remote_post_loading_account = None
-        self._remote_post_loading_generation = None
-        self._start_remote_post_loading()
 
     def _refresh_trashed_posts(self) -> None:
         """Queue Trash retrieval for the selected WordPress account."""
@@ -993,7 +875,7 @@ class PostsPage(QWidget):
 
         if succeeded:
             self._refresh_trashed_posts()
-            self._refresh_remote_posts()
+            self._remote_posts.refresh()
             self._notify_post_operation(
                 NotificationSeverity.SUCCESS,
                 'Post restored',
@@ -1018,7 +900,7 @@ class PostsPage(QWidget):
 
         if (
             account is None
-            or account != self._loaded_remote_posts_account
+            or account != self._remote_posts.loaded_account
             or not self.remote_posts_panel.browse_media_button.isEnabled()
         ):
             return
@@ -1029,13 +911,13 @@ class PostsPage(QWidget):
         self._remote_media_dialog = dialog
         self._remote_media_loading_account = account
         self._remote_media_loading_generation = (
-            self._remote_posts_generation
+            self._remote_posts.generation
         )
 
         selected_row = self.remote_posts_panel.posts_list.currentRow()
         self._remote_media_selected_post_id = (
-            self._loaded_remote_posts[selected_row].remote_id
-            if 0 <= selected_row < len(self._loaded_remote_posts)
+            self._remote_posts.loaded_posts[selected_row].remote_id
+            if 0 <= selected_row < len(self._remote_posts.loaded_posts)
             else None
         )
 
@@ -1051,11 +933,11 @@ class PostsPage(QWidget):
                 and self._remote_media_dialog is not None
                 and self._remote_media_loading_account is not None
                 and self._remote_media_loading_account
-                == self._loaded_remote_posts_account
+                == self._remote_posts.loaded_account
                 and self._remote_media_loading_account
                 == self._selected_wordpress_account()
                 and self._remote_media_loading_generation
-                == self._remote_posts_generation
+                == self._remote_posts.generation
         )
 
     def _on_remote_media_loaded(self, media: tuple) -> None:
@@ -1098,8 +980,8 @@ class PostsPage(QWidget):
         selected_row = self.remote_posts_panel.posts_list.currentRow()
 
         current_post_id = (
-            self._loaded_remote_posts[selected_row].remote_id
-            if 0 <= selected_row < len(self._loaded_remote_posts)
+            self._remote_posts.loaded_posts[selected_row].remote_id
+            if 0 <= selected_row < len(self._remote_posts.loaded_posts)
             else None
         )
 
@@ -1177,14 +1059,14 @@ class PostsPage(QWidget):
 
         if (
                 account is None
-                or account != self._loaded_remote_posts_account
+                or account != self._remote_posts.loaded_account
         ):
             self.remote_posts_panel.restore_editing()
             return
 
         if not any(
                 post.remote_id == remote_id
-                for post in self._loaded_remote_posts
+                for post in self._remote_posts.loaded_posts
         ):
             self.remote_posts_panel.restore_editing()
             return
@@ -1204,7 +1086,7 @@ class PostsPage(QWidget):
 
         self._remote_post_updating_account = account
         self._remote_post_updating_generation = (
-            self._remote_posts_generation
+            self._remote_posts.generation
         )
         self._remote_post_update_succeeded = False
         self.remote_posts_panel.save_button.setEnabled(False)
@@ -1556,16 +1438,16 @@ class PostsPage(QWidget):
 
         if (
             account is None
-            or account != self._loaded_remote_posts_account
+            or account != self._remote_posts.loaded_account
         ):
             return
 
         row = self.remote_posts_panel.posts_list.currentRow()
 
-        if not 0 <= row < len(self._loaded_remote_posts):
+        if not 0 <= row < len(self._remote_posts.loaded_posts):
             return
 
-        post = self._loaded_remote_posts[row]
+        post = self._remote_posts.loaded_posts[row]
 
         if post.remote_id != remote_id:
             return
@@ -1608,16 +1490,16 @@ class PostsPage(QWidget):
                 and restore_controller.is_running
             )
                 or account != self._selected_wordpress_account()
-            or account != self._loaded_remote_posts_account
+            or account != self._remote_posts.loaded_account
             or self.remote_posts_panel.posts_list.currentRow() != row
-            or row >= len(self._loaded_remote_posts)
-            or self._loaded_remote_posts[row].remote_id != remote_id
+            or row >= len(self._remote_posts.loaded_posts)
+            or self._remote_posts.loaded_posts[row].remote_id != remote_id
         ):
             return
 
         self._remote_post_trashing_account = account
         self._remote_post_trashing_generation = (
-            self._remote_posts_generation
+            self._remote_posts.generation
         )
         self._remote_post_trashing_succeeded = False
 
@@ -1643,9 +1525,9 @@ class PostsPage(QWidget):
 
         if (
             self._remote_post_trashing_account
-            != self._loaded_remote_posts_account
+            != self._remote_posts.loaded_account
             or self._remote_post_trashing_generation
-            != self._remote_posts_generation
+            != self._remote_posts.generation
         ):
             return
 
@@ -1673,8 +1555,8 @@ class PostsPage(QWidget):
 
         if (
             account is None
-            or account != self._loaded_remote_posts_account
-            or generation != self._remote_posts_generation
+            or account != self._remote_posts.loaded_account
+            or generation != self._remote_posts.generation
         ):
             return
 
@@ -1682,7 +1564,7 @@ class PostsPage(QWidget):
             self.remote_posts_panel.status_label.setText(
                 "WordPress post moved to Trash successfully."
             )
-            self._refresh_remote_posts()
+            self._remote_posts.refresh()
             self._refresh_trashed_posts()
             self._notify_post_operation(
                 NotificationSeverity.SUCCESS,
@@ -1712,9 +1594,9 @@ class PostsPage(QWidget):
 
         if (
                 account is None
-                or account != self._loaded_remote_posts_account
+                or account != self._remote_posts.loaded_account
                 or self._remote_post_updating_generation
-                != self._remote_posts_generation
+                != self._remote_posts.generation
         ):
             return
 
@@ -1743,8 +1625,8 @@ class PostsPage(QWidget):
 
         if (
                 account is None
-                or account != self._loaded_remote_posts_account
-                or generation != self._remote_posts_generation
+                or account != self._remote_posts.loaded_account
+                or generation != self._remote_posts.generation
         ):
             return
 
@@ -1752,7 +1634,7 @@ class PostsPage(QWidget):
             self.remote_posts_panel.status_label.setText(
                 "WordPress post updated successfully."
             )
-            self._refresh_remote_posts()
+            self._remote_posts.refresh()
             self._notify_post_operation(
                 NotificationSeverity.SUCCESS,
                 'Post updated',
@@ -2357,12 +2239,11 @@ class PostsPage(QWidget):
         """Stop background operations without restarting queued work."""
         self._available_tags.prepare_shutdown()
 
-        self._remote_post_loading_shutting_down = True
+        self._remote_posts.prepare_shutdown()
         self._remote_post_updating_shutting_down = True
         self._remote_post_trashing_shutting_down = True
         self._remote_trashed_post_loading_shutting_down = True
         self._remote_post_restoring_shutting_down = True
-        self._pending_remote_post_account = None
         self._pending_trashed_post_account = None
 
         self._remote_media_loading_shutting_down = True
@@ -2382,8 +2263,7 @@ class PostsPage(QWidget):
         if self._remote_media_loading_controller is not None:
             self._remote_media_loading_controller.shutdown()
 
-        if self._remote_post_loading_controller is not None:
-            self._remote_post_loading_controller.shutdown()
+        self._remote_posts.shutdown()
 
         if self._remote_post_updating_controller is not None:
             self._remote_post_updating_controller.shutdown()

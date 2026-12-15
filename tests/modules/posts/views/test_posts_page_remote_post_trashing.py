@@ -32,9 +32,9 @@ def make_trash_page():
     page._remote_post_trashing_generation = None
     page._remote_post_trashing_succeeded = False
 
-    page._remote_posts_generation = 3
-    page._loaded_remote_posts_account = account
-    page._loaded_remote_posts = (post,)
+    page._remote_posts.generation = 3
+    page._remote_posts.loaded_account = account
+    page._remote_posts.loaded_posts = (post,)
 
     # noinspection PyProtectedMember
     page._selected_wordpress_account.return_value = account
@@ -167,7 +167,7 @@ def test_successful_trash_refreshes_remote_posts():
 
     PostsPage._on_remote_post_trash_finished(page)
 
-    page._refresh_remote_posts.assert_called_once_with()
+    page._remote_posts.refresh.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_not_called()
 
     assert page._remote_post_trashing_account is None
@@ -188,7 +188,7 @@ def test_failed_trash_restores_editing_without_refresh():
         "The WordPress post could not be moved to Trash."
     )
     page.remote_posts_panel.restore_editing.assert_called_once_with()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
 
 def test_trash_completion_ignores_stale_account():
@@ -197,11 +197,11 @@ def test_trash_completion_ignores_stale_account():
     page._remote_post_trashing_account = account
     page._remote_post_trashing_generation = 3
     page._remote_post_trashing_succeeded = True
-    page._loaded_remote_posts_account = Mock()
+    page._remote_posts.loaded_account = Mock()
 
     PostsPage._on_remote_post_trash_finished(page)
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
 
 
@@ -214,7 +214,7 @@ def test_trash_completion_ignores_stale_generation():
 
     PostsPage._on_remote_post_trash_finished(page)
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
 
 
@@ -230,7 +230,7 @@ def test_trash_callbacks_ignored_during_shutdown():
     PostsPage._on_remote_post_trash_finished(page)
 
     assert page._remote_post_trashing_succeeded is False
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
     page.remote_posts_panel.status_label.setText.assert_not_called()
 
@@ -263,7 +263,7 @@ def test_trash_error_ignored_after_account_switch():
     page._remote_post_trashing_generation = 3
 
     # The user selected a different WordPress account.
-    page._loaded_remote_posts_account = Mock()
+    page._remote_posts.loaded_account = Mock()
 
     PostsPage._on_remote_post_trash_error(
         page,
@@ -282,6 +282,6 @@ def test_successful_trash_refreshes_both_post_lists():
 
     PostsPage._on_remote_post_trash_finished(page)
 
-    page._refresh_remote_posts.assert_called_once_with()
+    page._remote_posts.refresh.assert_called_once_with()
     page._refresh_trashed_posts.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_not_called()

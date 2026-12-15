@@ -202,7 +202,7 @@ def test_restore_success_refreshes_both_post_lists():
     PostsPage._on_remote_post_restore_finished(page)
 
     page._refresh_trashed_posts.assert_called_once_with()
-    page._refresh_remote_posts.assert_called_once_with()
+    page._remote_posts.refresh.assert_called_once_with()
     assert page._remote_post_restoring_account is None
     assert page._remote_post_restoring_generation is None
     assert page._remote_post_restoring_succeeded is False
@@ -224,7 +224,7 @@ def test_restore_failure_does_not_refresh_lists():
         page.remote_trashed_posts_panel.status_label.setText.call_args.args[0]
     )
     page._refresh_trashed_posts.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_trashed_posts_panel.set_restoring.assert_called_with(False)
 
 
@@ -238,7 +238,7 @@ def test_stale_restore_completion_does_not_refresh():
     PostsPage._on_remote_post_restore_finished(page)
 
     page._refresh_trashed_posts.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_trashed_posts_panel.set_restoring.assert_called_with(False)
 
 
@@ -253,7 +253,7 @@ def test_restore_ignored_during_shutdown():
     controller.start.assert_not_called()
     assert page._remote_post_restoring_succeeded is False
     page._refresh_trashed_posts.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
 
 def test_stale_restore_completion_does_not_unlock_unloaded_trash():
@@ -271,7 +271,7 @@ def test_stale_restore_completion_does_not_unlock_unloaded_trash():
 
     page.remote_trashed_posts_panel.set_restoring.assert_not_called()
     page._refresh_trashed_posts.assert_not_called()
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
 
     assert page._remote_post_restoring_account is None
     assert page._remote_post_restoring_generation is None

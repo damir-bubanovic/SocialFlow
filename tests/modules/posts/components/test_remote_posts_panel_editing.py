@@ -374,10 +374,10 @@ def test_successful_remote_post_update_refreshes_posts():
     account = Mock()
 
     page._remote_post_updating_shutting_down = False
-    page._remote_posts_generation = 1
+    page._remote_posts.generation = 1
     page._remote_post_updating_generation = 1
     page._remote_post_updating_account = account
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_account = account
     page._remote_post_update_succeeded = True
 
     PostsPage._on_remote_post_update_finished(page)
@@ -389,7 +389,7 @@ def test_successful_remote_post_update_refreshes_posts():
     page.remote_posts_panel.status_label.setText.assert_called_once_with(
         "WordPress post updated successfully."
     )
-    page._refresh_remote_posts.assert_called_once_with()
+    page._remote_posts.refresh.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_not_called()
 
 
@@ -399,10 +399,10 @@ def test_failed_remote_post_update_restores_editing():
     account = Mock()
 
     page._remote_post_updating_shutting_down = False
-    page._remote_posts_generation = 1
+    page._remote_posts.generation = 1
     page._remote_post_updating_generation = 1
     page._remote_post_updating_account = account
-    page._loaded_remote_posts_account = account
+    page._remote_posts.loaded_account = account
     page._remote_post_update_succeeded = False
 
     PostsPage._on_remote_post_update_finished(page)
@@ -411,7 +411,7 @@ def test_failed_remote_post_update_restores_editing():
     assert page._remote_post_updating_account is None
     assert page._remote_post_update_succeeded is False
 
-    page._refresh_remote_posts.assert_not_called()
+    page._remote_posts.refresh.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_called_once_with()
 
 
