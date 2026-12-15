@@ -3,6 +3,9 @@ from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 from socialflow.application.composition.credential_composition import (
     build_credential_composition,
 )
+from socialflow.application.composition.storage_composition import (
+    build_storage_composition,
+)
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.services.add_account import AddAccount
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
@@ -25,9 +28,6 @@ from socialflow.modules.posts.services.image_preparation_service import (
 )
 from socialflow.modules.posts.services.image_profile_provider import (
     ImageProfileProvider,
-)
-from socialflow.modules.posts.services.list_recent_publications import (
-    ListRecentPublications,
 )
 from socialflow.modules.posts.services.list_remote_posts import (
     ListRemotePosts,
@@ -73,21 +73,14 @@ from socialflow.modules.wordpress.api.urllib_wordpress_tag_client import (
 from socialflow.core.destination import (
     PublishingDestination,
 )
-from socialflow.modules.accounts.repositories.json_account_repository import (
-    JsonAccountRepository,
-)
 from socialflow.ui.credential_revision_bridge import (
     CredentialRevisionBridge,
-)
-from socialflow.modules.posts.repositories.json_publication_repository import (
-    JsonPublicationRepository,
 )
 from socialflow.modules.posts.services.uuid_publication_id_generator import (
     UuidPublicationIdGenerator,
 )
 from socialflow.infrastructure.storage.app_paths import AppPaths
 from socialflow.infrastructure.storage.data_directory import data_directory
-from socialflow.infrastructure.time.system_clock import SystemClock
 from socialflow.modules.wordpress.auth.wordpress_connection_verifier_factory import (
     WordPressConnectionVerifierFactory,
 )
@@ -188,9 +181,6 @@ from socialflow.modules.accounts.services.remove_account_with_credential_cleanup
 from socialflow.modules.posts.services.publication_operation_snapshot import (
     PublicationOperationSnapshot,
 )
-from socialflow.modules.posts.repositories.publication_history_startup_error import (
-    PublicationHistoryStartupError,
-)
 
 
 class MainContent(QWidget):
@@ -275,24 +265,11 @@ class MainContent(QWidget):
         )
 
         # Persistent application storage.
-        account_repository = JsonAccountRepository(
-            paths.accounts_file
-        )
-
-        publication_repository = JsonPublicationRepository(
-            paths.publications_file,
-            account_repository=account_repository,
-        )
-        try:
-            publication_repository.migrate_legacy_records()
-        except (ValueError, OSError) as error:
-            raise PublicationHistoryStartupError() from error
-
-        list_recent_publications = ListRecentPublications(
-            publication_repository
-        )
-
-        clock = SystemClock()
+        storage = build_storage_composition(paths)
+        account_repository = storage.account_repository
+        publication_repository = storage.publication_repository
+        list_recent_publications = storage.list_recent_publications
+        clock = storage.clock
 
         # Account management services.
         add_account = AddAccount(account_repository)
