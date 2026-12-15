@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — December 4, 2026:** Phase 25.9D-3 complete. Facebook-assisted single-image Instagram publishing, identity-bound Instagram credentials, publication outcome safety and image validation/profile hardening are implemented and covered by offline tests. Branch `feature/instagram-integration`, pushed code commit `d3635b3bd6ac339be7356a09e28ce41a24fd41bc`; developer-reported full regression **5,719 passed in 15.27s**, clean diff and matching local/remote hashes. Next planned phase: 25.9D-4A (image processing and conversion inventory). Live end-to-end verification remains pending. Earlier dated sections are historical; the December 4 section below supersedes their status, defaults and next-step instructions.
+> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2151,7 +2151,7 @@ and the working tree was clean. Phase 25.7 has not begun.
 
 **Consequences:** Invalid inputs fail early and consistently; no new arbitrary platform file-size limits. Python 3.12 warning-filter concurrency, mutable source paths, direct processing and output ownership remain audit items. No guarantee of full animated-frame validation.
 
-## December 4, 2026 — Verified Decision Handoff
+## December 4, 2026 — Verified Decision Handoff (Historical — superseded by December 15)
 
 ### Verified checkpoint
 
@@ -2193,3 +2193,87 @@ and the working tree was clean. Phase 25.7 has not begun.
 | 25.9H | Live-testing preparation, followed by controlled live verification and corrections |
 
 Do not expand the release scope before completing the agreed work. Live WordPress, Facebook and Instagram verification is planned at the end; Instagram account creation is deferred until that stage. Earlier WordPress live checks are historical and do not certify the current release. Instagram-only assisted upload, carousel/video/tag publishing and additional hosting backends are not approved implementations for this checkpoint.
+
+---
+
+## December 15, 2026 — Current decision handoff
+
+### Authoritative checkpoint and scope
+
+- Source: `SocialFlow_Python Pycharm(2).zip` (December 15, 2026), 900,022 bytes, 639 entries, CRC verified, 632 Python files, 299 `test_*.py` files and six root Markdown documents.
+- Repository: `https://github.com/damir-bubanovic/SocialFlow`.
+- Local branch: `refactor/code-maintainability`; created from `feature/instagram-integration` at `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. The original branch and its remote tracking reference were aligned at branch creation. No refactoring push or commit reported.
+- Developer-reported clean working tree and diff check before branch creation; full regression on new branch: 6,797 passed in 17.95s, no failures or reported warnings. Earlier F closure: 6,797 passed in 17.57s. These are developer-run results, not tests rerun during documentation editing.
+- R1-1 (verify baseline), R1-2 (create branch), R1-3 (full regression) GREEN. R1-4 (maintainability audit) NOT STARTED locally. No production/test edits for refactoring yet.
+- Preserve the feature-first, Laravel-inspired architecture, PySide6, JSON persistence and existing provider scope. Internal refactoring only, not architectural replacement.
+
+### Completed work since December 4
+
+| Phase | Result |
+|---|---|
+| 25.9D-4 | Image processing/conversion: alpha compositing, RGB output, aspect-ratio bounds, finite positive limits, extreme-ratio and intermediate allocation guards, owned image cleanup. |
+| 25.9D-5 | Image preparation and atomic output ownership; preserve caller-owned files and clean only owned outputs. |
+| 25.9D-6 | Publishing lifecycle, interruption handling and prepared-image cleanup. |
+| 25.9D-7 | Image selection, duplicate/alias handling, stale previews and publishing busy-state. |
+| 25.9D-8 | Image pipeline regression; full suite reported 5,963 passed. |
+| 25.9E | Publication history integrity, migration, atomic persistence, WordPress title/category metadata and validation. |
+| 25.9F-1 | Credential deletion/recovery and sanitized application logging; full 6,202 passed. |
+| 25.9F-2 | HTTPS validation, authenticated WordPress transport, remote previews, Facebook/Instagram URL validation; full 6,637 passed. |
+| 25.9F-3 | Private application storage, logs and staged image permissions; full 6,797 passed. |
+| 25.9F-4 | Architecture/dependency review complete; intentional provider error/receipt imports deferred; no code changes. |
+| 25.9F-5 | Scoped static security/dependency review complete; pip check clean; no code changes. |
+| 25.9G-1 | Startup and partial manual GUI verification completed; remaining GUI checks pending. |
+| 25.9G-2 onward / H | Paused by developer before completing live diagnostics or publishing. |
+
+### Deferred issues and verification limits
+
+- Startup command is `python -m socialflow`; Linux SecretService keyring confirmed. Existing WordPress and Facebook accounts displayed, local publication history and three remote WordPress posts loaded, Trash empty, PNG/WebP selection and previews observed. This is partial GUI evidence, not release certification.
+- WordPress tag retrieval shows a generic failure. Source rejects `X-WP-TotalPages: 0`; an empty catalog is a plausible cause, NOT confirmed. Diagnostic attempts failed or were interrupted due to terminal input/paste issues. No fix applied. Do not resume live diagnostics until developer approves.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings implementation is deferred; no settings controls or scope approved beyond the need to address duplication.
+- Instagram account creation and controlled live publication remain pending. Facebook-backed single-image Instagram publishing only; no external hosting, standalone upload, carousel/video/tag expansion approved. Preserve Facebook success on Instagram failure and do not automatically retry unconfirmed publication.
+- Offline tests do not establish live API compatibility or Windows behavior. Security review was scoped, not a guarantee: concurrent hostile filesystem changes, ancestor symlinks, legacy file permissions, Windows ACLs, cross-process persistence locking, directory fsync and durable remote reconciliation remain limitations or deferred topics. Do not expand scope without approval.
+
+### Refactoring roadmap (proposed order, not completed work)
+
+| Phase | Scope |
+|---|---|
+| R1 | Audit actual source, responsibilities, complexity, duplication and dependency cycles; establish baseline. |
+| R2 | Application composition/bootstrap; reduce MainContent dependency construction responsibilities. |
+| R3 | PostsPage decomposition into cohesive workflows; reuse existing controllers. |
+| R4 | Accounts operations and verification decomposition; preserve credential transaction semantics. |
+| R5 | Investigate shared provider transport/contracts and intentional dependency boundaries. |
+| R6 | Organize large test modules and shared fixtures without losing behavioral coverage. |
+| R7 | Full regression, GUI checks as authorized, documentation and developer-approved integration. |
+
+The order and extraction boundaries may change after audit. File length is an indicator, not a target or proof of poor design. No new features or unrelated bug fixes in structural batches. Live testing stays paused until explicitly resumed.
+
+### Architecture constraints and verified candidates
+
+- `src/socialflow/ui/main_content.py`: 768 lines, constructor 512 lines; investigate composition root extraction.
+- `src/socialflow/modules/posts/views/posts_page.py`: 2,982 lines, constructor 526 lines; investigate cohesive publishing, remote posts, tags/categories, trash, media, history and lifecycle responsibilities.
+- `src/socialflow/modules/accounts/views/accounts_page/operations.py`: 1,004 lines, `handle_update_account` 518 lines; preserve credential rollback, identity replacement and recovery.
+- Preserve private storage helpers (POSIX directories 0700, files 0600, ownership/type/link checks), private rotating logs, staged image ownership, atomic JSON replacement, migration failure handling and WordPress metadata defaults.
+- Preserve default TLS, redirect protection, finite timeouts, provider-specific HTTPS URL validation, remote preview bounds and stale reply guards. Do not weaken these through shared transport extraction.
+- Keep credentials in keyring, cleanup journal identifiers only, identity-bound Instagram credentials and safe deletion. Do not assume every worker signal is sanitized; verify actual source.
+
+The three size measurements above were checked against the archive. Comprehensive audit remains pending.
+### Implementation history since previous checkpoint
+
+| Commit | Scope |
+|---|---|
+| `06bdd714` | Image processing and conversion |
+| `c3c03324` | Image preparation and atomic output ownership |
+| `ab4d5d96` | Prepared-image cleanup and interruption handling |
+| `d8938043` | Image selection, previews and busy-state |
+| `c747679d` | Publication history integrity and persistence safety |
+| `c2398ae0` | WordPress publication metadata |
+| `1694bbe6` | Credential deletion and sanitized logging |
+| `0d238f52` | WordPress transport and remote media previews |
+| `319c3524` | Facebook/Instagram HTTPS URL validation |
+| `ea647b3e` | Private application storage and log permissions |
+
+Commit identifiers are from prior developer reports and conversation handoff; the ZIP does not independently establish Git history.
+
+### ADR-096 — Preserve architecture while refactoring internal responsibilities
+
+**Status:** Accepted. Internal maintainability refactoring precedes further live verification. Preserve architecture and behavior; isolate work on dedicated branch. Terminal-first guarded batches replace manual edits for this phase. Specific extraction designs remain proposals pending audit.
