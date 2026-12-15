@@ -189,7 +189,9 @@ class MainContent(QWidget):
             get_instagram_config=lambda: self.instagram_image_provider_config,
             get_instagram_factory=lambda: self.instagram_image_provider_factory,
             resolve_instagram_image_provider=(
-                self._resolve_instagram_image_provider
+                lambda **kwargs: self._resolve_instagram_image_provider(
+                    **kwargs
+                )
             ),
         )
 
@@ -286,7 +288,10 @@ class MainContent(QWidget):
             self.posts_page.refresh_accounts
         )
 
-        # Main application pages.
+        self._initialize_page_navigation()
+
+    def _initialize_page_navigation(self) -> None:
+        """Configure the application page stack and navigation."""
         self.pages = QStackedWidget(self)
         self.pages.addWidget(self.posts_page)
         self.pages.addWidget(self.accounts_page)
