@@ -6,6 +6,9 @@ from socialflow.application.composition.account_composition import (
 from socialflow.application.composition.credential_composition import (
     build_credential_composition,
 )
+from socialflow.application.composition.provider_composition import (
+    build_provider_composition,
+)
 from socialflow.application.composition.storage_composition import (
     build_storage_composition,
 )
@@ -74,9 +77,6 @@ from socialflow.modules.posts.services.uuid_publication_id_generator import (
 )
 from socialflow.infrastructure.storage.app_paths import AppPaths
 from socialflow.infrastructure.storage.data_directory import data_directory
-from socialflow.modules.wordpress.auth.wordpress_connection_verifier_factory import (
-    WordPressConnectionVerifierFactory,
-)
 from socialflow.modules.accounts.views.accounts_page import AccountsPage
 from socialflow.ui.navigation import Navigation
 from socialflow.modules.posts.views.posts_page import PostsPage
@@ -132,18 +132,6 @@ from socialflow.modules.instagram.services.instagram_image_provider_config impor
 from socialflow.modules.instagram.services.instagram_image_url_provider import (
     InstagramImageUrlProvider,
 )
-from socialflow.modules.facebook.api.facebook_graph_client import (
-    FacebookGraphClient,
-)
-from socialflow.modules.facebook.auth.facebook_connection_verifier import (
-    FacebookConnectionVerifier,
-)
-from socialflow.modules.instagram.api.instagram_graph_client import (
-    InstagramGraphClient,
-)
-from socialflow.modules.instagram.auth.instagram_connection_verifier import (
-    InstagramConnectionVerifier,
-)
 from socialflow.modules.instagram.adapters.instagram_publisher import (
     InstagramPublisher,
 )
@@ -153,14 +141,8 @@ from socialflow.modules.instagram.services.instagram_publishing_service import (
 from socialflow.modules.instagram.services.instagram_image_provider_factory import (
     InstagramImageProviderFactory,
 )
-from socialflow.modules.facebook.services.facebook_page_discovery_service import (
-    FacebookPageDiscoveryService,
-)
 from socialflow.modules.facebook.adapters.facebook_publisher import (
     FacebookPublisher,
-)
-from socialflow.modules.facebook.services.facebook_publishing_service import (
-    FacebookPublishingService,
 )
 from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_repository import (
     JsonPendingCredentialCleanupRepository,
@@ -218,38 +200,16 @@ class MainContent(QWidget):
         get_instagram_credentials = credentials.get_instagram_credentials
         delete_instagram_credentials = credentials.delete_instagram_credentials
 
-        # Facebook Graph API services.
-        facebook_graph_client = FacebookGraphClient(
-            api_version="v24.0",
-        )
-
-        facebook_page_discovery_service = FacebookPageDiscoveryService(
-            client=facebook_graph_client,
-        )
-        facebook_publishing_service = FacebookPublishingService(
-            client=facebook_graph_client,
-        )
-
-        self.wordpress_connection_verifier = (
-            WordPressConnectionVerifierFactory.create(
-                credential_store=credential_store,
-            )
-        )
-
-        self.facebook_connection_verifier = FacebookConnectionVerifier(
+        # Provider clients and connection services.
+        providers = build_provider_composition(
             credential_store=credential_store,
-            graph_client=facebook_graph_client,
         )
-
-        # Instagram Graph API connection verification.
-        instagram_graph_client = InstagramGraphClient(
-            api_version="v24.0",
-        )
-
-        self.instagram_connection_verifier = InstagramConnectionVerifier(
-            credential_store=credential_store,
-            graph_client=instagram_graph_client,
-        )
+        facebook_page_discovery_service = providers.facebook_page_discovery_service
+        facebook_publishing_service = providers.facebook_publishing_service
+        self.wordpress_connection_verifier = providers.wordpress_connection_verifier
+        self.facebook_connection_verifier = providers.facebook_connection_verifier
+        instagram_graph_client = providers.instagram_graph_client
+        self.instagram_connection_verifier = providers.instagram_connection_verifier
 
         # Persistent application storage.
         storage = build_storage_composition(paths)
