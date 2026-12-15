@@ -402,7 +402,7 @@ def test_posts_page_shutdown_stops_remote_post_updating():
     page._remote_posts.shutdown.assert_called_once_with()
     page._available_tags.prepare_shutdown.assert_called_once_with()
     page._available_tags.shutdown.assert_called_once_with()
-    page._publishing_controller.shutdown.assert_called_once_with()
+    page._publishing.shutdown.assert_called_once_with()
 
 def test_remote_post_save_ignored_during_shutdown():
     """No WordPress update may start after shutdown begins."""

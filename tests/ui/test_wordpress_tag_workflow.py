@@ -111,8 +111,8 @@ def test_approved_tags_are_created_before_publishing(workflow):
         "socialflow.modules.posts.controllers.wordpress_tag_preparation_coordinator.WordPressTagConfirmationDialog"
     ) as dialog:
         with patch.object(
-            workflow,
-            "_start_publishing",
+            workflow._publishing,
+            "start",
         ) as start_publishing:
             dialog.return_value.exec.return_value = (
                 QDialog.DialogCode.Accepted
@@ -153,8 +153,8 @@ def test_rejected_tags_cancel_publishing(workflow):
         "socialflow.modules.posts.controllers.wordpress_tag_preparation_coordinator.WordPressTagConfirmationDialog"
     ) as dialog:
         with patch.object(
-            workflow,
-            "_start_publishing",
+            workflow._publishing,
+            "start",
         ) as start_publishing:
             dialog.return_value.exec.return_value = (
                 QDialog.DialogCode.Rejected
@@ -178,8 +178,8 @@ def test_creation_failure_prevents_publishing(workflow):
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tag_creation_error(
             "WordPress API error"
@@ -202,8 +202,8 @@ def test_multiple_accounts_are_processed_sequentially(workflow):
     workflow._wordpress_tag_preparation._approved_wordpress_tag_plans[first.id] = plan
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         with patch.object(
             workflow._wordpress_tag_preparation,
@@ -237,8 +237,8 @@ def test_existing_tags_allow_publishing(workflow):
     empty_plan = WordPressTagCreationPlan(missing_tags=())
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tag_plan_ready(empty_plan)
         workflow._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
@@ -256,18 +256,18 @@ def test_duplicate_request_does_not_replace_pending_request(workflow):
     duplicate_request = make_request([account])
 
     workflow._wordpress_tag_preparation._pending_publish_request = original_request
-    workflow._last_publish_request = original_request
+    workflow._publishing._last_publish_request = original_request
 
     with patch.object(
         workflow._wordpress_tag_preparation,
         "begin",
     ) as begin_preparation:
-        workflow._handle_publish_request(duplicate_request)
+        workflow._publishing.publish(duplicate_request)
 
         begin_preparation.assert_not_called()
 
     assert workflow._wordpress_tag_preparation._pending_publish_request is original_request
-    assert workflow._last_publish_request is original_request
+    assert workflow._publishing._last_publish_request is original_request
 
 
 def test_duplicate_request_during_tag_creation_is_ignored(workflow):
@@ -280,11 +280,11 @@ def test_duplicate_request_during_tag_creation_is_ignored(workflow):
         workflow._wordpress_tag_preparation,
         "begin",
     ) as begin_preparation:
-        workflow._handle_publish_request(request)
+        workflow._publishing.publish(request)
 
         begin_preparation.assert_not_called()
 
-    assert workflow._last_publish_request is None
+    assert workflow._publishing._last_publish_request is None
 
 
 def test_duplicate_request_during_tag_preparation_is_ignored(workflow):
@@ -297,11 +297,11 @@ def test_duplicate_request_during_tag_preparation_is_ignored(workflow):
         workflow._wordpress_tag_preparation,
         "begin",
     ) as begin_preparation:
-        workflow._handle_publish_request(request)
+        workflow._publishing.publish(request)
 
         begin_preparation.assert_not_called()
 
-    assert workflow._last_publish_request is None
+    assert workflow._publishing._last_publish_request is None
 
 def test_all_wordpress_accounts_complete_before_publishing(workflow):
     first = make_account("WordPress A")
@@ -315,8 +315,8 @@ def test_all_wordpress_accounts_complete_before_publishing(workflow):
     workflow._wordpress_tag_preparation._approved_wordpress_tag_plans[first.id] = plan
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         # First account: preparation finishes and creation starts.
         workflow._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
@@ -368,8 +368,8 @@ def test_cancelled_workflow_does_not_resume_after_preparation_finishes(
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
         workflow._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
@@ -388,8 +388,8 @@ def test_cancelled_workflow_does_not_resume_after_creation_finishes(
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tags_created(())
         workflow._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
@@ -411,8 +411,8 @@ def test_shutdown_prevents_queued_wordpress_work(
     workflow._wordpress_tag_preparation._preparing_wordpress_account = first
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow.shutdown()
 
@@ -435,8 +435,8 @@ def test_remote_tag_lookup_failure_cancels_publishing(workflow):
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tag_preparation_error(
             "Connection timed out while retrieving tags."
@@ -466,8 +466,8 @@ def test_creation_finished_without_result_cancels_pending_publishing(
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tag_creation_finished()
 
@@ -555,8 +555,8 @@ def test_creation_error_followed_by_finished_preserves_error(workflow):
     workflow._wordpress_tag_preparation._preparing_wordpress_account = account
 
     with patch.object(
-        workflow,
-        "_start_publishing",
+        workflow._publishing,
+        "start",
     ) as start_publishing:
         workflow._wordpress_tag_preparation._on_wordpress_tag_creation_error(
             "WordPress API connection failed"

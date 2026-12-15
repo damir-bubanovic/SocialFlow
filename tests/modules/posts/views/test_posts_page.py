@@ -601,7 +601,7 @@ def test_posts_page_updates_progress_for_each_account(qtbot) -> None:
     def record_progress(_result) -> None:
         progress_messages.append(page.publish_status.text())
 
-    page._publishing_controller.progress.connect(record_progress)
+    page._publishing._publishing_controller.progress.connect(record_progress)
 
     with qtbot.waitSignal(page.publishing_finished, timeout=5000):
         page.post_editor.publish_button.click()
@@ -951,8 +951,8 @@ def test_posts_page_stores_original_request_and_results(qtbot) -> None:
     with qtbot.waitSignal(page.publishing_finished, timeout=5000):
         page.post_editor.publish_button.click()
 
-    request = page._last_publish_request
-    results = page._last_publish_results
+    request = page._publishing._last_publish_request
+    results = page._publishing._last_publish_results
 
     assert request is not None
     assert request.post.text == "Selective retry state test"
@@ -990,8 +990,8 @@ def test_posts_page_builds_retry_for_failed_accounts(qtbot) -> None:
         accounts=(facebook, wordpress),
     )
 
-    page._last_publish_request = original_request
-    page._last_publish_results = (
+    page._publishing._last_publish_request = original_request
+    page._publishing._last_publish_results = (
         PublishResult(account=facebook, succeeded=True),
         PublishResult(
             account=wordpress,
@@ -1000,7 +1000,7 @@ def test_posts_page_builds_retry_for_failed_accounts(qtbot) -> None:
         ),
     )
 
-    retry_request = page._build_failed_retry_request()
+    retry_request = page._publishing.build_failed_retry_request()
 
     assert retry_request is not None
     assert retry_request.post is original_request.post
@@ -1028,10 +1028,10 @@ def test_retry_remains_disabled_when_all_accounts_succeed(qtbot) -> None:
     with qtbot.waitSignal(page.publishing_finished, timeout=5000):
         page.post_editor.publish_button.click()
 
-    assert len(page._last_publish_results) == 1
-    assert page._last_publish_results[0].succeeded
+    assert len(page._publishing._last_publish_results) == 1
+    assert page._publishing._last_publish_results[0].succeeded
 
-    assert page._build_failed_retry_request() is None
+    assert page._publishing.build_failed_retry_request() is None
     assert not page.retry_failed_button.isEnabled()
     assert not page.publishing_is_running
 
@@ -1083,7 +1083,7 @@ def test_retry_is_blocked_while_publishing_is_running(qtbot) -> None:
             assert not page.retry_failed_button.isEnabled()
 
             # Invoke the retry handler directly to verify its guard.
-            page._retry_failed_publications()
+            page._publishing.retry_failed()
 
             assert publisher.publish_count == 1
             assert page.publishing_is_running
@@ -1165,8 +1165,8 @@ def test_retry_failed_publishes_only_failed_accounts(qtbot) -> None:
     assert len(facebook_publisher.published_posts) == 1
     assert wordpress_publisher.publish_count == 2
 
-    assert page._last_publish_request is not None
-    assert page._last_publish_request.accounts == (wordpress,)
+    assert page._publishing._last_publish_request is not None
+    assert page._publishing._last_publish_request.accounts == (wordpress,)
 
     assert page.retry_failed_button.isEnabled()
     assert not page.publishing_is_running
@@ -1231,16 +1231,16 @@ def test_retry_success_disables_retry_button(qtbot) -> None:
 
     assert publisher.publish_count == 1
     assert page.retry_failed_button.isEnabled()
-    assert not page._last_publish_results[0].succeeded
+    assert not page._publishing._last_publish_results[0].succeeded
 
     # Retry succeeds.
     with qtbot.waitSignal(page.publishing_finished, timeout=5000):
         page.retry_failed_button.click()
 
     assert publisher.publish_count == 2
-    assert page._last_publish_results[0].succeeded
+    assert page._publishing._last_publish_results[0].succeeded
     assert not page.retry_failed_button.isEnabled()
-    assert page._build_failed_retry_request() is None
+    assert page._publishing.build_failed_retry_request() is None
     assert not page.publishing_is_running
 
     assert [
@@ -1314,15 +1314,15 @@ def test_selective_retry_recovers_failed_account_without_republishing_successful
     assert len(facebook_publisher.published_posts) == 1
     assert wordpress_publisher.publish_count == 1
 
-    assert len(page._last_publish_results) == 2
-    assert page._last_publish_results[0].account == facebook
-    assert page._last_publish_results[0].succeeded
-    assert page._last_publish_results[1].account == wordpress
-    assert not page._last_publish_results[1].succeeded
+    assert len(page._publishing._last_publish_results) == 2
+    assert page._publishing._last_publish_results[0].account == facebook
+    assert page._publishing._last_publish_results[0].succeeded
+    assert page._publishing._last_publish_results[1].account == wordpress
+    assert not page._publishing._last_publish_results[1].succeeded
 
     assert page.retry_failed_button.isEnabled()
 
-    retry_request = page._build_failed_retry_request()
+    retry_request = page._publishing.build_failed_retry_request()
     assert retry_request is not None
     assert retry_request.accounts == (wordpress,)
 
@@ -1333,14 +1333,14 @@ def test_selective_retry_recovers_failed_account_without_republishing_successful
     assert len(facebook_publisher.published_posts) == 1
     assert wordpress_publisher.publish_count == 2
 
-    assert page._last_publish_request is not None
-    assert page._last_publish_request.accounts == (wordpress,)
+    assert page._publishing._last_publish_request is not None
+    assert page._publishing._last_publish_request.accounts == (wordpress,)
 
-    assert len(page._last_publish_results) == 1
-    assert page._last_publish_results[0].account == wordpress
-    assert page._last_publish_results[0].succeeded
+    assert len(page._publishing._last_publish_results) == 1
+    assert page._publishing._last_publish_results[0].account == wordpress
+    assert page._publishing._last_publish_results[0].succeeded
 
-    assert page._build_failed_retry_request() is None
+    assert page._publishing.build_failed_retry_request() is None
     assert not page.retry_failed_button.isEnabled()
     assert not page.publishing_is_running
     assert page.post_editor.publish_button.isEnabled()
@@ -1355,14 +1355,14 @@ def test_editing_post_text_invalidates_retry(qtbot) -> None:
         destination=PublishingDestination.FACEBOOK,
     )
 
-    page._last_publish_request = PublishRequest(
+    page._publishing._last_publish_request = PublishRequest(
         post=Post(
             text="Original text",
             language=Language.ENGLISH,
         ),
         accounts=(account,),
     )
-    page._last_publish_results = (
+    page._publishing._last_publish_results = (
         PublishResult(
             account=account,
             succeeded=False,
@@ -1373,8 +1373,8 @@ def test_editing_post_text_invalidates_retry(qtbot) -> None:
 
     page.post_editor.text_editor.setPlainText("Edited text")
 
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
 
 def test_changing_wordpress_title_invalidates_retry(qtbot) -> None:
@@ -1387,7 +1387,7 @@ def test_changing_wordpress_title_invalidates_retry(qtbot) -> None:
         destination=PublishingDestination.WORDPRESS,
     )
 
-    page._last_publish_request = PublishRequest(
+    page._publishing._last_publish_request = PublishRequest(
         post=Post(
             text="Original text",
             language=Language.ENGLISH,
@@ -1395,7 +1395,7 @@ def test_changing_wordpress_title_invalidates_retry(qtbot) -> None:
         ),
         accounts=(account,),
     )
-    page._last_publish_results = (
+    page._publishing._last_publish_results = (
         PublishResult(
             account=account,
             succeeded=False,
@@ -1408,8 +1408,8 @@ def test_changing_wordpress_title_invalidates_retry(qtbot) -> None:
         "Updated WordPress Title"
     )
 
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
 
 def test_changing_post_language_invalidates_retry(qtbot) -> None:
@@ -1422,14 +1422,14 @@ def test_changing_post_language_invalidates_retry(qtbot) -> None:
         destination=PublishingDestination.FACEBOOK,
     )
 
-    page._last_publish_request = PublishRequest(
+    page._publishing._last_publish_request = PublishRequest(
         post=Post(
             text="Original text",
             language=Language.ENGLISH,
         ),
         accounts=(account,),
     )
-    page._last_publish_results = (
+    page._publishing._last_publish_results = (
         PublishResult(
             account=account,
             succeeded=False,
@@ -1448,8 +1448,8 @@ def test_changing_post_language_invalidates_retry(qtbot) -> None:
     )
     selector.setCurrentIndex(new_index)
 
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
 
 def test_changing_post_images_invalidates_retry(qtbot, tmp_path) -> None:
@@ -1462,14 +1462,14 @@ def test_changing_post_images_invalidates_retry(qtbot, tmp_path) -> None:
         destination=PublishingDestination.FACEBOOK,
     )
 
-    page._last_publish_request = PublishRequest(
+    page._publishing._last_publish_request = PublishRequest(
         post=Post(
             text="Original text",
             language=Language.ENGLISH,
         ),
         accounts=(account,),
     )
-    page._last_publish_results = (
+    page._publishing._last_publish_results = (
         PublishResult(
             account=account,
             succeeded=False,
@@ -1487,8 +1487,8 @@ def test_changing_post_images_invalidates_retry(qtbot, tmp_path) -> None:
         )
     )
 
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
 
 def test_changing_post_tags_invalidates_retry(qtbot) -> None:
@@ -1501,14 +1501,14 @@ def test_changing_post_tags_invalidates_retry(qtbot) -> None:
         destination=PublishingDestination.FACEBOOK,
     )
 
-    page._last_publish_request = PublishRequest(
+    page._publishing._last_publish_request = PublishRequest(
         post=Post(
             text="Original text",
             language=Language.ENGLISH,
         ),
         accounts=(account,),
     )
-    page._last_publish_results = (
+    page._publishing._last_publish_results = (
         PublishResult(
             account=account,
             succeeded=False,
@@ -1524,8 +1524,8 @@ def test_changing_post_tags_invalidates_retry(qtbot) -> None:
     assert page.post_editor.tag_selector.selected_tags() == (
         Tag(name="SocialFlow"),
     )
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
 
 
@@ -2546,13 +2546,13 @@ def test_posts_page_clears_retry_state_after_unexpected_publishing_error(
         page.post_editor.publish_button.click()
 
     assert page.retry_failed_button.isEnabled()
-    assert page._last_publish_request is not None
-    assert page._last_publish_results
+    assert page._publishing._last_publish_request is not None
+    assert page._publishing._last_publish_results
 
-    page._on_publish_error("Publishing could not be completed.")
+    page._publishing._on_publish_error("Publishing could not be completed.")
 
-    assert page._last_publish_request is None
-    assert page._last_publish_results == ()
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
     assert not page.retry_failed_button.isEnabled()
     assert page.publish_status.text() == "Publish request failed."
     assert page.publish_status.property("status") == "error"
@@ -2621,8 +2621,8 @@ def test_posts_page_recovers_after_unexpected_worker_failure(
 
             assert attempts == 1
             assert page.post_editor.publish_button.isEnabled()
-            assert page._last_publish_request is None
-            assert page._last_publish_results == ()
+            assert page._publishing._last_publish_request is None
+            assert page._publishing._last_publish_results == ()
             assert not page.retry_failed_button.isEnabled()
             assert page.publish_status.property("status") == "error"
 
@@ -2632,7 +2632,7 @@ def test_posts_page_recovers_after_unexpected_worker_failure(
             assert attempts == 2
             assert len(publisher.published_posts) == 1
             assert page.post_editor.publish_button.isEnabled()
-            assert not page._publishing_controller.is_running
+            assert not page._publishing._publishing_controller.is_running
 
             assert (
                 publisher.published_posts[0].source.text
@@ -4727,7 +4727,7 @@ def test_wordpress_creation_worker_keeps_publishing_busy_after_cancellation(
             )
 
             assert page._wordpress_tag_preparation._pending_publish_request is None
-            assert page._publishing_workflow_is_busy() is True
+            assert page._publishing.is_busy() is True
     finally:
         page.shutdown()
 
@@ -4757,13 +4757,13 @@ def test_wordpress_creation_idle_after_cancellation_when_workers_idle(
                 SimpleNamespace(is_running=False),
             )
             patch.setattr(
-                page,
+                page._publishing,
                 "_publishing_controller",
                 SimpleNamespace(is_running=False),
             )
 
             assert page._wordpress_tag_preparation._pending_publish_request is None
-            assert page._publishing_workflow_is_busy() is False
+            assert page._publishing.is_busy() is False
     finally:
         page.shutdown()
 
@@ -4784,14 +4784,14 @@ def test_publish_progress_ignored_after_shutdown(qtbot):
         page.shutdown()
 
         original_status = page.publish_status.text()
-        original_completed = page._publishing_completed
+        original_completed = page._publishing._publishing_completed
 
         # The shutdown guard must return before accessing the result.
         result = cast(PublishResult, object())
 
-        page._on_publish_progress(result)
+        page._publishing._on_publish_progress(result)
 
-        assert page._publishing_completed == original_completed
+        assert page._publishing._publishing_completed == original_completed
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
@@ -4816,12 +4816,12 @@ def test_publish_results_ignored_after_shutdown(qtbot):
     try:
         page.shutdown()
 
-        original_results = page._last_publish_results
+        original_results = page._publishing._last_publish_results
         original_status = page.publish_status.text()
 
-        page._on_publish_results(())
+        page._publishing._on_publish_results(())
 
-        assert page._last_publish_results is original_results
+        assert page._publishing._last_publish_results is original_results
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
@@ -4846,14 +4846,14 @@ def test_publish_error_ignored_after_shutdown(qtbot):
     try:
         page.shutdown()
 
-        original_request = page._last_publish_request
-        original_results = page._last_publish_results
+        original_request = page._publishing._last_publish_request
+        original_results = page._publishing._last_publish_results
         original_status = page.publish_status.text()
 
-        page._on_publish_error("Delayed publishing error")
+        page._publishing._on_publish_error("Delayed publishing error")
 
-        assert page._last_publish_request is original_request
-        assert page._last_publish_results is original_results
+        assert page._publishing._last_publish_request is original_request
+        assert page._publishing._last_publish_results is original_results
         assert page.publish_status.text() == original_status
     finally:
         page.shutdown()
@@ -4877,7 +4877,7 @@ def test_publishing_finished_ignored_after_shutdown(qtbot):
 
         page.post_editor.publish_button.setEnabled(False)
 
-        page._on_publishing_finished()
+        page._publishing._on_publishing_finished()
 
         assert page.post_editor.publish_button.isEnabled() is False
     finally:
@@ -4894,11 +4894,11 @@ def test_publish_progress_accepted_before_shutdown(qtbot):
         account = page.post_editor.destination_selector._accounts[0]
         result = PublishResult(account=account, succeeded=True)
 
-        original_completed = page._publishing_completed
+        original_completed = page._publishing._publishing_completed
 
-        page._on_publish_progress(result)
+        page._publishing._on_publish_progress(result)
 
-        assert page._publishing_completed == original_completed + 1
+        assert page._publishing._publishing_completed == original_completed + 1
     finally:
         page.shutdown()
 
@@ -4914,9 +4914,9 @@ def test_publish_results_accepted_before_shutdown(qtbot):
         account = page.post_editor.destination_selector._accounts[0]
         result = PublishResult(account=account, succeeded=True)
 
-        page._on_publish_results((result,))
+        page._publishing._on_publish_results((result,))
 
-        assert page._last_publish_results == (result,)
+        assert page._publishing._last_publish_results == (result,)
     finally:
         page.shutdown()
 
@@ -4927,7 +4927,7 @@ def test_publish_error_accepted_before_shutdown(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._on_publish_error("Simulated publishing failure")
+        page._publishing._on_publish_error("Simulated publishing failure")
 
         assert page.publish_status.text() == "Publish request failed."
     finally:
@@ -4950,7 +4950,7 @@ def test_publishing_finished_accepted_before_shutdown(qtbot):
 
         assert not editor.publish_button.isEnabled()
 
-        page._on_publishing_finished()
+        page._publishing._on_publishing_finished()
 
         assert editor.publish_button.isEnabled() is True
     finally:
@@ -4970,16 +4970,16 @@ def test_publish_progress_accepted_when_worker_is_idle(qtbot, monkeypatch):
 
         with monkeypatch.context() as patch:
             patch.setattr(
-                type(page._publishing_controller),
+                type(page._publishing._publishing_controller),
                 "is_running",
                 property(lambda self: False),
             )
 
-            original_completed = page._publishing_completed
+            original_completed = page._publishing._publishing_completed
 
-            page._on_publish_progress(result)
+            page._publishing._on_publish_progress(result)
 
-            assert page._publishing_completed == original_completed + 1
+            assert page._publishing._publishing_completed == original_completed + 1
             assert account.name in page.publish_status.text()
     finally:
         page.shutdown()
@@ -4993,16 +4993,16 @@ def test_publish_error_accepted_when_worker_is_idle(qtbot, monkeypatch):
     try:
         with monkeypatch.context() as patch:
             patch.setattr(
-                type(page._publishing_controller),
+                type(page._publishing._publishing_controller),
                 "is_running",
                 property(lambda self: False),
             )
 
-            page._on_publish_error("Queued publishing error")
+            page._publishing._on_publish_error("Queued publishing error")
 
             assert page.publish_status.text() == "Publish request failed."
-            assert page._last_publish_request is None
-            assert page._last_publish_results == ()
+            assert page._publishing._last_publish_request is None
+            assert page._publishing._last_publish_results == ()
     finally:
         page.shutdown()
 
@@ -5072,8 +5072,8 @@ def test_posts_page_recovers_across_success_failure_success_sequence(
             assert len(publisher.published_posts) == 1
             assert page.post_editor.publish_button.isEnabled()
             assert not page.retry_failed_button.isEnabled()
-            assert len(page._last_publish_results) == 1
-            assert page._last_publish_results[0].succeeded
+            assert len(page._publishing._last_publish_results) == 1
+            assert page._publishing._last_publish_results[0].succeeded
 
             # Second operation encounters an unexpected worker error.
             with qtbot.waitSignal(page.publishing_finished, timeout=5000):
@@ -5081,8 +5081,8 @@ def test_posts_page_recovers_across_success_failure_success_sequence(
 
             assert attempts == 2
             assert len(publisher.published_posts) == 1
-            assert page._last_publish_request is None
-            assert page._last_publish_results == ()
+            assert page._publishing._last_publish_request is None
+            assert page._publishing._last_publish_results == ()
             assert not page.retry_failed_button.isEnabled()
             assert page.post_editor.publish_button.isEnabled()
             assert page.publish_status.property("status") == "error"
@@ -5095,8 +5095,8 @@ def test_posts_page_recovers_across_success_failure_success_sequence(
             assert len(publisher.published_posts) == 2
             assert page.post_editor.publish_button.isEnabled()
             assert not page.retry_failed_button.isEnabled()
-            assert len(page._last_publish_results) == 1
-            assert page._last_publish_results[0].succeeded
+            assert len(page._publishing._last_publish_results) == 1
+            assert page._publishing._last_publish_results[0].succeeded
             assert not page.publishing_is_running
     finally:
         page.shutdown()
@@ -5115,8 +5115,8 @@ def test_new_publishing_operation_clears_previous_retry_state(
     previous_result = Mock()
     previous_result.succeeded = False
 
-    page._last_publish_request = previous_request
-    page._last_publish_results = (previous_result,)
+    page._publishing._last_publish_request = previous_request
+    page._publishing._last_publish_results = (previous_result,)
     page.retry_failed_button.setEnabled(True)
 
     assert page.retry_failed_button.isEnabled()
@@ -5124,16 +5124,16 @@ def test_new_publishing_operation_clears_previous_retry_state(
     new_request = Mock()
     new_request.accounts = (Mock(),)
 
-    page._publishing_controller.start = Mock()
+    page._publishing._publishing_controller.start = Mock()
 
     try:
-        page._start_publishing(new_request)
+        page._publishing.start(new_request)
 
         assert not page.retry_failed_button.isEnabled()
-        assert page._publishing_completed == 0
-        assert page._publishing_total == 1
+        assert page._publishing._publishing_completed == 0
+        assert page._publishing._publishing_total == 1
 
-        page._publishing_controller.start.assert_called_once_with(
+        page._publishing._publishing_controller.start.assert_called_once_with(
             new_request
         )
     finally:
@@ -5153,8 +5153,8 @@ def test_new_request_replaces_retry_context_before_wordpress_preparation(
 
     new_request = Mock()
 
-    page._last_publish_request = previous_request
-    page._last_publish_results = (previous_result,)
+    page._publishing._last_publish_request = previous_request
+    page._publishing._last_publish_results = (previous_result,)
     page.retry_failed_button.setEnabled(True)
 
     observed_state = []
@@ -5163,8 +5163,8 @@ def test_new_request_replaces_retry_context_before_wordpress_preparation(
         observed_state.append(
             (
                 request,
-                page._last_publish_request,
-                page._last_publish_results,
+                page._publishing._last_publish_request,
+                page._publishing._last_publish_results,
             )
         )
 
@@ -5175,13 +5175,13 @@ def test_new_request_replaces_retry_context_before_wordpress_preparation(
     )
 
     try:
-        page._handle_publish_request(new_request)
+        page._publishing.publish(new_request)
 
         assert observed_state == [
             (new_request, new_request, ()),
         ]
-        assert page._last_publish_request is new_request
-        assert page._last_publish_results == ()
+        assert page._publishing._last_publish_request is new_request
+        assert page._publishing._last_publish_results == ()
     finally:
         page.shutdown()
 
@@ -5198,14 +5198,14 @@ def test_busy_workflow_preserves_existing_retry_context(
     existing_result = Mock()
     rejected_request = Mock()
 
-    page._last_publish_request = existing_request
-    page._last_publish_results = (existing_result,)
+    page._publishing._last_publish_request = existing_request
+    page._publishing._last_publish_results = (existing_result,)
 
     preparation = Mock()
 
     monkeypatch.setattr(
-        page,
-        "_publishing_workflow_is_busy",
+        page._publishing,
+        "is_busy",
         lambda: True,
     )
     monkeypatch.setattr(
@@ -5215,10 +5215,10 @@ def test_busy_workflow_preserves_existing_retry_context(
     )
 
     try:
-        page._handle_publish_request(rejected_request)
+        page._publishing.publish(rejected_request)
 
-        assert page._last_publish_request is existing_request
-        assert page._last_publish_results == (existing_result,)
+        assert page._publishing._last_publish_request is existing_request
+        assert page._publishing._last_publish_results == (existing_result,)
         preparation.assert_not_called()
     finally:
         page.shutdown()
@@ -5236,8 +5236,8 @@ def test_retry_replaces_active_context_before_wordpress_preparation(
     previous_result = Mock()
     retry_request = Mock()
 
-    page._last_publish_request = previous_request
-    page._last_publish_results = (previous_result,)
+    page._publishing._last_publish_request = previous_request
+    page._publishing._last_publish_results = (previous_result,)
 
     observed_state = []
 
@@ -5245,14 +5245,14 @@ def test_retry_replaces_active_context_before_wordpress_preparation(
         observed_state.append(
             (
                 request,
-                page._last_publish_request,
-                page._last_publish_results,
+                page._publishing._last_publish_request,
+                page._publishing._last_publish_results,
             )
         )
 
     monkeypatch.setattr(
-        page,
-        "_build_failed_retry_request",
+        page._publishing,
+        "build_failed_retry_request",
         lambda: retry_request,
     )
     monkeypatch.setattr(
@@ -5262,13 +5262,13 @@ def test_retry_replaces_active_context_before_wordpress_preparation(
     )
 
     try:
-        page._retry_failed_publications()
+        page._publishing.retry_failed()
 
         assert observed_state == [
             (retry_request, retry_request, ()),
         ]
-        assert page._last_publish_request is retry_request
-        assert page._last_publish_results == ()
+        assert page._publishing._last_publish_request is retry_request
+        assert page._publishing._last_publish_results == ()
     finally:
         page.shutdown()
 
@@ -5284,14 +5284,14 @@ def test_retry_without_failed_accounts_preserves_existing_context(
     previous_request = Mock()
     previous_result = Mock()
 
-    page._last_publish_request = previous_request
-    page._last_publish_results = (previous_result,)
+    page._publishing._last_publish_request = previous_request
+    page._publishing._last_publish_results = (previous_result,)
 
     preparation = Mock()
 
     monkeypatch.setattr(
-        page,
-        "_build_failed_retry_request",
+        page._publishing,
+        "build_failed_retry_request",
         lambda: None,
     )
     monkeypatch.setattr(
@@ -5301,10 +5301,10 @@ def test_retry_without_failed_accounts_preserves_existing_context(
     )
 
     try:
-        page._retry_failed_publications()
+        page._publishing.retry_failed()
 
-        assert page._last_publish_request is previous_request
-        assert page._last_publish_results == (previous_result,)
+        assert page._publishing._last_publish_request is previous_request
+        assert page._publishing._last_publish_results == (previous_result,)
         preparation.assert_not_called()
     finally:
         page.shutdown()
@@ -5322,8 +5322,8 @@ def test_pending_wordpress_preparation_blocks_new_publish_request(
     replacement_request = Mock()
 
     page._wordpress_tag_preparation._pending_publish_request = pending_request
-    page._last_publish_request = pending_request
-    page._last_publish_results = ()
+    page._publishing._last_publish_request = pending_request
+    page._publishing._last_publish_results = ()
 
     preparation = Mock()
     monkeypatch.setattr(
@@ -5333,13 +5333,13 @@ def test_pending_wordpress_preparation_blocks_new_publish_request(
     )
 
     try:
-        assert page._publishing_workflow_is_busy()
+        assert page._publishing.is_busy()
 
-        page._handle_publish_request(replacement_request)
+        page._publishing.publish(replacement_request)
 
         assert page._wordpress_tag_preparation._pending_publish_request is pending_request
-        assert page._last_publish_request is pending_request
-        assert page._last_publish_results == ()
+        assert page._publishing._last_publish_request is pending_request
+        assert page._publishing._last_publish_results == ()
 
         preparation.assert_not_called()
     finally:
@@ -5363,8 +5363,8 @@ def test_cancelled_wordpress_preparation_cannot_resume_publishing(
 
     start_publishing = Mock()
     monkeypatch.setattr(
-        page,
-        "_start_publishing",
+        page._publishing,
+        "start",
         start_publishing,
     )
 
@@ -5416,8 +5416,8 @@ def test_cancelled_wordpress_preparation_restores_page_state(
     assert not editor.publish_button.isEnabled()
 
     monkeypatch.setattr(
-        page,
-        "_build_failed_retry_request",
+        page._publishing,
+        "build_failed_retry_request",
         lambda: None,
     )
 
@@ -5450,8 +5450,8 @@ def test_fresh_request_is_accepted_after_cancelled_wordpress_preparation(
     fresh_request = Mock()
 
     page._wordpress_tag_preparation._pending_publish_request = cancelled_request
-    page._last_publish_request = cancelled_request
-    page._last_publish_results = (Mock(),)
+    page._publishing._last_publish_request = cancelled_request
+    page._publishing._last_publish_results = (Mock(),)
 
     preparation = Mock()
 
@@ -5461,24 +5461,24 @@ def test_fresh_request_is_accepted_after_cancelled_wordpress_preparation(
         preparation,
     )
     monkeypatch.setattr(
-        page,
-        "_build_failed_retry_request",
+        page._publishing,
+        "build_failed_retry_request",
         lambda: None,
     )
 
     try:
         page._wordpress_tag_preparation._cancel_wordpress_tag_preparation()
 
-        assert not page._publishing_workflow_is_busy()
+        assert not page._publishing.is_busy()
 
         # A delayed completion from the cancelled operation
         # must not restart publishing.
         page._wordpress_tag_preparation._on_wordpress_tag_preparation_finished()
 
-        page._handle_publish_request(fresh_request)
+        page._publishing.publish(fresh_request)
 
-        assert page._last_publish_request is fresh_request
-        assert page._last_publish_results == ()
+        assert page._publishing._last_publish_request is fresh_request
+        assert page._publishing._last_publish_results == ()
         preparation.assert_called_once_with(fresh_request)
     finally:
         page.shutdown()
@@ -6646,7 +6646,7 @@ def test_publishing_notification_warning_outcomes(
         )
 
     try:
-        page._on_publish_results(results)
+        page._publishing._on_publish_results(results)
 
         assert len(received) == 1
         notification = received[0]
@@ -6675,7 +6675,7 @@ def test_publishing_worker_error_notification_is_safe(qtbot):
     page.notification_requested.connect(received.append)
 
     try:
-        page._on_publish_error("Sensitive worker error: secret-token")
+        page._publishing._on_publish_error("Sensitive worker error: secret-token")
 
         assert len(received) == 1
         notification = received[0]
@@ -6825,7 +6825,7 @@ def test_publishing_finished_preserves_invalid_draft(qtbot) -> None:
         editor = page.post_editor
         editor.set_publishing_busy(True)
 
-        page._on_publishing_finished()
+        page._publishing._on_publishing_finished()
 
         assert not editor.publish_button.isEnabled()
     finally:
@@ -6869,7 +6869,7 @@ def test_publishing_finished_revalidates_modified_draft(qtbot) -> None:
 
         assert not editor.publish_button.isEnabled()
 
-        page._on_publishing_finished()
+        page._publishing._on_publishing_finished()
 
         assert not editor.publish_button.isEnabled()
 
@@ -6917,7 +6917,7 @@ def test_posts_page_retry_respects_instagram_dependency(
         image_path = tmp_path / "photo.jpg"
         image_path.touch()
 
-        page._last_publish_request = PublishRequest(
+        page._publishing._last_publish_request = PublishRequest(
             post=Post(
                 text="Instagram retry integration test",
                 language=Language.ENGLISH,
@@ -6928,7 +6928,7 @@ def test_posts_page_retry_respects_instagram_dependency(
             accounts=(instagram, facebook),
         )
 
-        page._last_publish_results = (
+        page._publishing._last_publish_results = (
             PublishResult(
                 account=facebook,
                 succeeded=facebook_succeeded,
@@ -6945,7 +6945,7 @@ def test_posts_page_retry_respects_instagram_dependency(
             ),
         )
 
-        retry_request = page._build_failed_retry_request()
+        retry_request = page._publishing.build_failed_retry_request()
 
         if not expected_destinations:
             assert retry_request is None
@@ -7003,7 +7003,7 @@ def test_posts_page_displays_instagram_retry_restriction(
         image_path = tmp_path / "photo.jpg"
         image_path.touch()
 
-        page._last_publish_request = PublishRequest(
+        page._publishing._last_publish_request = PublishRequest(
             post=Post(
                 text="Instagram retry feedback test",
                 title="Publishing test",
@@ -7032,7 +7032,7 @@ def test_posts_page_displays_instagram_retry_restriction(
             )
         )
 
-        page._on_publish_results(results)
+        page._publishing._on_publish_results(results)
 
         instagram_blocked = assisted and facebook_succeeded
 
@@ -7050,7 +7050,7 @@ def test_posts_page_displays_instagram_retry_restriction(
             or not wordpress_succeeded
         )
 
-        assert page._last_publish_results == results
+        assert page._publishing._last_publish_results == results
     finally:
         page.shutdown()
 
@@ -7069,12 +7069,12 @@ def test_publish_progress_displays_uncertain_outcome(qtbot):
             ),
         )
 
-        page._publishing_completed = 0
-        page._publishing_total = 1
+        page._publishing._publishing_completed = 0
+        page._publishing._publishing_total = 1
 
-        page._on_publish_progress(result)
+        page._publishing._on_publish_progress(result)
 
-        assert page._publishing_completed == 1
+        assert page._publishing._publishing_completed == 1
         assert (
             f"{account.name} — Unconfirmed"
             in page.publish_status.text()
@@ -7134,7 +7134,7 @@ def test_publishing_notification_reports_uncertain_outcomes(
     )
 
     try:
-        page._on_publish_results(results)
+        page._publishing._on_publish_results(results)
 
         assert len(received) == 1
 
@@ -7210,7 +7210,7 @@ def test_posts_page_uncertain_instagram_retry_restriction(
         image_path = tmp_path / "photo.jpg"
         image_path.touch()
 
-        page._last_publish_request = PublishRequest(
+        page._publishing._last_publish_request = PublishRequest(
             post=Post(
                 text="Uncertain Instagram publication test",
                 title="Publishing test",
@@ -7245,9 +7245,9 @@ def test_posts_page_uncertain_instagram_retry_restriction(
             ),
         )
 
-        page._on_publish_results(results)
+        page._publishing._on_publish_results(results)
 
-        assert page._last_publish_results == results
+        assert page._publishing._last_publish_results == results
 
         status = page.publish_status.text()
 
@@ -7265,7 +7265,7 @@ def test_posts_page_uncertain_instagram_retry_restriction(
             not wordpress_succeeded
         )
 
-        retry_request = page._build_failed_retry_request()
+        retry_request = page._publishing.build_failed_retry_request()
 
         if wordpress_succeeded:
             assert retry_request is None

@@ -165,7 +165,7 @@ def test_main_content_instagram_publishing_remains_unconfigured(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -643,7 +643,7 @@ def test_main_content_configures_wordpress_publisher_with_tag_client(
         destination=PublishingDestination.WORDPRESS,
     )
 
-    router = content.posts_page._publishing_controller._publish_post._publisher_router
+    router = content.posts_page._publishing._publishing_controller._publish_post._publisher_router
     publisher = router.publisher_for_account(account)
 
     assert isinstance(publisher, WordPressPublisher)
@@ -692,7 +692,7 @@ def test_main_content_wires_facebook_publisher(qtbot) -> None:
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -727,7 +727,7 @@ def test_main_content_wires_instagram_publisher(qtbot) -> None:
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -772,7 +772,7 @@ def test_main_content_initializes_facebook_backed_instagram_image_provider(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -911,7 +911,7 @@ def test_main_content_supplies_registered_provider_to_instagram_publisher(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -950,7 +950,7 @@ def test_main_content_rejects_unavailable_instagram_provider_before_credentials(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -1002,7 +1002,7 @@ def test_main_content_instagram_publisher_rejects_missing_image_provider(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -2371,7 +2371,7 @@ def test_main_content_wires_facebook_backed_instagram_publisher(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -2453,7 +2453,7 @@ def test_main_content_rejects_invalid_facebook_publication_context(
 
     router = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
         ._publisher_router
     )
@@ -2489,7 +2489,7 @@ def test_main_content_synchronizes_facebook_assisted_publishing(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -2513,7 +2513,7 @@ def test_main_content_tracks_instagram_provider_configuration_changes(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -2585,7 +2585,7 @@ def test_main_content_creates_unified_operation_snapshot(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -2629,7 +2629,7 @@ def test_main_content_operation_snapshot_preserves_configuration(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -2710,7 +2710,7 @@ def test_main_content_snapshot_preserves_regular_provider_factory(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 
@@ -2817,7 +2817,7 @@ def test_main_content_snapshot_preserves_facebook_provider_factory(
 
     publish_post = (
         content.posts_page
-        ._publishing_controller
+        ._publishing._publishing_controller
         ._publish_post
     )
 

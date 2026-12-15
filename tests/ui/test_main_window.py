@@ -92,7 +92,7 @@ def real_background_workers(qtbot):
     )
 
     accounts_page._verification_controller = verification_controller
-    posts_page._publishing_controller = publishing_controller
+    posts_page._publishing._publishing_controller = publishing_controller
 
     verification_controller.finished.connect(
         accounts_page.verification_finished.emit
@@ -384,7 +384,7 @@ def test_main_window_closes_after_active_publishing_finishes(
         publish_post,
         parent=posts_page,
     )
-    posts_page._publishing_controller = controller
+    posts_page._publishing._publishing_controller = controller
 
     controller.finished.connect(
         posts_page.publishing_finished.emit
@@ -482,7 +482,7 @@ def test_main_window_closes_after_active_publishing_failure(
         publish_post,
         parent=posts_page,
     )
-    posts_page._publishing_controller = controller
+    posts_page._publishing._publishing_controller = controller
 
     controller.finished.connect(
         posts_page.publishing_finished.emit
