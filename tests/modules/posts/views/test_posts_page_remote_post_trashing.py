@@ -283,5 +283,5 @@ def test_successful_trash_refreshes_both_post_lists():
     PostsPage._on_remote_post_trash_finished(page)
 
     page._remote_posts.refresh.assert_called_once_with()
-    page._refresh_trashed_posts.assert_called_once_with()
+    page._trashed_posts.refresh.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_not_called()

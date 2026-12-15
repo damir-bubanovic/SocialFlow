@@ -70,8 +70,8 @@ from socialflow.modules.posts.controllers.remote_post_trashing_controller import
 from socialflow.modules.posts.controllers.remote_post_restoring_controller import (
     RemotePostRestoringController,
 )
-from socialflow.modules.posts.controllers.remote_trashed_post_loading_controller import (
-    RemoteTrashedPostLoadingController,
+from socialflow.modules.posts.controllers.trashed_posts_coordinator import (
+    TrashedPostsCoordinator,
 )
 from socialflow.modules.posts.controllers.remote_post_updating_controller import (
     RemotePostUpdatingController,
@@ -259,14 +259,6 @@ class PostsPage(QWidget):
             else None
         )
 
-        self._remote_trashed_post_loading_controller = (
-            RemoteTrashedPostLoadingController(
-                list_trashed_remote_posts=list_trashed_remote_posts,
-                parent=self,
-            )
-            if list_trashed_remote_posts is not None
-            else None
-        )
 
         self._remote_post_restoring_controller = (
             RemotePostRestoringController(
@@ -277,7 +269,6 @@ class PostsPage(QWidget):
             else None
         )
 
-        self._remote_trashed_post_loading_shutting_down = False
         self._remote_post_restoring_shutting_down = False
         self._remote_post_restoring_account: Account | None = None
         self._remote_post_restoring_generation: int | None = None
@@ -294,23 +285,6 @@ class PostsPage(QWidget):
                 self._on_remote_post_restore_finished
             )
 
-        self._trashed_posts_generation = 0
-        self._trashed_post_loading_account: Account | None = None
-        self._trashed_post_loading_generation: int | None = None
-        self._pending_trashed_post_account: Account | None = None
-        self._loaded_trashed_posts: tuple[RemotePost, ...] = ()
-        self._loaded_trashed_posts_account: Account | None = None
-
-        if self._remote_trashed_post_loading_controller is not None:
-            self._remote_trashed_post_loading_controller.posts_ready.connect(
-                self._on_trashed_posts_loaded
-            )
-            self._remote_trashed_post_loading_controller.error_occurred.connect(
-                self._on_trashed_posts_error
-            )
-            self._remote_trashed_post_loading_controller.finished.connect(
-                self._on_trashed_post_loading_finished
-            )
 
         self._remote_post_trashing_shutting_down = False
         self._remote_post_trashing_account: Account | None = None
@@ -441,8 +415,24 @@ class PostsPage(QWidget):
         )
 
         self.remote_trashed_posts_panel = RemoteTrashedPostsPanel(self)
+        self._trashed_posts = TrashedPostsCoordinator(
+            list_trashed_remote_posts=list_trashed_remote_posts,
+            selected_wordpress_account=(
+                lambda: self._selected_wordpress_account()
+            ),
+            remote_trashed_posts_panel=self.remote_trashed_posts_panel,
+            is_restoring=lambda: (
+                self._remote_post_restoring_controller is not None
+                and self._remote_post_restoring_controller.is_running
+            ),
+            notify=lambda severity, title, message: (
+                self._notify_post_operation(severity, title, message)
+            ),
+            parent=self,
+        )
+
         self.remote_trashed_posts_panel.refresh_requested.connect(
-            self._refresh_trashed_posts
+            self._trashed_posts.refresh
         )
         self.remote_trashed_posts_panel.restore_requested.connect(
             self._handle_remote_post_restore
@@ -521,7 +511,7 @@ class PostsPage(QWidget):
             self._remote_posts.refresh
         )
         self.post_editor.account_selection_changed.connect(
-            self._refresh_trashed_posts
+            self._trashed_posts.refresh
         )
         self._remote_tags = RemoteTagsCoordinator(
             list_remote_tags=list_remote_tags,
@@ -582,7 +572,7 @@ class PostsPage(QWidget):
         )
 
         self.refresh_accounts()
-        self._refresh_trashed_posts()
+        self._trashed_posts.refresh()
 
     def refresh_accounts(self) -> None:
         """Refresh the accounts available for publishing."""
@@ -602,128 +592,6 @@ class PostsPage(QWidget):
             None,
         )
 
-
-    def _refresh_trashed_posts(self) -> None:
-        """Queue Trash retrieval for the selected WordPress account."""
-        if self._remote_trashed_post_loading_shutting_down:
-            return
-
-        controller = self._remote_trashed_post_loading_controller
-        if controller is None:
-            return
-
-        self._trashed_posts_generation += 1
-        account = self._selected_wordpress_account()
-
-        self._loaded_trashed_posts = ()
-        self._loaded_trashed_posts_account = None
-        self._pending_trashed_post_account = account
-
-        if account is None:
-            self.remote_trashed_posts_panel.show_empty()
-        else:
-            self.remote_trashed_posts_panel.show_loading()
-
-        restore_controller = self._remote_post_restoring_controller
-        if (
-                restore_controller is not None
-                and restore_controller.is_running
-        ):
-            self.remote_trashed_posts_panel.set_restoring(True)
-
-        self._start_trashed_post_loading()
-
-    def _start_trashed_post_loading(self) -> None:
-        """Start the latest Trash request when its controller is idle."""
-        controller = self._remote_trashed_post_loading_controller
-
-        if (
-            controller is None
-            or self._remote_trashed_post_loading_shutting_down
-            or controller.is_running
-        ):
-            return
-
-        account = self._pending_trashed_post_account
-        self._pending_trashed_post_account = None
-
-        if account is None:
-            return
-
-        self._trashed_post_loading_account = account
-        self._trashed_post_loading_generation = (
-            self._trashed_posts_generation
-        )
-        controller.start(account)
-
-    def _is_current_trashed_post_account(self) -> bool:
-        """Reject Trash results from an outdated account selection."""
-        account = self._trashed_post_loading_account
-
-        if (
-            account is None
-            or self._remote_trashed_post_loading_shutting_down
-        ):
-            return False
-
-        return (
-            account == self._selected_wordpress_account()
-            and self._pending_trashed_post_account is None
-            and self._trashed_post_loading_generation
-            == self._trashed_posts_generation
-        )
-
-    def _on_trashed_posts_loaded(
-        self,
-        posts: tuple[RemotePost, ...],
-    ) -> None:
-        """Display Trash results only for the current account."""
-        if not self._is_current_trashed_post_account():
-            return
-
-        self._loaded_trashed_posts = posts
-        self._loaded_trashed_posts_account = (
-            self._trashed_post_loading_account
-        )
-        self.remote_trashed_posts_panel.show_posts(posts)
-
-        restore_controller = self._remote_post_restoring_controller
-        if (
-                restore_controller is not None
-                and restore_controller.is_running
-        ):
-            self.remote_trashed_posts_panel.set_restoring(True)
-
-    def _on_trashed_posts_error(self, _message: str) -> None:
-        """Display a Trash retrieval error for the current account."""
-        if not self._is_current_trashed_post_account():
-            return
-
-        self._loaded_trashed_posts = ()
-        self._loaded_trashed_posts_account = None
-        self.remote_trashed_posts_panel.show_error(
-            "Trashed WordPress posts could not be retrieved."
-        )
-
-        restore_controller = self._remote_post_restoring_controller
-
-        if (
-                restore_controller is not None
-                and restore_controller.is_running
-        ):
-            self.remote_trashed_posts_panel.set_restoring(True)
-
-        self._notify_post_operation(
-            NotificationSeverity.ERROR,
-            "Trash retrieval failed",
-            "Trashed WordPress posts could not be retrieved.",
-        )
-
-    def _on_trashed_post_loading_finished(self) -> None:
-        """Continue with the latest queued request after cleanup."""
-        self._trashed_post_loading_account = None
-        self._trashed_post_loading_generation = None
-        self._start_trashed_post_loading()
 
     def _handle_remote_post_restore(self, remote_id: str) -> None:
         """Confirm restoring a trashed WordPress post as a draft."""
@@ -750,7 +618,7 @@ class PostsPage(QWidget):
 
         if (
             account is None
-            or account != self._loaded_trashed_posts_account
+            or account != self._trashed_posts.loaded_account
         ):
             return
 
@@ -759,7 +627,7 @@ class PostsPage(QWidget):
         if (
             post is None
             or post.remote_id != remote_id
-            or post not in self._loaded_trashed_posts
+            or post not in self._trashed_posts.loaded_posts
         ):
             return
 
@@ -802,15 +670,15 @@ class PostsPage(QWidget):
                 and update_controller.is_running
             )
             or account != self._selected_wordpress_account()
-            or account != self._loaded_trashed_posts_account
+            or account != self._trashed_posts.loaded_account
             or self.remote_trashed_posts_panel.selected_post() != post
-            or post not in self._loaded_trashed_posts
+            or post not in self._trashed_posts.loaded_posts
         ):
             return
 
         self._remote_post_restoring_account = account
         self._remote_post_restoring_generation = (
-            self._trashed_posts_generation
+            self._trashed_posts.generation
         )
         self._remote_post_restoring_succeeded = False
 
@@ -836,9 +704,9 @@ class PostsPage(QWidget):
 
         if (
             self._remote_post_restoring_account
-            != self._loaded_trashed_posts_account
+            != self._trashed_posts.loaded_account
             or self._remote_post_restoring_generation
-            != self._trashed_posts_generation
+            != self._trashed_posts.generation
         ):
             return
 
@@ -867,14 +735,14 @@ class PostsPage(QWidget):
         if (
                 account is None
                 or account != self._selected_wordpress_account()
-                or generation != self._trashed_posts_generation
+                or generation != self._trashed_posts.generation
         ):
-            if self._loaded_trashed_posts_account is not None:
+            if self._trashed_posts.loaded_account is not None:
                 self.remote_trashed_posts_panel.set_restoring(False)
             return
 
         if succeeded:
-            self._refresh_trashed_posts()
+            self._trashed_posts.refresh()
             self._remote_posts.refresh()
             self._notify_post_operation(
                 NotificationSeverity.SUCCESS,
@@ -1565,7 +1433,7 @@ class PostsPage(QWidget):
                 "WordPress post moved to Trash successfully."
             )
             self._remote_posts.refresh()
-            self._refresh_trashed_posts()
+            self._trashed_posts.refresh()
             self._notify_post_operation(
                 NotificationSeverity.SUCCESS,
                 'Post moved to Trash',
@@ -2242,9 +2110,8 @@ class PostsPage(QWidget):
         self._remote_posts.prepare_shutdown()
         self._remote_post_updating_shutting_down = True
         self._remote_post_trashing_shutting_down = True
-        self._remote_trashed_post_loading_shutting_down = True
+        self._trashed_posts.prepare_shutdown()
         self._remote_post_restoring_shutting_down = True
-        self._pending_trashed_post_account = None
 
         self._remote_media_loading_shutting_down = True
 
@@ -2271,8 +2138,7 @@ class PostsPage(QWidget):
         if self._remote_post_trashing_controller is not None:
             self._remote_post_trashing_controller.shutdown()
 
-        if self._remote_trashed_post_loading_controller is not None:
-            self._remote_trashed_post_loading_controller.shutdown()
+        self._trashed_posts.shutdown()
 
         if self._remote_post_restoring_controller is not None:
             self._remote_post_restoring_controller.shutdown()

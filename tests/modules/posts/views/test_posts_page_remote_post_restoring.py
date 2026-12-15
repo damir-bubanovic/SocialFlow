@@ -1,3 +1,4 @@
+from socialflow.modules.posts.controllers.trashed_posts_coordinator import TrashedPostsCoordinator
 from unittest.mock import Mock, patch
 
 import pytest
@@ -38,9 +39,9 @@ def make_restore_page(
     page._remote_post_restoring_generation = None
     page._remote_post_restoring_succeeded = False
 
-    page._trashed_posts_generation = 3
-    page._loaded_trashed_posts = (post,)
-    page._loaded_trashed_posts_account = (
+    page._trashed_posts.generation = 3
+    page._trashed_posts.loaded_posts = (post,)
+    page._trashed_posts.loaded_account = (
         account if loaded_account else None
     )
 
@@ -201,7 +202,7 @@ def test_restore_success_refreshes_both_post_lists():
     PostsPage._on_remote_post_restored(page)
     PostsPage._on_remote_post_restore_finished(page)
 
-    page._refresh_trashed_posts.assert_called_once_with()
+    page._trashed_posts.refresh.assert_called_once_with()
     page._remote_posts.refresh.assert_called_once_with()
     assert page._remote_post_restoring_account is None
     assert page._remote_post_restoring_generation is None
@@ -223,7 +224,7 @@ def test_restore_failure_does_not_refresh_lists():
     assert "The WordPress post could not be restored." == (
         page.remote_trashed_posts_panel.status_label.setText.call_args.args[0]
     )
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
     page.remote_trashed_posts_panel.set_restoring.assert_called_with(False)
 
@@ -237,7 +238,7 @@ def test_stale_restore_completion_does_not_refresh():
 
     PostsPage._on_remote_post_restore_finished(page)
 
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
     page.remote_trashed_posts_panel.set_restoring.assert_called_with(False)
 
@@ -252,7 +253,7 @@ def test_restore_ignored_during_shutdown():
 
     controller.start.assert_not_called()
     assert page._remote_post_restoring_succeeded is False
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
 
 
@@ -264,13 +265,13 @@ def test_stale_restore_completion_does_not_unlock_unloaded_trash():
     page._remote_post_restoring_succeeded = True
 
     # Account switching has invalidated the old Trash results.
-    page._trashed_posts_generation = 4
-    page._loaded_trashed_posts_account = None
+    page._trashed_posts.generation = 4
+    page._trashed_posts.loaded_account = None
 
     PostsPage._on_remote_post_restore_finished(page)
 
     page.remote_trashed_posts_panel.set_restoring.assert_not_called()
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
 
     assert page._remote_post_restoring_account is None
@@ -281,17 +282,29 @@ def test_stale_restore_completion_does_not_unlock_unloaded_trash():
 def test_trash_loading_error_preserves_active_restore_state():
     page, restore_controller, account, _ = make_restore_page()
 
-    page._trashed_post_loading_account = account
-    page._trashed_post_loading_generation = 3
-    page._pending_trashed_post_account = None
-    page._remote_trashed_post_loading_shutting_down = False
+    page._trashed_posts._remote_trashed_posts_panel = (
+        page.remote_trashed_posts_panel
+    )
+    page._trashed_posts._notify = page._notify_post_operation
+    page._trashed_posts._selected_wordpress_account = (
+        page._selected_wordpress_account
+    )
+    page._trashed_posts._is_restoring.side_effect = lambda: (
+        page._remote_post_restoring_controller is not None
+        and page._remote_post_restoring_controller.is_running
+    )
+
+    page._trashed_posts._trashed_post_loading_account = account
+    page._trashed_posts._trashed_post_loading_generation = 3
+    page._trashed_posts._pending_trashed_post_account = None
+    page._trashed_posts._remote_trashed_post_loading_shutting_down = False
 
     restore_controller.is_running = True
 
-    PostsPage._on_trashed_posts_error(page, "Connection failed")
+    TrashedPostsCoordinator._on_trashed_posts_error(page._trashed_posts, "Connection failed")
 
-    assert page._loaded_trashed_posts == ()
-    assert page._loaded_trashed_posts_account is None
+    assert page._trashed_posts._loaded_trashed_posts == ()
+    assert page._trashed_posts._loaded_trashed_posts_account is None
 
     page.remote_trashed_posts_panel.show_error.assert_called_once_with(
         "Trashed WordPress posts could not be retrieved."
@@ -304,14 +317,26 @@ def test_trash_loading_error_preserves_active_restore_state():
 def test_trash_loading_error_does_not_lock_panel_without_restore():
     page, restore_controller, account, _ = make_restore_page()
 
-    page._trashed_post_loading_account = account
-    page._trashed_post_loading_generation = 3
-    page._pending_trashed_post_account = None
-    page._remote_trashed_post_loading_shutting_down = False
+    page._trashed_posts._remote_trashed_posts_panel = (
+        page.remote_trashed_posts_panel
+    )
+    page._trashed_posts._notify = page._notify_post_operation
+    page._trashed_posts._selected_wordpress_account = (
+        page._selected_wordpress_account
+    )
+    page._trashed_posts._is_restoring.side_effect = lambda: (
+        page._remote_post_restoring_controller is not None
+        and page._remote_post_restoring_controller.is_running
+    )
+
+    page._trashed_posts._trashed_post_loading_account = account
+    page._trashed_posts._trashed_post_loading_generation = 3
+    page._trashed_posts._pending_trashed_post_account = None
+    page._trashed_posts._remote_trashed_post_loading_shutting_down = False
 
     restore_controller.is_running = False
 
-    PostsPage._on_trashed_posts_error(page, "Connection failed")
+    TrashedPostsCoordinator._on_trashed_posts_error(page._trashed_posts, "Connection failed")
 
     page.remote_trashed_posts_panel.show_error.assert_called_once_with(
         "Trashed WordPress posts could not be retrieved."

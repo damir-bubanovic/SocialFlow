@@ -1,5 +1,6 @@
 """Regression tests for Trash and Restore notifications."""
 
+from socialflow.modules.posts.controllers.trashed_posts_coordinator import TrashedPostsCoordinator
 from unittest.mock import Mock
 
 import pytest
@@ -21,11 +22,11 @@ def create_page():
     )
 
     page._remote_posts.loaded_account = account
-    page._loaded_trashed_posts_account = account
+    page._trashed_posts.loaded_account = account
     page._selected_wordpress_account.return_value = account
 
     page._remote_posts.generation = 3
-    page._trashed_posts_generation = 5
+    page._trashed_posts.generation = 5
 
     page._remote_post_trashing_account = account
     page._remote_post_trashing_generation = 3
@@ -37,7 +38,7 @@ def create_page():
     page._remote_post_restoring_succeeded = False
     page._remote_post_restoring_shutting_down = False
 
-    page._is_current_trashed_post_account.return_value = True
+    page._trashed_posts._is_current_trashed_post_account.return_value = True
     page._remote_post_restoring_controller = None
 
     return page
@@ -99,7 +100,7 @@ def test_successful_operation_emits_one_notification(
     )
 
     page._remote_posts.refresh.assert_called_once_with()
-    page._refresh_trashed_posts.assert_called_once_with()
+    page._trashed_posts.refresh.assert_called_once_with()
 
 
 @pytest.mark.parametrize(
@@ -141,7 +142,7 @@ def test_failed_operation_emits_safe_notification(
     )
 
     page._remote_posts.refresh.assert_not_called()
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -162,7 +163,7 @@ def test_stale_operation_does_not_emit_notification(operation):
         PostsPage._on_remote_post_trashed(page)
         PostsPage._on_remote_post_trash_finished(page)
     else:
-        page._trashed_posts_generation += 1
+        page._trashed_posts.generation += 1
 
         PostsPage._on_remote_post_restore_error(
             page,
@@ -174,7 +175,7 @@ def test_stale_operation_does_not_emit_notification(operation):
 
     page.notification_requested.emit.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
 
 
 def test_shutdown_suppresses_operation_notifications():
@@ -193,14 +194,26 @@ def test_shutdown_suppresses_operation_notifications():
 
     page.notification_requested.emit.assert_not_called()
     page._remote_posts.refresh.assert_not_called()
-    page._refresh_trashed_posts.assert_not_called()
+    page._trashed_posts.refresh.assert_not_called()
 
 
 def test_trash_retrieval_error_emits_safe_notification():
     page = create_page()
 
-    PostsPage._on_trashed_posts_error(
-        page,
+    page._trashed_posts._remote_trashed_posts_panel = (
+        page.remote_trashed_posts_panel
+    )
+    page._trashed_posts._notify = page._notify_post_operation
+    page._trashed_posts._selected_wordpress_account = (
+        page._selected_wordpress_account
+    )
+    page._trashed_posts._is_restoring.side_effect = lambda: (
+        page._remote_post_restoring_controller is not None
+        and page._remote_post_restoring_controller.is_running
+    )
+
+    TrashedPostsCoordinator._on_trashed_posts_error(
+        page._trashed_posts,
         "Sensitive retrieval error: secret-token",
     )
 
@@ -211,17 +224,29 @@ def test_trash_retrieval_error_emits_safe_notification():
         "Trashed WordPress posts could not be retrieved.",
     )
 
-    assert page._loaded_trashed_posts == ()
-    assert page._loaded_trashed_posts_account is None
+    assert page._trashed_posts._loaded_trashed_posts == ()
+    assert page._trashed_posts._loaded_trashed_posts_account is None
 
 
 def test_stale_trash_retrieval_error_is_ignored():
     page = create_page()
 
-    page._is_current_trashed_post_account.return_value = False
+    page._trashed_posts._remote_trashed_posts_panel = (
+        page.remote_trashed_posts_panel
+    )
+    page._trashed_posts._notify = page._notify_post_operation
+    page._trashed_posts._selected_wordpress_account = (
+        page._selected_wordpress_account
+    )
+    page._trashed_posts._is_restoring.side_effect = lambda: (
+        page._remote_post_restoring_controller is not None
+        and page._remote_post_restoring_controller.is_running
+    )
 
-    PostsPage._on_trashed_posts_error(
-        page,
+    page._trashed_posts._is_current_trashed_post_account.return_value = False
+
+    TrashedPostsCoordinator._on_trashed_posts_error(
+        page._trashed_posts,
         "Stale retrieval error: secret-token",
     )
 
