@@ -42,6 +42,9 @@ from socialflow.modules.posts.repositories.in_memory_publication_repository impo
     InMemoryPublicationRepository,
 )
 from socialflow.modules.posts.views.post_editor import PostEditor
+from socialflow.modules.posts.controllers.wordpress_category_coordinator import (
+    WordPressCategoryCoordinator,
+)
 from socialflow.modules.posts.views.posts_page import PostsPage
 from socialflow.modules.posts.components.publish_status import PublishStatus
 from threading import Event
@@ -5499,7 +5502,6 @@ def test_category_loading_rejects_outdated_generation():
     """A response for an earlier selection must not be accepted."""
     from unittest.mock import Mock
 
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     # Use a mock rather than initializing the full QWidget.
     # Test the guard with an unbound method and mocked attributes.
@@ -5509,12 +5511,12 @@ def test_category_loading_rejects_outdated_generation():
     mock_page._pending_remote_category_account = None
     mock_page._remote_category_loading_generation = 1
     mock_page._remote_categories_generation = 2
-    mock_page._selected_wordpress_account.return_value = (
+    mock_page._selected_category_wordpress_account.return_value = (
         mock_page._remote_category_loading_account
     )
 
     assert (
-        PostsPage._is_current_remote_category_account(mock_page)
+        WordPressCategoryCoordinator._is_current_remote_category_account(mock_page)
         is False
     )
 
@@ -5529,10 +5531,10 @@ def test_category_creation_rejects_old_account():
     page._category_creation_account = "account-a"
     page._category_creation_generation = 2
     page._remote_categories_generation = 2
-    page._selected_wordpress_account.return_value = "account-b"
+    page._selected_category_wordpress_account.return_value = "account-b"
 
     assert (
-        PostsPage._is_current_category_creation(page)
+        WordPressCategoryCoordinator._is_current_category_creation(page)
         is False
     )
 
@@ -5545,10 +5547,10 @@ def test_category_creation_rejects_old_generation():
     page._category_creation_account = "account-a"
     page._category_creation_generation = 1
     page._remote_categories_generation = 2
-    page._selected_wordpress_account.return_value = "account-a"
+    page._selected_category_wordpress_account.return_value = "account-a"
 
     assert (
-        PostsPage._is_current_category_creation(page)
+        WordPressCategoryCoordinator._is_current_category_creation(page)
         is False
     )
 
@@ -5564,7 +5566,7 @@ def test_category_creation_accepts_current_account():
     page._selected_category_wordpress_account.return_value = "account-a"
 
     assert (
-        PostsPage._is_current_category_creation(page)
+        WordPressCategoryCoordinator._is_current_category_creation(page)
         is True
     )
 
@@ -5577,10 +5579,10 @@ def test_category_creation_rejects_shutdown():
     page._category_creation_account = "account-a"
     page._category_creation_generation = 2
     page._remote_categories_generation = 2
-    page._selected_wordpress_account.return_value = "account-a"
+    page._selected_category_wordpress_account.return_value = "account-a"
 
     assert (
-        PostsPage._is_current_category_creation(page)
+        WordPressCategoryCoordinator._is_current_category_creation(page)
         is False
     )
 
@@ -5595,17 +5597,17 @@ def test_created_category_preserves_existing_selections():
     selector = Mock()
     selector.selected_ids.return_value = (10, 20)
 
-    page.post_editor.category_selector = selector
+    page._category_selector = selector
 
     def refresh():
         selector.set_selected_ids(())
         page._pending_created_category_id = None
         page._pending_category_selection_ids = ()
 
-    page._refresh_remote_categories.side_effect = refresh
+    page.refresh.side_effect = refresh
     page._is_current_category_creation.return_value = True
 
-    PostsPage._on_wordpress_category_created(
+    WordPressCategoryCoordinator._on_wordpress_category_created(
         page,
         RemoteCategory(30, "New category"),
     )
@@ -5621,11 +5623,11 @@ def test_created_category_selection_does_not_duplicate_ids():
 
     page = Mock()
     page._is_current_category_creation.return_value = True
-    page.post_editor.category_selector.selected_ids.return_value = (
+    page._category_selector.selected_ids.return_value = (
         10, 30
     )
 
-    PostsPage._on_wordpress_category_created(
+    WordPressCategoryCoordinator._on_wordpress_category_created(
         page,
         RemoteCategory(30, "Existing selection"),
     )
@@ -5641,12 +5643,12 @@ def test_outdated_creation_does_not_refresh_categories():
     page = Mock()
     page._is_current_category_creation.return_value = False
 
-    PostsPage._on_wordpress_category_created(
+    WordPressCategoryCoordinator._on_wordpress_category_created(
         page,
         RemoteCategory(30, "Outdated category"),
     )
 
-    page._refresh_remote_categories.assert_not_called()
+    page.refresh.assert_not_called()
 
 
 
@@ -5669,9 +5671,9 @@ def test_add_category_cancel_does_not_create(qtbot, monkeypatch):
 
     page = Mock()
     page._wordpress_category_creation_controller = controller
-    page._selected_wordpress_account.return_value = "account-a"
+    page._selected_category_wordpress_account.return_value = "account-a"
     page._category_creation_shutting_down = False
-    page.post_editor.category_selector = selector
+    page._category_selector = selector
 
     class CancelledDialog:
         def __init__(self, categories, parent):
@@ -5683,11 +5685,11 @@ def test_add_category_cancel_does_not_create(qtbot, monkeypatch):
             return QDialog.DialogCode.Rejected
 
     monkeypatch.setattr(
-        "socialflow.modules.posts.views.posts_page.WordPressCategoryDialog",
+        "socialflow.modules.posts.controllers.wordpress_category_coordinator.WordPressCategoryDialog",
         CancelledDialog,
     )
 
-    PostsPage._add_wordpress_category(page)
+    WordPressCategoryCoordinator.add_category(page)
 
     controller.start.assert_not_called()
 
@@ -5717,8 +5719,8 @@ def test_add_category_submits_name_and_parent(qtbot, monkeypatch):
     page._selected_category_wordpress_account.return_value = "account-a"
     page._category_creation_shutting_down = False
     page._remote_categories_generation = 5
-    page.post_editor.category_selector = selector
-    page.post_editor.add_category_button = button
+    page._category_selector = selector
+    page._add_category_button = button
 
     class ConfirmedDialog:
         def __init__(self, categories, parent):
@@ -5742,11 +5744,11 @@ def test_add_category_submits_name_and_parent(qtbot, monkeypatch):
             return 10
 
     monkeypatch.setattr(
-        "socialflow.modules.posts.views.posts_page.WordPressCategoryDialog",
+        "socialflow.modules.posts.controllers.wordpress_category_coordinator.WordPressCategoryDialog",
         ConfirmedDialog,
     )
 
-    PostsPage._add_wordpress_category(page)
+    WordPressCategoryCoordinator.add_category(page)
 
     controller.start.assert_called_once_with(
         account="account-a",
@@ -5776,7 +5778,7 @@ def test_category_creation_error_preserves_selection(qtbot, monkeypatch):
     selector.set_selected_ids((10, 20))
 
     page = Mock()
-    page.post_editor.category_selector = selector
+    page._category_selector = selector
     page._is_current_category_creation.return_value = True
 
     warnings = []
@@ -5787,7 +5789,7 @@ def test_category_creation_error_preserves_selection(qtbot, monkeypatch):
         lambda *args: warnings.append(args),
     )
 
-    PostsPage._on_wordpress_category_creation_error(
+    WordPressCategoryCoordinator._on_wordpress_category_creation_error(
         page,
         "Authentication failed",
     )
@@ -5818,24 +5820,24 @@ def test_category_creation_old_account_result_is_ignored(qtbot):
     selector.set_selected_ids((10,))
 
     page = Mock()
-    page.post_editor.category_selector = selector
+    page._category_selector = selector
     page._category_creation_shutting_down = False
     page._category_creation_account = "account-a"
     page._category_creation_generation = 3
     page._remote_categories_generation = 4
-    page._selected_wordpress_account.return_value = "account-b"
+    page._selected_category_wordpress_account.return_value = "account-b"
 
     page._is_current_category_creation.side_effect = (
-        lambda: PostsPage._is_current_category_creation(page)
+        lambda: WordPressCategoryCoordinator._is_current_category_creation(page)
     )
 
-    PostsPage._on_wordpress_category_created(
+    WordPressCategoryCoordinator._on_wordpress_category_created(
         page,
         RemoteCategory(30, "New category"),
     )
 
     assert selector.selected_ids() == (10,)
-    page._refresh_remote_categories.assert_not_called()
+    page.refresh.assert_not_called()
 
     page._notify_post_operation.assert_not_called()
 
@@ -5858,8 +5860,8 @@ def test_category_refresh_restores_existing_and_created_ids(qtbot):
     qtbot.addWidget(button)
 
     page = Mock()
-    page.post_editor.category_selector = selector
-    page.post_editor.add_category_button = button
+    page._category_selector = selector
+    page._add_category_button = button
 
     page._is_current_remote_category_account.return_value = True
     page._pending_created_category_id = 30
@@ -5876,7 +5878,7 @@ def test_category_refresh_restores_existing_and_created_ids(qtbot):
         RemoteCategory(30, "Django", parent_id=20),
     )
 
-    PostsPage._on_remote_categories_loaded(page, categories)
+    WordPressCategoryCoordinator._on_remote_categories_loaded(page, categories)
 
     assert selector.selected_ids() == (10, 20, 30)
     assert selector.isEnabled()
@@ -5902,8 +5904,8 @@ def test_category_refresh_selects_created_category_only(qtbot):
     qtbot.addWidget(button)
 
     page = Mock()
-    page.post_editor.category_selector = selector
-    page.post_editor.add_category_button = button
+    page._category_selector = selector
+    page._add_category_button = button
 
     page._is_current_remote_category_account.return_value = True
     page._pending_created_category_id = 30
@@ -5914,7 +5916,7 @@ def test_category_refresh_selects_created_category_only(qtbot):
     controller.is_running = False
     page._wordpress_category_creation_controller = controller
 
-    PostsPage._on_remote_categories_loaded(
+    WordPressCategoryCoordinator._on_remote_categories_loaded(
         page,
         (
             RemoteCategory(10, "Technology"),
@@ -5943,8 +5945,8 @@ def test_category_refresh_missing_created_category(qtbot):
     qtbot.addWidget(button)
 
     page = Mock()
-    page.post_editor.category_selector = selector
-    page.post_editor.add_category_button = button
+    page._category_selector = selector
+    page._add_category_button = button
 
     page._is_current_remote_category_account.return_value = True
     page._pending_created_category_id = 30
@@ -5955,7 +5957,7 @@ def test_category_refresh_missing_created_category(qtbot):
     controller.is_running = False
     page._wordpress_category_creation_controller = controller
 
-    PostsPage._on_remote_categories_loaded(
+    WordPressCategoryCoordinator._on_remote_categories_loaded(
         page,
         (RemoteCategory(10, "Technology"),),
     )
@@ -5988,14 +5990,14 @@ def test_category_refresh_ignores_old_account_result(qtbot):
     button.setEnabled(False)
 
     page = Mock()
-    page.post_editor.category_selector = selector
-    page.post_editor.add_category_button = button
+    page._category_selector = selector
+    page._add_category_button = button
 
     page._is_current_remote_category_account.return_value = False
     page._pending_created_category_id = None
     page._pending_category_selection_ids = ()
 
-    PostsPage._on_remote_categories_loaded(
+    WordPressCategoryCoordinator._on_remote_categories_loaded(
         page,
         (RemoteCategory(10, "Old account category"),),
     )
@@ -6028,9 +6030,9 @@ def test_category_specific_account_selection_rejects_multiple_wordpress_accounts
     )
 
     page = Mock()
-    page.post_editor.selected_accounts.return_value = (first, second)
+    page._selected_accounts.return_value = (first, second)
 
-    assert PostsPage._selected_category_wordpress_account(page) is None
+    assert WordPressCategoryCoordinator._selected_category_wordpress_account(page) is None
 
 
 def test_category_loading_rejects_result_after_multiple_accounts_selected():
@@ -6051,9 +6053,9 @@ def test_category_loading_rejects_result_after_multiple_accounts_selected():
     )
 
     page = Mock()
-    page.post_editor.selected_accounts.return_value = (first, second)
+    page._selected_accounts.return_value = (first, second)
     page._selected_category_wordpress_account = lambda: (
-        PostsPage._selected_category_wordpress_account(page)
+        WordPressCategoryCoordinator._selected_category_wordpress_account(page)
     )
 
     page._remote_category_loading_account = first
@@ -6063,7 +6065,7 @@ def test_category_loading_rejects_result_after_multiple_accounts_selected():
     page._remote_categories_generation = 5
 
     assert (
-        PostsPage._is_current_remote_category_account(page)
+        WordPressCategoryCoordinator._is_current_remote_category_account(page)
         is False
     )
 
@@ -6086,9 +6088,9 @@ def test_category_creation_rejects_result_after_multiple_accounts_selected():
     )
 
     page = Mock()
-    page.post_editor.selected_accounts.return_value = (first, second)
+    page._selected_accounts.return_value = (first, second)
     page._selected_category_wordpress_account = lambda: (
-        PostsPage._selected_category_wordpress_account(page)
+        WordPressCategoryCoordinator._selected_category_wordpress_account(page)
     )
 
     page._category_creation_shutting_down = False
@@ -6096,7 +6098,7 @@ def test_category_creation_rejects_result_after_multiple_accounts_selected():
     page._category_creation_generation = 5
     page._remote_categories_generation = 5
 
-    assert PostsPage._is_current_category_creation(page) is False
+    assert WordPressCategoryCoordinator._is_current_category_creation(page) is False
 
 
 
@@ -6118,10 +6120,14 @@ def test_shared_wordpress_account_selection_preserves_first_account():
     )
 
     page = Mock()
-    page.post_editor.selected_accounts.return_value = (first, second)
+    page._selected_accounts.return_value = (first, second)
+
+    page.post_editor.selected_accounts.return_value = (
+        page._selected_accounts.return_value
+    )
 
     assert PostsPage._selected_wordpress_account(page) == first
-    assert PostsPage._selected_category_wordpress_account(page) is None
+    assert WordPressCategoryCoordinator._selected_category_wordpress_account(page) is None
 
 
 
@@ -6145,8 +6151,8 @@ def test_category_load_updates_my_posts_without_changing_selection(
     my_posts_selector.set_selected_ids((10, 20))
 
     page = Mock()
-    page.post_editor.category_selector = create_selector
-    page.post_editor.add_category_button = button
+    page._category_selector = create_selector
+    page._add_category_button = button
     page._is_current_remote_category_account.return_value = True
     page._pending_created_category_id = None
     page._category_creation_shutting_down = False
@@ -6157,11 +6163,11 @@ def test_category_load_updates_my_posts_without_changing_selection(
         RemoteCategory(20, "Python", parent_id=10),
     )
 
-    page.remote_posts_panel.set_available_remote_categories.side_effect = (
+    page._remote_posts_panel.set_available_remote_categories.side_effect = (
         my_posts_selector.set_available_categories
     )
 
-    PostsPage._on_remote_categories_loaded(page, categories)
+    WordPressCategoryCoordinator._on_remote_categories_loaded(page, categories)
 
     assert create_selector.available_categories() == categories
     assert my_posts_selector.available_categories() == categories
@@ -6187,14 +6193,14 @@ def test_category_load_error_clears_my_posts_names(qtbot):
     my_posts_selector.set_selected_ids((10,))
 
     page = Mock()
-    page.post_editor.category_selector = create_selector
+    page._category_selector = create_selector
     page._is_current_remote_category_account.return_value = True
 
-    page.remote_posts_panel.set_available_remote_categories.side_effect = (
+    page._remote_posts_panel.set_available_remote_categories.side_effect = (
         my_posts_selector.set_available_categories
     )
 
-    PostsPage._on_remote_categories_error(
+    WordPressCategoryCoordinator._on_remote_categories_error(
         page,
         "WordPress request failed",
     )
@@ -6296,7 +6302,6 @@ def test_my_posts_category_editing_requires_matching_loaded_accounts(
     expected_editable,
 ):
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     account_a = object()
@@ -6306,25 +6311,24 @@ def test_my_posts_category_editing_requires_matching_loaded_accounts(
     page._loaded_remote_categories_account = (
         account_a if categories_loaded else None
     )
-    page._loaded_remote_posts_account = (
+    page._get_loaded_remote_posts_account.return_value = (
         (account_a if same_account else account_b)
         if posts_loaded
         else None
     )
-    page._remote_post_updating_account = None
+    page._get_remote_post_updating_account.return_value = None
     page._remote_category_loading_shutting_down = False
-    page._remote_post_loading_shutting_down = False
+    page._is_remote_post_loading_shutting_down.return_value = False
 
-    PostsPage._sync_remote_category_editing(page)
+    WordPressCategoryCoordinator.sync_editing(page)
 
-    page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
+    page._remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         expected_editable
     )
 
 
 def test_empty_wordpress_category_catalog_counts_as_loaded():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     account = object()
@@ -6335,39 +6339,38 @@ def test_empty_wordpress_category_catalog_counts_as_loaded():
     page._pending_created_category_id = None
     page._wordpress_category_creation_controller = None
 
-    PostsPage._on_remote_categories_loaded(page, ())
+    WordPressCategoryCoordinator._on_remote_categories_loaded(page, ())
 
-    page.post_editor.category_selector.set_available_categories.assert_called_once_with(
+    page._category_selector.set_available_categories.assert_called_once_with(
         ()
     )
-    page.remote_posts_panel.set_available_remote_categories.assert_called_once_with(
+    page._remote_posts_panel.set_available_remote_categories.assert_called_once_with(
         ()
     )
     assert page._loaded_remote_categories_account is account
-    page._sync_remote_category_editing.assert_called_once_with()
+    page.sync_editing.assert_called_once_with()
 
 
 def test_wordpress_category_loading_failure_revokes_editing():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     page._is_current_remote_category_account.return_value = True
     page._loaded_remote_categories_account = object()
 
-    PostsPage._on_remote_categories_error(
+    WordPressCategoryCoordinator._on_remote_categories_error(
         page,
         "WordPress request failed",
     )
 
     assert page._loaded_remote_categories_account is None
-    page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
+    page._remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
-    page.remote_posts_panel.set_available_remote_categories.assert_called_once_with(
+    page._remote_posts_panel.set_available_remote_categories.assert_called_once_with(
         ()
     )
-    page.post_editor.category_selector.setEnabled.assert_called_once_with(
+    page._category_selector.setEnabled.assert_called_once_with(
         False
     )
 
@@ -6380,36 +6383,34 @@ def test_wordpress_category_loading_failure_revokes_editing():
 
 def test_stale_wordpress_category_result_is_ignored():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     page._is_current_remote_category_account.return_value = False
     page._loaded_remote_categories_account = None
 
-    PostsPage._on_remote_categories_loaded(page, ())
+    WordPressCategoryCoordinator._on_remote_categories_loaded(page, ())
 
     assert page._loaded_remote_categories_account is None
-    page.remote_posts_panel.set_available_remote_categories.assert_not_called()
-    page._sync_remote_category_editing.assert_not_called()
+    page._remote_posts_panel.set_available_remote_categories.assert_not_called()
+    page.sync_editing.assert_not_called()
 
 
 def test_wordpress_category_editing_stays_disabled_during_shutdown():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     account = object()
 
     page._selected_category_wordpress_account.return_value = account
     page._loaded_remote_categories_account = account
-    page._loaded_remote_posts_account = account
-    page._remote_post_updating_account = None
+    page._get_loaded_remote_posts_account.return_value = account
+    page._get_remote_post_updating_account.return_value = None
     page._remote_category_loading_shutting_down = True
-    page._remote_post_loading_shutting_down = False
+    page._is_remote_post_loading_shutting_down.return_value = False
 
-    PostsPage._sync_remote_category_editing(page)
+    WordPressCategoryCoordinator.sync_editing(page)
 
-    page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
+    page._remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
 
@@ -6478,7 +6479,7 @@ def test_failed_post_update_resynchronizes_category_editing():
 
     PostsPage._on_remote_post_update_finished(page)
 
-    page._sync_remote_category_editing.assert_called_once_with()
+    page._wordpress_categories.sync_editing.assert_called_once_with()
     page.remote_posts_panel.restore_editing.assert_called_once_with()
     page._refresh_remote_posts.assert_not_called()
 
@@ -6498,28 +6499,27 @@ def test_stale_post_update_does_not_restore_category_editing():
 
     PostsPage._on_remote_post_update_finished(page)
 
-    page._sync_remote_category_editing.assert_not_called()
+    page._wordpress_categories.sync_editing.assert_not_called()
     page.remote_posts_panel.restore_editing.assert_not_called()
     page._refresh_remote_posts.assert_not_called()
 
 
 def test_category_refresh_during_save_keeps_editing_disabled():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     account = object()
 
     page._selected_category_wordpress_account.return_value = account
     page._loaded_remote_categories_account = account
-    page._loaded_remote_posts_account = account
-    page._remote_post_updating_account = account
+    page._get_loaded_remote_posts_account.return_value = account
+    page._get_remote_post_updating_account.return_value = account
     page._remote_category_loading_shutting_down = False
-    page._remote_post_loading_shutting_down = False
+    page._is_remote_post_loading_shutting_down.return_value = False
 
-    PostsPage._sync_remote_category_editing(page)
+    WordPressCategoryCoordinator.sync_editing(page)
 
-    page.remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
+    page._remote_posts_panel.set_remote_categories_editable.assert_called_once_with(
         False
     )
 
@@ -6697,9 +6697,9 @@ def test_category_creation_emits_success_notification():
 
     page = Mock()
     page._is_current_category_creation.return_value = True
-    page.post_editor.category_selector.selected_ids.return_value = (10,)
+    page._category_selector.selected_ids.return_value = (10,)
 
-    PostsPage._on_wordpress_category_created(
+    WordPressCategoryCoordinator._on_wordpress_category_created(
         page,
         RemoteCategory(30, "New category"),
     )

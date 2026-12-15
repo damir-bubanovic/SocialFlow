@@ -1,3 +1,7 @@
+from socialflow.modules.posts.controllers.wordpress_category_coordinator import (
+    WordPressCategoryCoordinator,
+)
+
 from PySide6.QtCore import Qt, Signal
 
 from socialflow.application.notifications.notification import (
@@ -85,12 +89,8 @@ from socialflow.modules.posts.services.list_remote_tags import (
     ListRemoteTags,
 )
 from socialflow.modules.posts.models.remote_tag import RemoteTag
-from socialflow.modules.posts.models.remote_category import RemoteCategory
 from socialflow.modules.posts.services.list_remote_categories import (
     ListRemoteCategories,
-)
-from socialflow.modules.posts.controllers.remote_category_loading_controller import (
-    RemoteCategoryLoadingController,
 )
 
 from socialflow.modules.posts.controllers.remote_tag_loading_controller import (
@@ -108,9 +108,6 @@ from socialflow.modules.posts.controllers.remote_media_loading_controller import
 from socialflow.modules.posts.views.create_post_view import CreatePostView
 from socialflow.modules.posts.views.my_posts_view import MyPostsView
 from socialflow.modules.posts.views.trash_view import TrashView
-from socialflow.modules.posts.components.wordpress_category_dialog import (
-    WordPressCategoryDialog,
-)
 from socialflow.modules.posts.controllers.wordpress_category_creation_controller import (
     WordPressCategoryCreationController,
 )
@@ -171,58 +168,6 @@ class PostsPage(QWidget):
                 self._on_remote_media_loading_finished
             )
 
-        self._list_remote_categories = list_remote_categories
-        self._remote_category_loading_controller = (
-            RemoteCategoryLoadingController(
-                list_remote_categories=list_remote_categories,
-                parent=self,
-            )
-            if list_remote_categories is not None
-            else None
-        )
-
-        self._wordpress_category_creation_controller = (
-            wordpress_category_creation_controller
-        )
-        self._category_creation_account: Account | None = None
-        self._category_creation_generation: int | None = None
-        self._category_creation_shutting_down = False
-        self._pending_created_category_id: int | None = None
-        self._pending_category_selection_ids: tuple[int, ...] = ()
-
-        if self._wordpress_category_creation_controller is not None:
-            creation_controller = (
-                self._wordpress_category_creation_controller
-            )
-            creation_controller.setParent(self)
-            creation_controller.category_created.connect(
-                self._on_wordpress_category_created
-            )
-            creation_controller.error_occurred.connect(
-                self._on_wordpress_category_creation_error
-            )
-            creation_controller.finished.connect(
-                self._on_wordpress_category_creation_finished
-            )
-
-        self._remote_categories_generation = 0
-        self._loaded_remote_categories_account: Account | None = None
-        self._remote_category_loading_generation: int | None = None
-        self._remote_category_loading_account: Account | None = None
-        self._pending_remote_category_account: Account | None = None
-        self._remote_category_loading_shutting_down = False
-
-        if self._remote_category_loading_controller is not None:
-            controller = self._remote_category_loading_controller
-            controller.categories_ready.connect(
-                self._on_remote_categories_loaded
-            )
-            controller.error_occurred.connect(
-                self._on_remote_categories_error
-            )
-            controller.finished.connect(
-                self._on_remote_category_loading_finished
-            )
 
         self._list_remote_tags = list_remote_tags
         self._remote_tag_loading_controller = (
@@ -500,6 +445,32 @@ class PostsPage(QWidget):
         self.remote_posts_panel.save_with_title_requested.connect(
             self._handle_remote_post_save_with_title
         )
+        self._wordpress_categories = WordPressCategoryCoordinator(
+            list_remote_categories=list_remote_categories,
+            wordpress_category_creation_controller=(
+                wordpress_category_creation_controller
+            ),
+            selected_accounts=(
+                lambda: self.post_editor.selected_accounts()
+            ),
+            category_selector=self.post_editor.category_selector,
+            add_category_button=self.post_editor.add_category_button,
+            remote_posts_panel=self.remote_posts_panel,
+            get_loaded_remote_posts_account=(
+                lambda: self._loaded_remote_posts_account
+            ),
+            get_remote_post_updating_account=(
+                lambda: self._remote_post_updating_account
+            ),
+            is_remote_post_loading_shutting_down=(
+                lambda: self._remote_post_loading_shutting_down
+            ),
+            notify_post_operation=(
+                lambda *args: self._notify_post_operation(*args)
+            ),
+            parent=self,
+        )
+
         self.remote_posts_panel.save_with_categories_requested.connect(
             self._handle_remote_post_save_with_categories
         )
@@ -597,11 +568,11 @@ class PostsPage(QWidget):
             self._refresh_remote_tags
         )
         self.post_editor.account_selection_changed.connect(
-            self._refresh_remote_categories
+            self._wordpress_categories.refresh
         )
 
         self.post_editor.add_category_button.clicked.connect(
-            self._add_wordpress_category
+            self._wordpress_categories.add_category
         )
 
         self.post_editor.tag_selector.tag_created.connect(
@@ -655,296 +626,6 @@ class PostsPage(QWidget):
             ),
             None,
         )
-
-    def _selected_category_wordpress_account(self) -> Account | None:
-        """Return a WordPress account only when exactly one is selected."""
-        accounts = tuple(
-            account
-            for account in self.post_editor.selected_accounts()
-            if account.destination == PublishingDestination.WORDPRESS
-        )
-
-        return accounts[0] if len(accounts) == 1 else None
-
-
-    def _sync_remote_category_editing(self) -> None:
-        """Enable My Posts category editing only for a validated account."""
-        account = self._selected_category_wordpress_account()
-
-        editable = (
-            account is not None
-            and account == self._loaded_remote_categories_account
-            and account == self._loaded_remote_posts_account
-            and self._remote_post_updating_account is None
-            and not self._remote_category_loading_shutting_down
-            and not self._remote_post_loading_shutting_down
-        )
-
-        self.remote_posts_panel.set_remote_categories_editable(
-            editable
-        )
-
-
-    def _refresh_remote_categories(self) -> None:
-        """Queue category loading for the selected WordPress account."""
-        if self._remote_category_loading_shutting_down:
-            return
-
-        self._remote_categories_generation += 1
-        self._loaded_remote_categories_account = None
-        self.remote_posts_panel.set_remote_categories_editable(False)
-
-        self._pending_created_category_id = None
-        self._pending_category_selection_ids = ()
-
-        account = self._selected_category_wordpress_account()
-        self._pending_remote_category_account = account
-
-        selector = self.post_editor.category_selector
-        selector.setEnabled(False)
-        selector.set_selected_ids(())
-        selector.set_available_categories(())
-
-        # Prevent categories from a previous WordPress site
-        # from appearing in the My Posts editor.
-        self.remote_posts_panel.set_available_remote_categories(())
-
-        self.post_editor.add_category_button.setEnabled(False)
-
-        self._start_remote_category_loading()
-
-    def _start_remote_category_loading(self) -> None:
-        """Start the latest queued request when the worker is idle."""
-        controller = self._remote_category_loading_controller
-
-        if (
-            controller is None
-            or self._remote_category_loading_shutting_down
-            or controller.is_running
-        ):
-            return
-
-        account = self._pending_remote_category_account
-        self._pending_remote_category_account = None
-
-        if account is None:
-            return
-
-        self._remote_category_loading_account = account
-        self._remote_category_loading_generation = (
-            self._remote_categories_generation
-        )
-
-        controller.start(account)
-
-    def _is_current_remote_category_account(self) -> bool:
-        """Reject results from an outdated WordPress account."""
-        account = self._remote_category_loading_account
-
-        if (
-            account is None
-            or self._remote_category_loading_shutting_down
-        ):
-            return False
-
-        return (
-                account == self._selected_category_wordpress_account()
-                and self._pending_remote_category_account is None
-                and self._remote_category_loading_generation
-                == self._remote_categories_generation
-        )
-
-    def _on_remote_categories_loaded(
-        self,
-        categories: tuple[RemoteCategory, ...],
-    ) -> None:
-        """Display categories only for the current account."""
-        if not self._is_current_remote_category_account():
-            return
-
-        selector = self.post_editor.category_selector
-        selector.set_available_categories(categories)
-        selector.setEnabled(True)
-
-        self.remote_posts_panel.set_available_remote_categories(
-            categories
-        )
-        self._loaded_remote_categories_account = (
-            self._remote_category_loading_account
-        )
-        self._sync_remote_category_editing()
-
-        if self._pending_created_category_id is not None:
-            created_id = self._pending_created_category_id
-
-            if any(
-                    category.remote_id == created_id
-                    for category in categories
-            ):
-                selector.set_selected_ids(
-                    self._pending_category_selection_ids
-                )
-
-            self._pending_created_category_id = None
-            self._pending_category_selection_ids = ()
-
-        creation_controller = (
-            self._wordpress_category_creation_controller
-        )
-        self.post_editor.add_category_button.setEnabled(
-            creation_controller is not None
-            and not creation_controller.is_running
-            and not self._category_creation_shutting_down
-        )
-
-    def _on_remote_categories_error(self, _message: str) -> None:
-        """Keep category controls disabled after retrieval fails."""
-        if not self._is_current_remote_category_account():
-            return
-
-        selector = self.post_editor.category_selector
-        selector.set_available_categories(())
-        selector.setEnabled(False)
-
-        self._loaded_remote_categories_account = None
-        self.remote_posts_panel.set_remote_categories_editable(False)
-        self.remote_posts_panel.set_available_remote_categories(())
-
-        self.post_editor.add_category_button.setEnabled(False)
-        self._notify_post_operation(
-            NotificationSeverity.ERROR,
-            'Category retrieval failed',
-            'WordPress categories could not be retrieved.',
-        )
-
-    def _on_remote_category_loading_finished(self) -> None:
-        """Start any newer queued request after thread cleanup."""
-        self._remote_category_loading_account = None
-        self._remote_category_loading_generation = None
-        self._start_remote_category_loading()
-
-
-    def _add_wordpress_category(self) -> None:
-        """Ask the user to confirm a new WordPress category."""
-        controller = self._wordpress_category_creation_controller
-        account = self._selected_category_wordpress_account()
-        selector = self.post_editor.category_selector
-
-        if (
-            controller is None
-            or controller.is_running
-            or self._category_creation_shutting_down
-            or account is None
-            or not selector.isEnabled()
-        ):
-            return
-
-        dialog = WordPressCategoryDialog(
-            categories=selector.available_categories(),
-            parent=self,
-        )
-
-        if dialog.exec() != QDialog.DialogCode.Accepted:
-            return
-
-        if not dialog.is_confirmed():
-            return
-
-        # The account may have changed while the dialog was open.
-        if (
-                account != self._selected_category_wordpress_account()
-                or not selector.isEnabled()
-        ):
-            return
-
-        self._category_creation_account = account
-        self._category_creation_generation = (
-            self._remote_categories_generation
-        )
-
-        self.post_editor.add_category_button.setEnabled(False)
-
-        controller.start(
-            account=account,
-            name=dialog.category_name(),
-            parent_id=dialog.parent_category_id(),
-        )
-
-    def _is_current_category_creation(self) -> bool:
-        """Check that creation still belongs to the selected account."""
-        return (
-                not self._category_creation_shutting_down
-                and self._category_creation_account is not None
-                and self._category_creation_account
-                == self._selected_category_wordpress_account()
-                and self._category_creation_generation
-                == self._remote_categories_generation
-        )
-
-    def _on_wordpress_category_created(
-        self,
-        category: RemoteCategory,
-    ) -> None:
-        """Refresh categories and select the newly created category."""
-        if not self._is_current_category_creation():
-            return
-
-        selector = self.post_editor.category_selector
-        selected_ids = tuple(
-            dict.fromkeys(
-                (*selector.selected_ids(), category.remote_id)
-            )
-        )
-
-        self._refresh_remote_categories()
-
-        self._pending_created_category_id = category.remote_id
-        self._pending_category_selection_ids = selected_ids
-        self._notify_post_operation(
-            NotificationSeverity.SUCCESS,
-            'Category created',
-            'The WordPress category was created successfully.',
-        )
-
-    def _on_wordpress_category_creation_error(
-        self,
-        _message: str,
-    ) -> None:
-        """Report failures only for the current WordPress account."""
-        if not self._is_current_category_creation():
-            return
-
-        QMessageBox.warning(
-            self,
-            "WordPress category creation failed",
-            "The WordPress category could not be created.",
-        )
-        self._notify_post_operation(
-            NotificationSeverity.ERROR,
-            'Category creation failed',
-            'The WordPress category could not be created.',
-        )
-
-    def _on_wordpress_category_creation_finished(self) -> None:
-        """Clear creation state after background thread cleanup."""
-        account = self._category_creation_account
-        self._category_creation_account = None
-        self._category_creation_generation = None
-
-        if self._category_creation_shutting_down:
-            return
-
-        if account != self._selected_category_wordpress_account():
-            return
-
-        # Re-enable only when the category list is available.
-        loading = self._remote_category_loading_controller
-        if (
-            loading is not None
-            and not loading.is_running
-            and self.post_editor.category_selector.isEnabled()
-        ):
-            self.post_editor.add_category_button.setEnabled(True)
 
 
     def _refresh_remote_tags(self) -> None:
@@ -1125,7 +806,7 @@ class PostsPage(QWidget):
             self._remote_post_loading_account
         )
         self.remote_posts_panel.show_posts(posts)
-        self._sync_remote_category_editing()
+        self._wordpress_categories.sync_editing()
 
     def _on_remote_posts_error(self, _message: str) -> None:
         """Display remote retrieval errors."""
@@ -2188,7 +1869,7 @@ class PostsPage(QWidget):
                 'The WordPress post was updated successfully.',
             )
         else:
-            self._sync_remote_category_editing()
+            self._wordpress_categories.sync_editing()
             self.remote_posts_panel.restore_editing()
 
     def _refresh_recent_posts(self) -> None:
@@ -2799,10 +2480,7 @@ class PostsPage(QWidget):
         if self._remote_media_dialog is not None:
             self._remote_media_dialog.reject()
 
-        self._category_creation_shutting_down = True
-        self._pending_created_category_id = None
-        self._remote_category_loading_shutting_down = True
-        self._pending_remote_category_account = None
+        self._wordpress_categories.prepare_shutdown()
         self._remote_tag_loading_shutting_down = True
         self._pending_remote_tag_account = None
         self._loaded_remote_tags = ()
@@ -2813,11 +2491,7 @@ class PostsPage(QWidget):
         if self._remote_tag_loading_controller is not None:
             self._remote_tag_loading_controller.shutdown()
 
-        if self._remote_category_loading_controller is not None:
-            self._remote_category_loading_controller.shutdown()
-
-        if self._wordpress_category_creation_controller is not None:
-            self._wordpress_category_creation_controller.shutdown()
+        self._wordpress_categories.shutdown()
 
         if self._remote_media_loading_controller is not None:
             self._remote_media_loading_controller.shutdown()
