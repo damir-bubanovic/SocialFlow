@@ -1624,7 +1624,7 @@ def test_posts_page_combines_unique_tags_from_selected_accounts(
         timeout=5000,
     )
     qtbot.waitUntil(
-        lambda: not page._tag_loading_controller.is_running,
+        lambda: not page._available_tags._tag_loading_controller.is_running,
         timeout=5000,
     )
 
@@ -1694,7 +1694,7 @@ def test_posts_page_refreshes_tags_when_account_is_deselected(
         timeout=5000,
     )
     qtbot.waitUntil(
-        lambda: not page._tag_loading_controller.is_running,
+        lambda: not page._available_tags._tag_loading_controller.is_running,
         timeout=5000,
     )
 
@@ -1818,7 +1818,7 @@ def test_posts_page_creates_new_tag_for_all_selected_accounts(
     )
 
     qtbot.waitUntil(
-        lambda: not page._tag_loading_controller.is_running,
+        lambda: not page._available_tags._tag_loading_controller.is_running,
         timeout=5000,
     )
 
@@ -2054,7 +2054,7 @@ def test_posts_page_shows_history_for_first_selected_account(
     )
 
     qtbot.waitUntil(
-        lambda: not page._tag_loading_controller.is_running,
+        lambda: not page._available_tags._tag_loading_controller.is_running,
         timeout=5000,
     )
 
@@ -2145,9 +2145,9 @@ def test_posts_page_ignores_tags_without_active_loading_account(
         True
     )
 
-    assert page._tag_loading_account is None
+    assert page._available_tags._tag_loading_account is None
 
-    page._tag_loading_controller.tags_ready.emit(
+    page._available_tags._tag_loading_controller.tags_ready.emit(
         (Tag(name="Unexpected"),)
     )
 
@@ -2165,11 +2165,11 @@ def test_posts_page_ignores_tags_after_account_deselection(
     checkbox.setChecked(True)
 
     account = page.post_editor.selected_accounts()[0]
-    page._tag_loading_account = account
+    page._available_tags._tag_loading_account = account
 
     checkbox.setChecked(False)
 
-    page._tag_loading_controller.tags_ready.emit(
+    page._available_tags._tag_loading_controller.tags_ready.emit(
         (Tag(name="StaleTag"),)
     )
 
@@ -2208,7 +2208,7 @@ def test_posts_page_loads_queued_wordpress_tags_in_background(
     )
 
     with qtbot.waitSignal(
-            page._tag_loading_controller.finished,
+            page._available_tags._tag_loading_controller.finished,
             timeout=5000,
     ):
         page.post_editor.destination_selector._checkboxes[0].setChecked(
@@ -2216,8 +2216,8 @@ def test_posts_page_loads_queued_wordpress_tags_in_background(
         )
 
     assert page.post_editor.tag_selector.available_tags() == expected_tags
-    assert page._pending_tag_accounts == []
-    assert not page._tag_loading_controller.is_running
+    assert page._available_tags._pending_tag_accounts == []
+    assert not page._available_tags._tag_loading_controller.is_running
 
     page.shutdown()
 
@@ -2252,7 +2252,7 @@ def test_posts_page_starts_wordpress_tag_loading_automatically(
 
     try:
         with qtbot.waitSignal(
-            page._tag_loading_controller.finished,
+            page._available_tags._tag_loading_controller.finished,
             timeout=5000,
         ):
             page.post_editor.destination_selector._checkboxes[0].setChecked(
@@ -2260,7 +2260,7 @@ def test_posts_page_starts_wordpress_tag_loading_automatically(
             )
 
         assert page.post_editor.tag_selector.available_tags() == expected_tags
-        assert not page._tag_loading_controller.is_running
+        assert not page._available_tags._tag_loading_controller.is_running
     finally:
         page.shutdown()
 
@@ -2271,19 +2271,19 @@ def test_posts_page_shutdown_prevents_queued_tag_loading(qtbot) -> None:
 
     page.post_editor.destination_selector._checkboxes[0].setChecked(True)
     account = page.post_editor.selected_accounts()[0]
-    page._pending_tag_accounts.append(account)
+    page._available_tags._pending_tag_accounts.append(account)
 
-    assert page._pending_tag_accounts == [account]
+    assert page._available_tags._pending_tag_accounts == [account]
 
     page.shutdown()
 
-    assert page._tag_loading_shutting_down
-    assert page._pending_tag_accounts == []
+    assert page._available_tags._tag_loading_shutting_down
+    assert page._available_tags._pending_tag_accounts == []
 
-    page._start_next_tag_loading()
+    page._available_tags._start_next_tag_loading()
 
-    assert not page._tag_loading_controller.is_running
-    assert page._tag_loading_controller._thread is None
+    assert not page._available_tags._tag_loading_controller.is_running
+    assert page._available_tags._tag_loading_controller._thread is None
 
 def test_posts_page_loads_remote_wordpress_posts(qtbot):
     account = Account(
@@ -4398,22 +4398,22 @@ def test_general_tags_ignore_reselected_account_session(qtbot):
         account = page.post_editor.selected_accounts()[0]
 
         # Simulate a request started in the original account session.
-        page._tag_loading_account = account
+        page._available_tags._tag_loading_account = account
 
         # Leave and re-enter the same account selection.
         checkbox.setChecked(False)
         checkbox.setChecked(True)
 
-        page._on_tags_loaded((Tag(name="StaleTag"),))
+        page._available_tags._on_tags_loaded((Tag(name="StaleTag"),))
 
         assert (
             Tag(name="StaleTag")
             not in page.post_editor.tag_selector.available_tags()
         )
         assert (
-            account.id not in page._loaded_tags_by_account
+            account.id not in page._available_tags._loaded_tags_by_account
             or Tag(name="StaleTag")
-            not in page._loaded_tags_by_account[account.id]
+            not in page._available_tags._loaded_tags_by_account[account.id]
         )
     finally:
         page.shutdown()
@@ -4429,14 +4429,14 @@ def test_general_tags_accept_current_account_session(qtbot):
         checkbox.setChecked(True)
 
         account = page.post_editor.selected_accounts()[0]
-        page._tag_loading_account = account
-        page._tag_loading_generation = page._tags_generation
+        page._available_tags._tag_loading_account = account
+        page._available_tags._tag_loading_generation = page._available_tags._tags_generation
 
         expected_tags = (Tag(name="CurrentTag"),)
 
-        page._on_tags_loaded(expected_tags)
+        page._available_tags._on_tags_loaded(expected_tags)
 
-        assert page._loaded_tags_by_account[account.id] == expected_tags
+        assert page._available_tags._loaded_tags_by_account[account.id] == expected_tags
         assert (
             Tag(name="CurrentTag")
             in page.post_editor.tag_selector.available_tags()
@@ -4454,19 +4454,19 @@ def test_general_tags_ignore_results_after_shutdown(qtbot):
     checkbox.setChecked(True)
 
     account = page.post_editor.selected_accounts()[0]
-    page._tag_loading_account = account
-    page._tag_loading_generation = page._tags_generation
+    page._available_tags._tag_loading_account = account
+    page._available_tags._tag_loading_generation = page._available_tags._tags_generation
 
     try:
         page.shutdown()
 
-        page._on_tags_loaded((Tag(name="LateTag"),))
+        page._available_tags._on_tags_loaded((Tag(name="LateTag"),))
 
         assert Tag(name="LateTag") not in (
             page.post_editor.tag_selector.available_tags()
         )
         assert Tag(name="LateTag") not in (
-            page._loaded_tags_by_account.get(account.id, ())
+            page._available_tags._loaded_tags_by_account.get(account.id, ())
         )
     finally:
         page.shutdown()
@@ -4478,14 +4478,14 @@ def test_general_tags_finished_clears_loading_generation(qtbot):
     qtbot.addWidget(page)
 
     try:
-        page._pending_tag_accounts.clear()
-        page._tag_loading_account = None
-        page._tag_loading_generation = page._tags_generation
+        page._available_tags._pending_tag_accounts.clear()
+        page._available_tags._tag_loading_account = None
+        page._available_tags._tag_loading_generation = page._available_tags._tags_generation
 
-        page._on_tag_loading_finished()
+        page._available_tags._on_tag_loading_finished()
 
-        assert page._tag_loading_account is None
-        assert page._tag_loading_generation is None
+        assert page._available_tags._tag_loading_account is None
+        assert page._available_tags._tag_loading_generation is None
     finally:
         page.shutdown()
 
@@ -4502,28 +4502,28 @@ def test_general_tags_queue_uses_current_generation(qtbot, monkeypatch):
         account = page.post_editor.selected_accounts()[0]
 
         # Represent an old request that has become outdated.
-        page._tag_loading_account = account
-        page._tag_loading_generation = page._tags_generation - 1
+        page._available_tags._tag_loading_account = account
+        page._available_tags._tag_loading_generation = page._available_tags._tags_generation - 1
 
         # Queue a fresh request for the currently selected account.
-        page._pending_tag_accounts[:] = [account]
-        page._loaded_tags_by_account.pop(account.id, None)
+        page._available_tags._pending_tag_accounts[:] = [account]
+        page._available_tags._loaded_tags_by_account.pop(account.id, None)
 
         started_accounts = []
 
         monkeypatch.setattr(
-            page._tag_loading_controller,
+            page._available_tags._tag_loading_controller,
             "start",
             lambda selected_account: started_accounts.append(
                 selected_account
             ),
         )
 
-        page._on_tag_loading_finished()
+        page._available_tags._on_tag_loading_finished()
 
         assert started_accounts == [account]
-        assert page._tag_loading_account == account
-        assert page._tag_loading_generation == page._tags_generation
+        assert page._available_tags._tag_loading_account == account
+        assert page._available_tags._tag_loading_generation == page._available_tags._tags_generation
     finally:
         page.shutdown()
 
@@ -7267,7 +7267,7 @@ def test_posts_page_restores_wordpress_history_metadata(
         editor.destination_selector._checkboxes[0].setChecked(True)
 
         qtbot.waitUntil(
-            lambda: not page._tag_loading_controller.is_running,
+            lambda: not page._available_tags._tag_loading_controller.is_running,
             timeout=5000,
         )
 

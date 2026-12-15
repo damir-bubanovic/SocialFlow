@@ -30,7 +30,6 @@ from socialflow.modules.posts.services.create_tag import CreateTag
 from socialflow.modules.posts.services.list_tags import ListTags
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.remote_post import RemotePost
-from socialflow.modules.posts.models.tag import Tag
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.views.post_editor import PostEditor
@@ -45,8 +44,8 @@ from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.posts.services.build_retry_request import (
     BuildRetryRequest,
 )
-from socialflow.modules.posts.controllers.tag_loading_controller import (
-    TagLoadingController,
+from socialflow.modules.posts.controllers.available_tags_coordinator import (
+    AvailableTagsCoordinator,
 )
 from socialflow.modules.posts.controllers.remote_post_loading_controller import (
     RemotePostLoadingController,
@@ -327,25 +326,6 @@ class PostsPage(QWidget):
         self._last_publish_request: PublishRequest | None = None
         self._last_publish_results: tuple[PublishResult, ...] = ()
         self._list_accounts = list_accounts
-        self._list_tags = list_tags
-        self._create_tag = create_tag
-
-        self._tag_loading_controller = TagLoadingController(
-            list_tags=list_tags,
-            parent=self,
-        )
-        self._tag_loading_account: Account | None = None
-        self._tags_generation = 0
-        self._tag_loading_generation: int | None = None
-        self._pending_tag_accounts: list[Account] = []
-        self._tag_loading_shutting_down = False
-        self._loaded_tags_by_account: dict[object, tuple[Tag, ...]] = {}
-        self._tag_loading_controller.tags_ready.connect(
-            self._on_tags_loaded
-        )
-        self._tag_loading_controller.finished.connect(
-            self._on_tag_loading_finished
-        )
         self._list_recent_publications = list_recent_publications
         self._remote_post_loading_controller = (
             RemotePostLoadingController(
@@ -474,6 +454,15 @@ class PostsPage(QWidget):
             )
 
         self.post_editor = PostEditor(self)
+        self._available_tags = AvailableTagsCoordinator(
+            list_tags=list_tags,
+            create_tag=create_tag,
+            selected_accounts=self.post_editor.selected_accounts,
+            set_available_tags=(
+                self.post_editor.tag_selector.set_available_tags
+            ),
+            parent=self,
+        )
         self.post_editor.set_facebook_assisted_instagram_enabled(
             publish_post.is_facebook_assisted_instagram_enabled
         )
@@ -592,7 +581,7 @@ class PostsPage(QWidget):
         )
 
         self.post_editor.account_selection_changed.connect(
-            self._refresh_available_tags
+            self._available_tags.refresh
         )
 
         self.post_editor.account_selection_changed.connect(
@@ -616,7 +605,7 @@ class PostsPage(QWidget):
         )
 
         self.post_editor.tag_selector.tag_created.connect(
-            self._create_tag_for_selected_accounts
+            self._available_tags.create_tag
         )
 
         self.recent_posts_panel.publication_selected.connect(
@@ -654,107 +643,6 @@ class PostsPage(QWidget):
         self.post_editor.set_accounts(
             self._list_accounts.execute()
         )
-
-    def _on_tags_loaded(self, tags: tuple[Tag, ...]) -> None:
-        """Store tags only while the page is active and account selected."""
-        if self._tag_loading_shutting_down:
-            return
-
-        account = self._tag_loading_account
-
-        if account is None:
-            return
-
-        if account not in self.post_editor.selected_accounts():
-            return
-
-        if self._tag_loading_generation != self._tags_generation:
-            return
-
-        self._loaded_tags_by_account[account.id] = tags
-        self._display_loaded_tags()
-
-    def _display_loaded_tags(self) -> None:
-        """Combine selected accounts' tags without duplicates."""
-        tags: list[Tag] = []
-        seen_tags: set[Tag] = set()
-
-        for account in self.post_editor.selected_accounts():
-            account_tags = self._loaded_tags_by_account.get(
-                account.id,
-                (),
-            )
-
-            for tag in account_tags:
-                if tag not in seen_tags:
-                    seen_tags.add(tag)
-                    tags.append(tag)
-
-        self.post_editor.tag_selector.set_available_tags(
-            tuple(tags)
-        )
-
-    def _on_tag_loading_finished(self) -> None:
-        """Continue loading queued accounts after thread cleanup."""
-        self._tag_loading_account = None
-        self._tag_loading_generation = None
-        self._start_next_tag_loading()
-
-    def _start_next_tag_loading(self) -> None:
-        """Start the next queued account when the controller is idle."""
-        if self._tag_loading_shutting_down:
-            return
-        if self._tag_loading_controller.is_running:
-            return
-
-        selected_accounts = self.post_editor.selected_accounts()
-
-        while self._pending_tag_accounts:
-            account = self._pending_tag_accounts.pop(0)
-
-            if account not in selected_accounts:
-                continue
-
-            if account.id in self._loaded_tags_by_account:
-                continue
-
-            self._tag_loading_account = account
-            self._tag_loading_generation = self._tags_generation
-            self._tag_loading_controller.start(account)
-            return
-
-    def _refresh_available_tags(self) -> None:
-        """Load WordPress tags in the background."""
-        if self._tag_loading_shutting_down:
-            return
-
-        self._tags_generation += 1
-
-        selected_accounts = self.post_editor.selected_accounts()
-        selected_ids = {account.id for account in selected_accounts}
-
-        self._loaded_tags_by_account = {
-            account_id: tags
-            for account_id, tags in self._loaded_tags_by_account.items()
-            if account_id in selected_ids
-        }
-
-        self._pending_tag_accounts.clear()
-
-        for account in selected_accounts:
-            if account.id in self._loaded_tags_by_account:
-                continue
-
-            if account.destination == PublishingDestination.WORDPRESS:
-                self._pending_tag_accounts.append(account)
-                continue
-
-            self._loaded_tags_by_account[account.id] = (
-                self._list_tags.execute(account)
-            )
-
-        self._display_loaded_tags()
-        self._start_next_tag_loading()
 
 
     def _selected_wordpress_account(self) -> Account | None:
@@ -936,7 +824,6 @@ class PostsPage(QWidget):
         self._start_remote_category_loading()
 
 
-
     def _add_wordpress_category(self) -> None:
         """Ask the user to confirm a new WordPress category."""
         controller = self._wordpress_category_creation_controller
@@ -1060,7 +947,6 @@ class PostsPage(QWidget):
             self.post_editor.add_category_button.setEnabled(True)
 
 
-
     def _refresh_remote_tags(self) -> None:
         """Queue tag retrieval for the selected WordPress account."""
         if self._remote_tag_loading_shutting_down:
@@ -1132,7 +1018,6 @@ class PostsPage(QWidget):
         self._remote_tags_error = None
 
         self.remote_posts_panel.set_available_remote_tags(tags)
-
 
 
     def _on_remote_tags_error(self, _message: str) -> None:
@@ -1793,7 +1678,6 @@ class PostsPage(QWidget):
         controller.start(**update_kwargs)
 
 
-
     def _handle_remote_post_save_with_categories(
             self,
             remote_id: str,
@@ -1826,7 +1710,6 @@ class PostsPage(QWidget):
             title=title,
             categories=categories,
         )
-
 
 
     def _handle_remote_post_save_with_tags(
@@ -2318,20 +2201,6 @@ class PostsPage(QWidget):
 
         self.recent_posts_panel.set_account(accounts[0])
 
-    def _create_tag_for_selected_accounts(
-            self,
-            tag: Tag,
-    ) -> None:
-        """Create a new tag for every selected account."""
-        for account in self.post_editor.selected_accounts():
-            self._create_tag.execute(
-                account=account,
-                name=tag.name,
-            )
-
-            self._loaded_tags_by_account.pop(account.id, None)
-
-        self._refresh_available_tags()
 
     def _load_publication(
             self,
@@ -2915,8 +2784,7 @@ class PostsPage(QWidget):
 
     def shutdown(self) -> None:
         """Stop background operations without restarting queued work."""
-        self._tag_loading_shutting_down = True
-        self._pending_tag_accounts.clear()
+        self._available_tags.prepare_shutdown()
 
         self._remote_post_loading_shutting_down = True
         self._remote_post_updating_shutting_down = True
@@ -2940,7 +2808,7 @@ class PostsPage(QWidget):
         self._loaded_remote_tags = ()
         self._loaded_remote_tags_account = None
 
-        self._tag_loading_controller.shutdown()
+        self._available_tags.shutdown()
 
         if self._remote_tag_loading_controller is not None:
             self._remote_tag_loading_controller.shutdown()
