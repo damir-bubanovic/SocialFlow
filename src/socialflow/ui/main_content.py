@@ -18,47 +18,15 @@ from socialflow.application.composition.publishing_composition import (
 from socialflow.application.composition.storage_composition import (
     build_storage_composition,
 )
-from socialflow.modules.wordpress.adapters.wordpress_tag_creation_service import (
-    WordPressTagCreationService,
-)
-from socialflow.modules.posts.services.list_remote_posts import (
-    ListRemotePosts,
-)
-from socialflow.modules.posts.services.list_trashed_remote_posts import (
-    ListTrashedRemotePosts,
-)
-from socialflow.modules.posts.services.restore_remote_post import (
-    RestoreRemotePost,
+from socialflow.application.composition.wordpress_composition import (
+    build_wordpress_remote_composition,
+    build_wordpress_taxonomy_composition,
 )
 from socialflow.modules.posts.controllers.wordpress_category_creation_controller import (
     WordPressCategoryCreationController,
 )
 from socialflow.modules.posts.services.unconfigured_publisher import (
     UnconfiguredPublisher,
-)
-from socialflow.modules.posts.services.create_tag import CreateTag
-from socialflow.modules.posts.services.list_tags import ListTags
-from socialflow.modules.posts.services.null_tag_provider import NullTagProvider
-from socialflow.modules.posts.services.routing_tag_provider import (
-    RoutingTagProvider,
-)
-from socialflow.modules.wordpress.adapters.wordpress_tag_provider import (
-    WordPressTagProvider,
-)
-from socialflow.modules.wordpress.adapters.wordpress_category_provider import (
-    WordPressCategoryProvider,
-)
-from socialflow.modules.wordpress.api.urllib_wordpress_category_client import (
-    UrllibWordPressCategoryClient,
-)
-from socialflow.modules.posts.services.list_remote_categories import (
-    ListRemoteCategories,
-)
-from socialflow.modules.wordpress.api.urllib_wordpress_tag_client import (
-    UrllibWordPressTagClient,
-)
-from socialflow.core.destination import (
-    PublishingDestination,
 )
 from socialflow.ui.credential_revision_bridge import (
     CredentialRevisionBridge,
@@ -68,47 +36,11 @@ from socialflow.infrastructure.storage.data_directory import data_directory
 from socialflow.modules.accounts.views.accounts_page import AccountsPage
 from socialflow.ui.navigation import Navigation
 from socialflow.modules.posts.views.posts_page import PostsPage
-from socialflow.modules.wordpress.api.urllib_wordpress_post_client import (
-    UrllibWordPressPostClient,
-)
-from socialflow.modules.wordpress.mappers.wordpress_post_parser import (
-    WordPressPostParser,
-)
-from socialflow.modules.wordpress.adapters.wordpress_post_retriever import (
-    WordPressPostRetriever,
-)
-from socialflow.modules.wordpress.adapters.wordpress_post_provider import (
-    WordPressPostProvider,
-)
-from socialflow.modules.posts.services.update_remote_post import (
-    UpdateRemotePost,
-)
-from socialflow.modules.posts.services.trash_remote_post import (
-    TrashRemotePost,
-)
-from socialflow.modules.wordpress.adapters.wordpress_post_trasher import (
-    WordPressPostTrasher,
-)
-from socialflow.modules.wordpress.adapters.wordpress_post_restorer import (
-    WordPressPostRestorer,
-)
-from socialflow.modules.wordpress.adapters.wordpress_post_updater import (
-    WordPressPostUpdater,
-)
 from socialflow.modules.posts.controllers.wordpress_tag_preparation_controller import (
     WordPressTagPreparationController,
 )
 from socialflow.modules.posts.controllers.wordpress_tag_creation_controller import (
     WordPressTagCreationController,
-)
-from socialflow.modules.posts.services.list_remote_tags import (
-    ListRemoteTags,
-)
-from socialflow.modules.posts.services.list_remote_media import (
-    ListRemoteMedia,
-)
-from socialflow.modules.wordpress.adapters.wordpress_media_provider import (
-    WordPressMediaProvider,
 )
 from socialflow.modules.instagram.services.instagram_image_provider_config import (
     InstagramImageProviderConfig,
@@ -209,38 +141,16 @@ class MainContent(QWidget):
         update_instagram_account_identity = accounts.update_instagram_account_identity
         update_account_with_instagram_cleanup = accounts.update_account_with_instagram_cleanup
 
-        # Tag services.
-        wordpress_tag_client = UrllibWordPressTagClient()
-
-        wordpress_tag_creation_service = WordPressTagCreationService(
-            tag_client=wordpress_tag_client,
+        wordpress_taxonomy = build_wordpress_taxonomy_composition(
             credential_store=credential_store,
         )
-
-        wordpress_tag_provider = WordPressTagProvider(
-            tag_client=wordpress_tag_client,
-            credential_store=credential_store,
-        )
-
-        tag_provider = RoutingTagProvider(
-            providers={
-                PublishingDestination.WORDPRESS: wordpress_tag_provider,
-            },
-            fallback=NullTagProvider(),
-        )
-
-        list_tags = ListTags(tag_provider)
-        create_tag = CreateTag(tag_provider)
-        list_remote_tags = ListRemoteTags(wordpress_tag_provider)
-
-        wordpress_category_client = UrllibWordPressCategoryClient()
-        wordpress_category_provider = WordPressCategoryProvider(
-            category_client=wordpress_category_client,
-            credential_store=credential_store,
-        )
-        list_remote_categories = ListRemoteCategories(
-            wordpress_category_provider
-        )
+        wordpress_tag_client = wordpress_taxonomy.wordpress_tag_client
+        wordpress_tag_creation_service = wordpress_taxonomy.wordpress_tag_creation_service
+        list_tags = wordpress_taxonomy.list_tags
+        create_tag = wordpress_taxonomy.create_tag
+        list_remote_tags = wordpress_taxonomy.list_remote_tags
+        wordpress_category_provider = wordpress_taxonomy.wordpress_category_provider
+        list_remote_categories = wordpress_taxonomy.list_remote_categories
 
         # Publishing services.
         publisher = UnconfiguredPublisher()
@@ -258,59 +168,16 @@ class MainContent(QWidget):
             InstagramImageProviderFactory()
         )
 
-        wordpress_post_client = UrllibWordPressPostClient()
-
-        wordpress_post_retriever = WordPressPostRetriever(
-            client=wordpress_post_client,
-            parser=WordPressPostParser(),
-        )
-
-        wordpress_post_provider = WordPressPostProvider(
-            retriever=wordpress_post_retriever,
+        wordpress_remote = build_wordpress_remote_composition(
             credential_store=credential_store,
         )
-
-        list_remote_posts = ListRemotePosts(
-            provider=wordpress_post_provider,
-        )
-
-        list_trashed_remote_posts = ListTrashedRemotePosts(
-            provider=wordpress_post_provider,
-        )
-        wordpress_media_provider = WordPressMediaProvider(
-            client=wordpress_post_client,
-            credential_store=credential_store,
-        )
-
-        list_remote_media = ListRemoteMedia(
-            provider=wordpress_media_provider,
-        )
-        wordpress_post_updater = WordPressPostUpdater(
-            client=wordpress_post_client,
-            credential_store=credential_store,
-        )
-
-        update_remote_post = UpdateRemotePost(
-            updater=wordpress_post_updater,
-        )
-
-        wordpress_post_trasher = WordPressPostTrasher(
-            client=wordpress_post_client,
-            credential_store=credential_store,
-        )
-
-        trash_remote_post = TrashRemotePost(
-            trasher=wordpress_post_trasher,
-        )
-
-        wordpress_post_restorer = WordPressPostRestorer(
-            client=wordpress_post_client,
-            credential_store=credential_store,
-        )
-
-        restore_remote_post = RestoreRemotePost(
-            restorer=wordpress_post_restorer,
-        )
+        wordpress_post_client = wordpress_remote.wordpress_post_client
+        list_remote_posts = wordpress_remote.list_remote_posts
+        list_trashed_remote_posts = wordpress_remote.list_trashed_remote_posts
+        list_remote_media = wordpress_remote.list_remote_media
+        update_remote_post = wordpress_remote.update_remote_post
+        trash_remote_post = wordpress_remote.trash_remote_post
+        restore_remote_post = wordpress_remote.restore_remote_post
 
         publishing = build_publishing_composition(
             publisher=publisher,
