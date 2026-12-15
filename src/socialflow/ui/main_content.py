@@ -1,5 +1,8 @@
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
+from socialflow.application.composition.account_composition import (
+    build_account_composition,
+)
 from socialflow.application.composition.credential_composition import (
     build_credential_composition,
 )
@@ -7,16 +10,6 @@ from socialflow.application.composition.storage_composition import (
     build_storage_composition,
 )
 from socialflow.modules.accounts.models.account import Account
-from socialflow.modules.accounts.services.add_account import AddAccount
-from socialflow.modules.accounts.services.list_accounts import ListAccounts
-from socialflow.modules.accounts.services.remove_account import RemoveAccount
-from socialflow.modules.accounts.services.update_account import UpdateAccount
-from socialflow.modules.accounts.services.update_instagram_account_identity import (
-    UpdateInstagramAccountIdentity,
-)
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-    UpdateAccountWithInstagramCleanup,
-)
 from socialflow.modules.wordpress.adapters.wordpress_tag_creation_service import (
     WordPressTagCreationService,
 )
@@ -132,9 +125,6 @@ from socialflow.modules.posts.services.list_remote_media import (
 from socialflow.modules.wordpress.adapters.wordpress_media_provider import (
     WordPressMediaProvider,
 )
-from socialflow.modules.accounts.services.migrate_instagram_credentials import (
-    MigrateInstagramCredentials,
-)
 from socialflow.modules.instagram.services.instagram_image_provider_config import (
     InstagramImageProviderConfig,
     InstagramImageProviderType,
@@ -174,9 +164,6 @@ from socialflow.modules.facebook.services.facebook_publishing_service import (
 )
 from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_repository import (
     JsonPendingCredentialCleanupRepository,
-)
-from socialflow.modules.accounts.services.remove_account_with_credential_cleanup import (
-    RemoveAccountWithCredentialCleanup,
 )
 from socialflow.modules.posts.services.publication_operation_snapshot import (
     PublicationOperationSnapshot,
@@ -272,59 +259,19 @@ class MainContent(QWidget):
         clock = storage.clock
 
         # Account management services.
-        add_account = AddAccount(account_repository)
-        list_accounts = ListAccounts(account_repository)
-        remove_account = RemoveAccount(account_repository)
-
-        remove_account_with_credential_cleanup = (
-            RemoveAccountWithCredentialCleanup(
-                remove_account=remove_account,
-                account_repository=account_repository,
-                cleanup_repository=cleanup_repository,
-                credential_store=credential_store,
-            )
-        )
-
-        # Recover credentials left pending after interrupted account removal.
-        # Never interpret missing account storage as proof of removal.
-        pending_cleanup = cleanup_repository.all()
-
-        if pending_cleanup and not paths.accounts_file.exists():
-            raise OSError(
-                "Account storage is missing; credential recovery aborted."
-            )
-
-        # Recovery failures abort initialization rather than risking data loss.
-        remove_account_with_credential_cleanup.recover_pending()
-
-        # Migrate legacy Instagram credentials after pending cleanup
-        # recovery and before exposing account operations.
-        migrate_instagram_credentials = MigrateInstagramCredentials(
+        accounts = build_account_composition(
+            paths=paths,
+            account_repository=account_repository,
+            cleanup_repository=cleanup_repository,
             credential_store=credential_store,
         )
-
-        for stored_account in account_repository.all():
-            migrate_instagram_credentials.execute(stored_account)
-
-        update_account = UpdateAccount(account_repository)
-
-        update_instagram_account_identity = (
-            UpdateInstagramAccountIdentity(
-                update_account=update_account,
-                account_repository=account_repository,
-                cleanup_repository=cleanup_repository,
-                credential_store=credential_store,
-            )
-        )
-
-        update_account_with_instagram_cleanup = (
-            UpdateAccountWithInstagramCleanup(
-                update_account=update_account,
-                cleanup_repository=cleanup_repository,
-                credential_store=credential_store,
-                account_repository=account_repository,
-            )
-        )
+        add_account = accounts.add_account
+        list_accounts = accounts.list_accounts
+        remove_account = accounts.remove_account
+        remove_account_with_credential_cleanup = accounts.remove_account_with_credential_cleanup
+        update_account = accounts.update_account
+        update_instagram_account_identity = accounts.update_instagram_account_identity
+        update_account_with_instagram_cleanup = accounts.update_account_with_instagram_cleanup
 
         # Tag services.
         wordpress_tag_client = UrllibWordPressTagClient()
