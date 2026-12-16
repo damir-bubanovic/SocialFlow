@@ -325,20 +325,35 @@ class VerificationCoordinator:
         self._update_buttons()
         self._finished()
 
+    def _controller_for_destination(
+        self,
+        destination: PublishingDestination,
+    ) -> VerificationController | None:
+        """Resolve the current controller for a publishing destination."""
+        if destination == PublishingDestination.WORDPRESS:
+            return self._verification_controller
+        if destination == PublishingDestination.FACEBOOK:
+            return self._facebook_verification_controller
+        if destination == PublishingDestination.INSTAGRAM:
+            return self._instagram_verification_controller
+        return None
+
+    def can_verify(
+        self,
+        destination: PublishingDestination,
+    ) -> bool:
+        """Report whether a verification controller is available."""
+        return self._controller_for_destination(destination) is not None
+
     def handle_verify_connection(self) -> None:
         """Start verification of the selected publishing account."""
         account = self.account_list.selected_account()
         if account is None:
             return
 
-        if account.destination == PublishingDestination.WORDPRESS:
-            controller = self._verification_controller
-        elif account.destination == PublishingDestination.FACEBOOK:
-            controller = self._facebook_verification_controller
-        elif account.destination == PublishingDestination.INSTAGRAM:
-            controller = self._instagram_verification_controller
-        else:
-            return
+        controller = self._controller_for_destination(
+            account.destination,
+        )
 
         if controller is None or self._page_is_running():
             return

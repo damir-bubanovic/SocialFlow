@@ -165,6 +165,148 @@ class AccountsPage(QWidget):
         self._update_instagram_account_identity = (
             update_instagram_account_identity
         )
+        self._initialize_provider_controllers(
+            wordpress_connection_verifier=wordpress_connection_verifier,
+            facebook_connection_verifier=facebook_connection_verifier,
+            instagram_connection_verifier=instagram_connection_verifier,
+            facebook_page_discovery_service=facebook_page_discovery_service,
+        )
+
+
+        self._initialize_account_workflows()
+
+        self._initialize_action_buttons()
+        self._initialize_verification_workflow()
+
+        self._connect_credential_revision_signals()
+
+        self._initialize_page_layout()
+
+        self._connect_account_action_signals()
+
+        self._connect_verification_signals()
+
+        self._connect_facebook_discovery_signals()
+
+        self._refresh_accounts()
+
+
+    def _connect_credential_revision_signals(self) -> None:
+        """Connect credential revision events and bridge cleanup."""
+        if self._credential_revision_bridge is not None:
+            self._credential_revision_bridge.revision_changed.connect(
+                self._handle_credential_revision_changed,
+            )
+            self.destroyed.connect(
+                self._credential_revision_bridge.close,
+            )
+
+    def _initialize_page_layout(self) -> None:
+        """Compose the master-detail account management layout."""
+        widgets = build_accounts_layout(
+            self,
+            account_list=self.account_list,
+            account_form=self.account_form,
+            verify_button=self.verify_button,
+            account_status=self.account_status,
+            update_button=self.update_button,
+            remove_button=self.remove_button,
+        )
+        self.accounts_panel = widgets.accounts_panel
+        self.accounts_heading = widgets.accounts_heading
+        self.new_account_button = widgets.new_account_button
+        self.details_panel = widgets.details_panel
+        self.details_heading = widgets.details_heading
+        self.accounts_splitter = widgets.accounts_splitter
+
+    def _connect_account_action_signals(self) -> None:
+        """Connect account management actions and selection changes."""
+        self.new_account_button.clicked.connect(
+            self._enter_new_account_mode
+        )
+        self.account_form.add_button.clicked.connect(
+            self._handle_add_account
+        )
+        self.update_button.clicked.connect(
+            self._handle_update_account
+        )
+        self.remove_button.clicked.connect(
+            self._handle_remove_account
+        )
+        self.verify_button.clicked.connect(
+            self._handle_verify_connection
+        )
+        self.account_list.itemSelectionChanged.connect(
+            self._handle_account_selection_changed
+        )
+
+    def _connect_verification_signals(self) -> None:
+        """Connect provider verification results and lifecycle signals."""
+        if self._verification_controller is not None:
+            self._verification_controller.result_ready.connect(
+                self._notify_wordpress_verification_result
+            )
+            self._verification_controller.error_occurred.connect(
+                self._notify_wordpress_verification_error
+            )
+            self._verification_controller.finished.connect(
+                self._handle_wordpress_verification_finished
+            )
+
+        if self._facebook_verification_controller is not None:
+            controller = self._facebook_verification_controller
+            controller.result_ready.connect(
+                self._notify_facebook_verification_result
+            )
+            controller.error_occurred.connect(
+                self._notify_facebook_verification_error
+            )
+            controller.finished.connect(
+                self._handle_facebook_verification_finished
+            )
+
+        if self._instagram_verification_controller is not None:
+            controller = self._instagram_verification_controller
+            controller.result_ready.connect(
+                self._notify_instagram_verification_result
+            )
+            controller.error_occurred.connect(
+                self._notify_instagram_verification_error
+            )
+            controller.finished.connect(
+                self._handle_instagram_verification_finished
+            )
+
+    def _connect_facebook_discovery_signals(self) -> None:
+        """Connect Facebook discovery requests and outcomes."""
+        self.account_form.facebook_discovery_requested.connect(
+            self._handle_facebook_discovery_requested
+        )
+        self.account_form.destination_input.currentIndexChanged.connect(
+            self._invalidate_facebook_discovery
+        )
+
+        if self._facebook_discovery_controller is not None:
+            self._facebook_discovery_controller.result_ready.connect(
+                self._handle_facebook_pages_discovered
+            )
+            self._facebook_discovery_controller.error_occurred.connect(
+                self._handle_facebook_discovery_error
+            )
+            self._facebook_discovery_controller.finished.connect(
+                self._handle_facebook_discovery_finished
+            )
+
+
+    def _initialize_provider_controllers(
+        self,
+        *,
+        wordpress_connection_verifier: ConnectionVerifier | None,
+        facebook_connection_verifier: ConnectionVerifier | None,
+        instagram_connection_verifier: ConnectionVerifier | None,
+        facebook_page_discovery_service: FacebookPageDiscoveryService | None,
+    ) -> None:
+        """Initialize page-owned provider background controllers."""
         self._verification_controller = (
             WordPressVerificationController(
                 wordpress_connection_verifier,
@@ -201,7 +343,8 @@ class AccountsPage(QWidget):
             else None
         )
 
-
+    def _initialize_account_workflows(self) -> None:
+        """Initialize account widgets and management workflows."""
         self.account_form = AccountForm(self)
         self.account_list = AccountList(self)
         self.account_status = AccountStatus(self)
@@ -237,6 +380,8 @@ class AccountsPage(QWidget):
             notify=self.notification_requested.emit,
         )
 
+    def _initialize_action_buttons(self) -> None:
+        """Create account action buttons in their initial state."""
         self.update_button = QPushButton("Save changes", self)
         self.update_button.setEnabled(False)
 
@@ -245,6 +390,9 @@ class AccountsPage(QWidget):
 
         self.verify_button = QPushButton("Verify connection", self)
         self.verify_button.setEnabled(False)
+
+    def _initialize_verification_workflow(self) -> None:
+        """Compose the account verification workflow."""
         self._verification = VerificationCoordinator(
             account_list=self.account_list,
             account_status=self.account_status,
@@ -259,104 +407,6 @@ class AccountsPage(QWidget):
             page_is_running=lambda: self.verification_is_running,
             credential_revision_provider=self._credential_revision_provider,
         )
-
-        if self._credential_revision_bridge is not None:
-            self._credential_revision_bridge.revision_changed.connect(
-                self._handle_credential_revision_changed,
-            )
-            self.destroyed.connect(
-                self._credential_revision_bridge.close,
-            )
-
-        widgets = build_accounts_layout(
-            self,
-            account_list=self.account_list,
-            account_form=self.account_form,
-            verify_button=self.verify_button,
-            account_status=self.account_status,
-            update_button=self.update_button,
-            remove_button=self.remove_button,
-        )
-        self.accounts_panel = widgets.accounts_panel
-        self.accounts_heading = widgets.accounts_heading
-        self.new_account_button = widgets.new_account_button
-        self.details_panel = widgets.details_panel
-        self.details_heading = widgets.details_heading
-        self.accounts_splitter = widgets.accounts_splitter
-
-        self.new_account_button.clicked.connect(
-            self._enter_new_account_mode
-        )
-        self.account_form.add_button.clicked.connect(
-            self._handle_add_account
-        )
-        self.update_button.clicked.connect(
-            self._handle_update_account
-        )
-        self.remove_button.clicked.connect(
-            self._handle_remove_account
-        )
-        self.verify_button.clicked.connect(
-            self._handle_verify_connection
-        )
-        self.account_list.itemSelectionChanged.connect(
-            self._handle_account_selection_changed
-        )
-
-        if self._verification_controller is not None:
-            self._verification_controller.result_ready.connect(
-                self._notify_wordpress_verification_result
-            )
-            self._verification_controller.error_occurred.connect(
-                self._notify_wordpress_verification_error
-            )
-            self._verification_controller.finished.connect(
-                self._handle_wordpress_verification_finished
-            )
-
-        if self._facebook_verification_controller is not None:
-            controller = self._facebook_verification_controller
-            controller.result_ready.connect(
-                self._notify_facebook_verification_result
-            )
-            controller.error_occurred.connect(
-                self._notify_facebook_verification_error
-            )
-            controller.finished.connect(
-                self._handle_facebook_verification_finished
-            )
-
-        if self._instagram_verification_controller is not None:
-            controller = self._instagram_verification_controller
-            controller.result_ready.connect(
-                self._notify_instagram_verification_result
-            )
-            controller.error_occurred.connect(
-                self._notify_instagram_verification_error
-            )
-            controller.finished.connect(
-                self._handle_instagram_verification_finished
-            )
-
-        self.account_form.facebook_discovery_requested.connect(
-            self._handle_facebook_discovery_requested
-        )
-        self.account_form.destination_input.currentIndexChanged.connect(
-            self._invalidate_facebook_discovery
-        )
-
-        if self._facebook_discovery_controller is not None:
-            self._facebook_discovery_controller.result_ready.connect(
-                self._handle_facebook_pages_discovered
-            )
-            self._facebook_discovery_controller.error_occurred.connect(
-                self._handle_facebook_discovery_error
-            )
-            self._facebook_discovery_controller.finished.connect(
-                self._handle_facebook_discovery_finished
-            )
-
-        self._refresh_accounts()
 
 
     @property
@@ -607,19 +657,10 @@ class AccountsPage(QWidget):
         self.update_button.setEnabled(has_selection)
         self.remove_button.setEnabled(has_selection)
 
-        can_verify = False
-
-        if account is not None:
-            if account.destination == PublishingDestination.WORDPRESS:
-                can_verify = self._verification_controller is not None
-            elif account.destination == PublishingDestination.FACEBOOK:
-                can_verify = (
-                        self._facebook_verification_controller is not None
-                )
-            elif account.destination == PublishingDestination.INSTAGRAM:
-                can_verify = (
-                        self._instagram_verification_controller is not None
-                )
+        can_verify = (
+            account is not None
+            and self._verification.can_verify(account.destination)
+        )
 
         self.verify_button.setEnabled(
             can_verify and not self.verification_is_running

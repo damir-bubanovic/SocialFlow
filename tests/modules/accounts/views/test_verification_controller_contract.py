@@ -265,3 +265,230 @@ def test_all_controllers_can_be_absent(context):
         controllers[destination] = None
 
     assert coordinator.verification_is_running is False
+
+@pytest.fixture
+def availability_context():
+    """Compose verification with independently replaceable controllers."""
+    controllers: dict[
+        PublishingDestination,
+        FakeVerificationController | None,
+    ] = {
+        PublishingDestination.WORDPRESS: FakeVerificationController(),
+        PublishingDestination.FACEBOOK: FakeVerificationController(),
+        PublishingDestination.INSTAGRAM: FakeVerificationController(),
+    }
+
+    account_list = Mock()
+    account_status = Mock()
+    verify_button = Mock()
+    list_accounts = Mock()
+    notify = Mock()
+    finished = Mock()
+    update_buttons = Mock()
+    page_is_running = Mock(return_value=False)
+
+    coordinator = VerificationCoordinator(
+        account_list=account_list,
+        account_status=account_status,
+        list_accounts=list_accounts,
+        verify_button=verify_button,
+        wordpress_controller=lambda: controllers[
+            PublishingDestination.WORDPRESS
+        ],
+        facebook_controller=lambda: controllers[
+            PublishingDestination.FACEBOOK
+        ],
+        instagram_controller=lambda: controllers[
+            PublishingDestination.INSTAGRAM
+        ],
+        notify=notify,
+        finished=finished,
+        update_buttons=update_buttons,
+        page_is_running=page_is_running,
+    )
+
+    return coordinator, controllers, (
+        account_list,
+        account_status,
+        verify_button,
+        list_accounts,
+        notify,
+        finished,
+        update_buttons,
+        page_is_running,
+    )
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_reports_existing_controller(
+    availability_context,
+    destination,
+):
+    coordinator, _, _ = availability_context
+
+    assert coordinator.can_verify(destination) is True
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_reports_missing_controller(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, _ = availability_context
+
+    controllers[destination] = None
+
+    assert coordinator.can_verify(destination) is False
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_resolves_current_controller(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, _ = availability_context
+
+    assert coordinator.can_verify(destination) is True
+
+    controllers[destination] = None
+
+    assert coordinator.can_verify(destination) is False
+
+    controllers[destination] = FakeVerificationController()
+
+    assert coordinator.can_verify(destination) is True
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_is_provider_specific(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, _ = availability_context
+
+    controllers[destination] = None
+
+    for provider in controllers:
+        assert coordinator.can_verify(provider) is (
+            provider != destination
+        )
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_is_independent_of_running_state(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, dependencies = availability_context
+
+    controller = controllers[destination]
+
+    assert controller is not None
+
+    account = Mock(spec=Account)
+    account.destination = destination
+
+    controller.start(account)
+
+    assert coordinator.verification_is_running is True
+
+    dependencies[-1].return_value = True
+
+    assert coordinator.can_verify(destination) is True
+
+    controller.complete()
+
+    assert coordinator.verification_is_running is False
+    assert coordinator.can_verify(destination) is True
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_availability_does_not_start_verification_or_touch_ui(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, dependencies = availability_context
+
+    for dependency in dependencies:
+        dependency.reset_mock()
+
+    assert coordinator.can_verify(destination) is True
+
+    for controller in controllers.values():
+        assert controller is not None
+        assert controller.started_accounts == []
+        assert controller.is_running is False
+
+    for dependency in dependencies:
+        assert dependency.mock_calls == []
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [None, object(), "unsupported-provider"],
+)
+def test_availability_rejects_unsupported_destination(
+    availability_context,
+    destination,
+):
+    coordinator, controllers, _ = availability_context
+
+    assert coordinator.can_verify(destination) is False
+
+    for controller in controllers.values():
+        assert controller is not None
+        assert controller.started_accounts == []
+
+
+def test_availability_when_all_controllers_are_missing(
+    availability_context,
+):
+    coordinator, controllers, _ = availability_context
+
+    for destination in controllers:
+        controllers[destination] = None
+
+    for destination in controllers:
+        assert coordinator.can_verify(destination) is False
