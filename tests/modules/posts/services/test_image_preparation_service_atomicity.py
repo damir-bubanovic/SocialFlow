@@ -14,7 +14,7 @@ from socialflow.modules.posts.services.image_profile_provider import (
 )
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 
-from tests.modules.posts.services.image_preparation_service_helpers import (
+from tests.modules.posts.services.image_test_helpers import (
     create_test_image,
 )
 

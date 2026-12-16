@@ -1,7 +1,7 @@
-"""Shared image preparation service test helpers."""
+"""Shared image test helpers."""
 
-from PIL import Image
 from pathlib import Path
+from PIL import Image
 
 
 def create_test_image(
