@@ -1,12 +1,21 @@
-import base64
 import ssl
+
+from socialflow.core.http_timeout_validator import (
+    validate_http_timeout,
+)
+from socialflow.modules.wordpress.api.wordpress_basic_auth import (
+    build_wordpress_basic_authorization,
+)
+from socialflow.core.https_opener_factory import (
+    HttpsOpenerFactory,
+    NoRedirectHandler as _NoRedirectHandler,
+)
 from urllib.error import HTTPError
 from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
     validate_wordpress_site_url,
 )
 from urllib.request import (
     HTTPSHandler,
-    HTTPRedirectHandler,
     Request,
     build_opener,
 )
@@ -17,23 +26,11 @@ from socialflow.modules.wordpress.api.wordpress_http_client import (
 )
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Prevent redirects from forwarding authentication headers."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 class UrllibWordPressHttpClient(WordPressHttpClient):
     """Communicate with WordPress using HTTPS."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if (
-                isinstance(timeout, bool)
-                or not isinstance(timeout, (int, float))
-                or not 0 < timeout < float("inf")
-        ):
-            raise ValueError("HTTP timeout must be positive and finite.")
+        validate_http_timeout(timeout)
 
         self._timeout = timeout
 
@@ -51,23 +48,24 @@ class UrllibWordPressHttpClient(WordPressHttpClient):
             + "/wp-json/wp/v2/users/me"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="GET",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:

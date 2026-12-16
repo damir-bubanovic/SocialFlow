@@ -5,6 +5,9 @@ from urllib.error import URLError
 from urllib.parse import urlencode
 from http.client import HTTPException
 
+from socialflow.core.http_timeout_validator import (
+    validate_http_timeout,
+)
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
 )
@@ -42,12 +45,7 @@ class FacebookGraphClient:
         ):
             raise ValueError("Invalid Facebook Graph API version.")
 
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not 0 < timeout < float("inf")
-        ):
-            raise ValueError("HTTP timeout must be positive and finite.")
+        validate_http_timeout(timeout)
 
         self._api_version = api_version
         self._transport = (

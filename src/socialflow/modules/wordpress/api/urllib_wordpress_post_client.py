@@ -1,8 +1,18 @@
 import mimetypes
 from pathlib import Path
-import base64
 import json
 import ssl
+
+from socialflow.core.http_timeout_validator import (
+    validate_http_timeout,
+)
+from socialflow.modules.wordpress.api.wordpress_basic_auth import (
+    build_wordpress_basic_authorization,
+)
+from socialflow.core.https_opener_factory import (
+    HttpsOpenerFactory,
+    NoRedirectHandler as _NoRedirectHandler,
+)
 from urllib.error import HTTPError
 from socialflow.modules.wordpress.api.wordpress_media_url_validator import (
     validate_wordpress_media_url,
@@ -11,7 +21,6 @@ from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
     validate_wordpress_site_url,
 )
 from urllib.request import (
-    HTTPRedirectHandler,
     HTTPSHandler,
     Request,
     build_opener,
@@ -25,25 +34,11 @@ from socialflow.modules.wordpress.models.wordpress_media import (
 )
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Prevent redirects from forwarding credentials."""
-
-    def redirect_request(
-        self, req, fp, code, msg, headers, newurl
-    ):
-        return None
-
-
 class UrllibWordPressPostClient(WordPressPostClient):
     """Create WordPress posts using HTTPS and the REST API."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if (
-                isinstance(timeout, bool)
-                or not isinstance(timeout, (int, float))
-                or not 0 < timeout < float("inf")
-        ):
-            raise ValueError("HTTP timeout must be positive and finite.")
+        validate_http_timeout(timeout)
 
         self._timeout = timeout
 
@@ -67,23 +62,24 @@ class UrllibWordPressPostClient(WordPressPostClient):
                 + f"?per_page={limit}&orderby=date&order=desc"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="GET",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         with opener.open(
@@ -124,25 +120,24 @@ class UrllibWordPressPostClient(WordPressPostClient):
                 + "&orderby=date&order=desc"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="GET",
         )
 
-        opener = build_opener(
-            HTTPSHandler(
-                context=ssl.create_default_context()
-            ),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         with opener.open(
@@ -168,7 +163,6 @@ class UrllibWordPressPostClient(WordPressPostClient):
         return payload
 
 
-
     def list_media(
         self,
         site_url: str,
@@ -190,23 +184,24 @@ class UrllibWordPressPostClient(WordPressPostClient):
             + "&media_type=image"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="GET",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         with opener.open(
@@ -240,10 +235,9 @@ class UrllibWordPressPostClient(WordPressPostClient):
             + "/wp-json/wp/v2/posts"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         if any(
                 type(tag_id) is not int or tag_id <= 0
@@ -284,16 +278,18 @@ class UrllibWordPressPostClient(WordPressPostClient):
             endpoint,
             data=payload,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
                 "Content-Type": "application/json; charset=utf-8",
             },
             method="POST",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:
@@ -363,10 +359,9 @@ class UrllibWordPressPostClient(WordPressPostClient):
                 + f"/wp-json/wp/v2/posts/{post_id}"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         body = {"content": content}
 
@@ -410,16 +405,18 @@ class UrllibWordPressPostClient(WordPressPostClient):
             endpoint,
             data=payload,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
                 "Content-Type": "application/json; charset=utf-8",
             },
             method="POST",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:
@@ -453,25 +450,24 @@ class UrllibWordPressPostClient(WordPressPostClient):
             + f"/wp-json/wp/v2/posts/{post_id}"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="DELETE",
         )
 
-        opener = build_opener(
-            HTTPSHandler(
-                context=ssl.create_default_context()
-            ),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:
@@ -518,10 +514,9 @@ class UrllibWordPressPostClient(WordPressPostClient):
             + f"/wp-json/wp/v2/posts/{post_id}"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         payload = json.dumps({
             "status": "draft",
@@ -531,18 +526,18 @@ class UrllibWordPressPostClient(WordPressPostClient):
             endpoint,
             data=payload,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
                 "Content-Type": "application/json",
             },
             method="POST",
         )
 
-        opener = build_opener(
-            HTTPSHandler(
-                context=ssl.create_default_context()
-            ),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:
@@ -605,16 +600,15 @@ class UrllibWordPressPostClient(WordPressPostClient):
             + "/wp-json/wp/v2/media"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             data=image_data,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
                 "Content-Type": content_type,
                 "Content-Disposition": (
@@ -624,9 +618,11 @@ class UrllibWordPressPostClient(WordPressPostClient):
             method="POST",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         with opener.open(
@@ -672,23 +668,24 @@ class UrllibWordPressPostClient(WordPressPostClient):
                 + f"/wp-json/wp/v2/media/{media_id}?force=true"
         )
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         request = Request(
             endpoint,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
             },
             method="DELETE",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         with opener.open(

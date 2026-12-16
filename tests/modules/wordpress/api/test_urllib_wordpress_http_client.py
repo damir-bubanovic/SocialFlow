@@ -5,6 +5,10 @@ from urllib.error import HTTPError
 
 import pytest
 
+from socialflow.core.https_opener_factory import (
+    NoRedirectHandler,
+)
+
 from socialflow.modules.wordpress.api.urllib_wordpress_http_client import (
     UrllibWordPressHttpClient,
 )
@@ -125,7 +129,7 @@ def test_http_client_disables_redirects() -> None:
         handlers = mocked_opener.call_args.args
 
     assert any(
-        handler.__class__.__name__ == "_NoRedirectHandler"
+        isinstance(handler, NoRedirectHandler)
         for handler in handlers
     )
 

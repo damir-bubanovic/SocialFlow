@@ -1,12 +1,21 @@
-import base64
 import json
 import ssl
+
+from socialflow.core.http_timeout_validator import (
+    validate_http_timeout,
+)
+from socialflow.modules.wordpress.api.wordpress_basic_auth import (
+    build_wordpress_basic_authorization,
+)
+from socialflow.core.https_opener_factory import (
+    HttpsOpenerFactory,
+    NoRedirectHandler as _NoRedirectHandler,
+)
 from urllib.error import HTTPError
 from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
     validate_wordpress_site_url,
 )
 from urllib.request import (
-    HTTPRedirectHandler,
     HTTPSHandler,
     Request,
     build_opener,
@@ -23,23 +32,11 @@ from socialflow.modules.wordpress.mappers.wordpress_category_parser import (
 )
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Do not forward credentials to redirect destinations."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 class UrllibWordPressCategoryClient(WordPressCategoryClient):
     """Authenticated WordPress category API client."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not 0 < timeout < float("inf")
-        ):
-            raise ValueError("HTTP timeout must be positive and finite.")
+        validate_http_timeout(timeout)
         self._timeout = timeout
 
     @staticmethod
@@ -48,17 +45,18 @@ class UrllibWordPressCategoryClient(WordPressCategoryClient):
 
     @staticmethod
     def _authorization(username: str, password: str) -> str:
-        credentials = f"{username}:{password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
-        return f"Basic {encoded}"
+        authorization = build_wordpress_basic_authorization(
+            username, password,
+        )
+        return authorization
 
     @staticmethod
     def _opener():
-        return build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        return HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
     def list_categories(

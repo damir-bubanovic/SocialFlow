@@ -1,12 +1,21 @@
-import base64
 import json
 import ssl
+
+from socialflow.core.http_timeout_validator import (
+    validate_http_timeout,
+)
+from socialflow.modules.wordpress.api.wordpress_basic_auth import (
+    build_wordpress_basic_authorization,
+)
+from socialflow.core.https_opener_factory import (
+    HttpsOpenerFactory,
+    NoRedirectHandler as _NoRedirectHandler,
+)
 from urllib.error import HTTPError
 from socialflow.modules.wordpress.api.wordpress_site_url_validator import (
     validate_wordpress_site_url,
 )
 from urllib.request import (
-    HTTPRedirectHandler,
     HTTPSHandler,
     Request,
     build_opener,
@@ -21,23 +30,11 @@ from socialflow.modules.wordpress.mappers.wordpress_tag_parser import (
 )
 
 
-class _NoRedirectHandler(HTTPRedirectHandler):
-    """Prevent redirects from forwarding authentication credentials."""
-
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return None
-
-
 class UrllibWordPressTagClient(WordPressTagClient):
     """Retrieve WordPress tags using the authenticated REST API."""
 
     def __init__(self, timeout: float = 10.0) -> None:
-        if (
-            isinstance(timeout, bool)
-            or not isinstance(timeout, (int, float))
-            or not 0 < timeout < float("inf")
-        ):
-            raise ValueError("HTTP timeout must be positive and finite.")
+        validate_http_timeout(timeout)
 
         self._timeout = timeout
 
@@ -55,14 +52,15 @@ class UrllibWordPressTagClient(WordPressTagClient):
         """Retrieve all pages of WordPress tags."""
         self._validate_site_url(site_url)
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         tags = []
@@ -79,7 +77,7 @@ class UrllibWordPressTagClient(WordPressTagClient):
             request = Request(
                 endpoint,
                 headers={
-                    "Authorization": f"Basic {encoded}",
+                    "Authorization": authorization,
                     "Accept": "application/json",
                 },
                 method="GET",
@@ -141,10 +139,9 @@ class UrllibWordPressTagClient(WordPressTagClient):
         if not normalized_name:
             raise ValueError("WordPress tag name cannot be empty.")
 
-        credentials = f"{username}:{application_password}"
-        encoded = base64.b64encode(
-            credentials.encode("utf-8")
-        ).decode("ascii")
+        authorization = build_wordpress_basic_authorization(
+            username, application_password,
+        )
 
         endpoint = site_url.rstrip("/") + "/wp-json/wp/v2/tags"
 
@@ -156,16 +153,18 @@ class UrllibWordPressTagClient(WordPressTagClient):
             endpoint,
             data=payload,
             headers={
-                "Authorization": f"Basic {encoded}",
+                "Authorization": authorization,
                 "Accept": "application/json",
                 "Content-Type": "application/json",
             },
             method="POST",
         )
 
-        opener = build_opener(
-            HTTPSHandler(context=ssl.create_default_context()),
-            _NoRedirectHandler(),
+        opener = HttpsOpenerFactory.create(
+            build_opener=build_opener,
+            https_handler=HTTPSHandler,
+            create_context=ssl.create_default_context,
+            redirect_handler=_NoRedirectHandler,
         )
 
         try:
