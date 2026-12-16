@@ -1,3 +1,4 @@
+from socialflow.core.graph_api_error import GraphApiError
 from enum import Enum
 
 from socialflow.modules.posts.services.errors import (
@@ -5,12 +6,6 @@ from socialflow.modules.posts.services.errors import (
     ImagePreparationNotConfiguredError,
     PublisherNotConfiguredError,
     PublicationOutcomeUnknownError,
-)
-from socialflow.modules.facebook.api.facebook_api_error import (
-    FacebookApiError,
-)
-from socialflow.modules.instagram.api.instagram_api_error import (
-    InstagramApiError,
 )
 
 
@@ -35,7 +30,7 @@ class ErrorClassifier:
         if isinstance(error, (ConnectionError, TimeoutError)):
             return ErrorCategory.TRANSIENT
 
-        if isinstance(error, (FacebookApiError, InstagramApiError)):
+        if isinstance(error, GraphApiError):
             return (
                 ErrorCategory.TRANSIENT
                 if error.is_transient

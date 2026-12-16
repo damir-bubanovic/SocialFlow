@@ -8,8 +8,8 @@ from socialflow.core.destination import (
 from socialflow.modules.accounts.services.wordpress_credential_keys import (
     WordPressCredentialKeys,
 )
-from socialflow.modules.wordpress.api.wordpress_post_client import (
-    WordPressPostClient,
+from socialflow.modules.wordpress.api.wordpress_post_write_client import (
+    WordPressPostWriteClient,
 )
 from socialflow.modules.posts.services.remote_post_updater import (
     RemotePostUpdater,
@@ -21,7 +21,7 @@ class WordPressPostUpdater(RemotePostUpdater):
 
     def __init__(
         self,
-        client: WordPressPostClient,
+        client: WordPressPostWriteClient,
         credential_store: CredentialStore,
     ) -> None:
         self._client = client

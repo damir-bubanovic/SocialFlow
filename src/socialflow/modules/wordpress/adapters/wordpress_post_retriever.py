@@ -1,8 +1,8 @@
 from socialflow.modules.wordpress.models.wordpress_post import (
     WordPressPost,
 )
-from socialflow.modules.wordpress.api.wordpress_post_client import (
-    WordPressPostClient,
+from socialflow.modules.wordpress.api.wordpress_post_read_client import (
+    WordPressPostReadClient,
 )
 from socialflow.modules.wordpress.mappers.wordpress_post_parser import (
     WordPressPostParser,
@@ -14,7 +14,7 @@ class WordPressPostRetriever:
 
     def __init__(
         self,
-        client: WordPressPostClient,
+        client: WordPressPostReadClient,
         parser: WordPressPostParser,
     ) -> None:
         self._client = client

@@ -1,7 +1,10 @@
 
-from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Mapping
+
+from socialflow.core.graph_http_transport import (
+    GraphHttpTransport,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,27 +15,10 @@ class FacebookHttpResponse:
     body: bytes
 
 
-class FacebookHttpTransport(ABC):
+class FacebookHttpTransport(
+    GraphHttpTransport[FacebookHttpResponse],
+):
     """Low-level HTTP transport contract for Facebook."""
-
-    @abstractmethod
-    def get(
-        self,
-        url: str,
-        headers: Mapping[str, str],
-        timeout: float,
-    ) -> FacebookHttpResponse:
-        """Perform an HTTPS GET request without following redirects."""
-
-    @abstractmethod
-    def post(
-        self,
-        url: str,
-        headers: Mapping[str, str],
-        body: bytes,
-        timeout: float,
-    ) -> FacebookHttpResponse:
-        """Perform an HTTPS POST request without following redirects."""
 
 
     def delete(

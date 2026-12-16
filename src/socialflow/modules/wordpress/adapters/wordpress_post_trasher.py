@@ -12,8 +12,8 @@ from socialflow.core.destination import (
 from socialflow.modules.accounts.services.wordpress_credential_keys import (
     WordPressCredentialKeys,
 )
-from socialflow.modules.wordpress.api.wordpress_post_client import (
-    WordPressPostClient,
+from socialflow.modules.wordpress.api.wordpress_post_lifecycle_client import (
+    WordPressPostLifecycleClient,
 )
 
 
@@ -22,7 +22,7 @@ class WordPressPostTrasher(RemotePostTrasher):
 
     def __init__(
         self,
-        client: WordPressPostClient,
+        client: WordPressPostLifecycleClient,
         credential_store: CredentialStore,
     ) -> None:
         self._client = client

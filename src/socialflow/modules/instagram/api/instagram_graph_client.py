@@ -1,10 +1,15 @@
-import json
 import re
 from typing import Any
 from urllib.error import URLError
 from urllib.parse import urlencode
 from http.client import HTTPException
 
+from socialflow.core.graph_api_response_parser import (
+    GraphApiResponseParser,
+)
+from socialflow.core.graph_api_request_validator import (
+    validate_graph_api_request,
+)
 from socialflow.core.http_timeout_validator import (
     validate_http_timeout,
 )
@@ -21,8 +26,6 @@ from socialflow.modules.instagram.api.urllib_instagram_http_transport import (
 
 
 _GRAPH_VERSION_PATTERN = re.compile(r"v[1-9][0-9]*\.[0-9]+")
-_TRANSIENT_HTTP_STATUSES = {429, 500, 502, 503, 504}
-_TRANSIENT_GRAPH_CODES = {4, 17, 32, 613}
 
 
 class InstagramGraphClient:
@@ -127,129 +130,30 @@ class InstagramGraphClient:
         params: dict[str, str] | None,
     ) -> None:
         """Validate Graph API paths, tokens, and parameters."""
-        if (
-            not isinstance(path, str)
-            or not path
-            or path.startswith("/")
-            or "?" in path
-            or "#" in path
-            or "\\" in path
-        ):
-            raise ValueError("Invalid Graph API resource path.")
-
-        segments = path.split("/")
-
-        if any(
-            not segment
-            or segment in (".", "..")
-            or not re.fullmatch(r"[A-Za-z0-9_.-]+", segment)
-            for segment in segments
-        ):
-            raise ValueError("Invalid Graph API resource path.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError("Instagram access token is required.")
-
-        if params is not None:
-            if not isinstance(params, dict):
-                raise ValueError(
-                    "Graph API parameters must be a dictionary."
-                )
-
-            if any(
-                not isinstance(key, str)
-                or not key
-                or not isinstance(value, str)
-                for key, value in params.items()
-            ):
-                raise ValueError(
-                    "Graph API parameters must contain "
-                    "non-empty string keys and string values."
-                )
-
-            if any(
-                key.lower() == "access_token"
-                for key in params
-            ):
-                raise ValueError(
-                    "Access tokens must be sent in the "
-                    "Authorization header."
-                )
+        validate_graph_api_request(
+            path,
+            access_token,
+            params,
+            missing_token_message="Instagram access token is required.",
+        )
 
     @staticmethod
     def _optional_int(value: Any) -> int | None:
-        if type(value) is int:
-            return value
-        return None
+        return GraphApiResponseParser.optional_int(value)
 
     @staticmethod
     def _optional_string(value: Any) -> str | None:
-        if isinstance(value, str):
-            return value
-        return None
+        return GraphApiResponseParser.optional_string(value)
 
     @classmethod
     def _parse_response(
         cls,
         response: InstagramHttpResponse,
     ) -> dict[str, Any]:
-        status = response.status_code
-
-        if type(status) is not int or not 100 <= status <= 599:
-            raise InstagramApiError(
-                message="Invalid Instagram HTTP response status.",
-            )
-
-        if not isinstance(response.body, bytes):
-            raise InstagramApiError(
-                message="Invalid Instagram HTTP response body.",
-                status_code=status,
-            )
-
-        try:
-            payload = json.loads(response.body)
-        except (ValueError, UnicodeDecodeError, TypeError):
-            raise InstagramApiError(
-                message="Invalid Instagram API JSON response.",
-                status_code=status,
-                is_transient=status in _TRANSIENT_HTTP_STATUSES,
-            ) from None
-
-        if not isinstance(payload, dict):
-            raise InstagramApiError(
-                message="Unexpected Instagram API response format.",
-                status_code=status,
-                is_transient=status in _TRANSIENT_HTTP_STATUSES,
-            )
-
-        error_payload = payload.get("error")
-
-        if isinstance(error_payload, dict):
-            code = cls._optional_int(error_payload.get("code"))
-            subcode = cls._optional_int(
-                error_payload.get("error_subcode")
-            )
-
-            raise InstagramApiError(
-                message="Instagram Graph API returned an error.",
-                status_code=status,
-                code=code,
-                subcode=subcode,
-                is_transient=(
-                    error_payload.get("is_transient") is True
-                    or status in _TRANSIENT_HTTP_STATUSES
-                    or code in _TRANSIENT_GRAPH_CODES
-                ),
-                error_type=cls._optional_string(
-                    error_payload.get("type")
-                ),
-            )
-
-        if status != 200:
-            raise InstagramApiError(
-                message="Unexpected Instagram HTTP response status.",
-                status_code=status,
-                is_transient=status in _TRANSIENT_HTTP_STATUSES,
-            )
-
-        return payload
+        return GraphApiResponseParser.parse(
+            response,
+            provider_name="Instagram",
+            error_factory=InstagramApiError,
+            optional_int=cls._optional_int,
+            optional_string=cls._optional_string,
+        )
