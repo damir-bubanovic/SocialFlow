@@ -1,6 +1,8 @@
 """Coordinate account operations and credential persistence."""
 from collections.abc import Callable
 
+from .account_creation import AccountCreationCoordinator
+
 from socialflow.application.notifications.notification import (
     Notification,
     NotificationSeverity,
@@ -83,6 +85,27 @@ class AccountOperationsCoordinator:
         self._resolve_update_account_with_instagram_cleanup = update_account_with_instagram_cleanup
         self._resolve_update_instagram_account_identity = (
             update_instagram_account_identity
+        )
+
+        self._creation = AccountCreationCoordinator(
+            account_form=self.account_form,
+            account_status=self.account_status,
+            refresh_accounts=lambda: self._refresh_accounts(),
+            accounts_changed=lambda: self._accounts_changed(),
+            notify_outcome=lambda severity, title, message: (
+                self._notify_outcome(severity, title, message)
+            ),
+            add_account=lambda: self._add_account,
+            remove_account=lambda: self._remove_account,
+            save_wordpress_credentials=lambda: (
+                self._save_wordpress_credentials
+            ),
+            save_selected_facebook_page_token=lambda account: (
+                self.save_selected_facebook_page_token(account)
+            ),
+            save_instagram_access_token=lambda account, token: (
+                self.save_instagram_access_token(account, token)
+            ),
         )
 
     def _notify_outcome(
@@ -200,121 +223,8 @@ class AccountOperationsCoordinator:
         return service.execute(account, access_token)
 
     def handle_add_account(self) -> None:
-        """Add an account and then save its WordPress credentials."""
-        if self.account_form.selected_destination() is None:
-            self.account_status.show_error()
-            self._notify_outcome(
-                NotificationSeverity.ERROR,
-                'Account creation failed',
-                'The account creation did not complete successfully.',
-            )
-            return
-
-        account = self.account_form.account()
-        password = self.account_form.wordpress_application_password()
-        instagram_token = self.account_form.instagram_access_token()
-        self.account_form.instagram_access_token_input.clear()
-
-        try:
-            self._add_account.execute(account)
-        except (
-            DuplicateAccountError,
-            InvalidAccountError,
-            AccountStorageError,
-            OSError,
-        ):
-            self.account_status.show_error()
-            self._notify_outcome(
-                NotificationSeverity.ERROR,
-                'Account creation failed',
-                'The account creation did not complete successfully.',
-            )
-            return
-
-        if (
-            account.destination == PublishingDestination.WORDPRESS
-            and self._save_wordpress_credentials is not None
-        ):
-            try:
-                self._save_wordpress_credentials.execute(
-                    account,
-                    password,
-                )
-            except CredentialStorageError:
-                # Account creation succeeded, but credential saving failed.
-                self._refresh_accounts()
-                self.account_status.show_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account added with credential warning',
-                    'The account was added, but credentials could not be saved.',
-                )
-                return
-
-        if account.destination == PublishingDestination.FACEBOOK:
-            try:
-                self.save_selected_facebook_page_token(account)
-            except CredentialStorageError:
-                # Attempt to roll back account creation when the
-                # Facebook Page token could not be saved.
-                rollback_incomplete = False
-
-                try:
-                    self._remove_account.execute(account)
-                except AccountNotFoundError:
-                    # The account is already absent.
-                    pass
-                except (AccountStorageError, OSError):
-                    # Rollback failed. The account may still exist.
-                    rollback_incomplete = True
-
-                self._refresh_accounts()
-                self.account_status.show_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.ERROR,
-                    (
-                        "Account creation incomplete"
-                        if rollback_incomplete
-                        else "Account creation failed"
-                    ),
-                    (
-                        "Credentials could not be saved, "
-                        "and account rollback could not be confirmed."
-                        if rollback_incomplete
-                        else "The account was removed after "
-                        "credential storage failed."
-                    ),
-                )
-                return
-
-        if account.destination == PublishingDestination.INSTAGRAM:
-            try:
-                self.save_instagram_access_token(
-                    account,
-                    instagram_token,
-                )
-            except CredentialStorageError:
-                # The account exists, but credential saving failed.
-                self._refresh_accounts()
-                self.account_status.show_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account added with credential warning',
-                    'The account was added, but credentials could not be saved.',
-                )
-                return
-
-        self._refresh_accounts()
-        self.account_status.show_success()
-        self._accounts_changed()
-        self._notify_outcome(
-            NotificationSeverity.SUCCESS,
-            'Account added',
-            'The account was added successfully.',
-        )
+        """Delegate account creation to its dedicated workflow."""
+        self._creation.create()
 
     def _handle_instagram_identity_replacement(
         self,
