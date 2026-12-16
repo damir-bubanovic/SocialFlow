@@ -12,8 +12,8 @@ from socialflow.modules.posts.components.publish_status import PublishStatus
 from socialflow.modules.posts.controllers.publishing_controller import (
     PublishingController,
 )
-from socialflow.modules.posts.controllers.wordpress_tag_preparation_coordinator import (
-    WordPressTagPreparationCoordinator,
+from socialflow.modules.posts.controllers.publishing_preparation import (
+    PublishingPreparation,
 )
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.services.build_retry_request import BuildRetryRequest
@@ -33,7 +33,7 @@ class PublishingCoordinator(QObject):
         set_publishing_busy: Callable[[bool], None],
         facebook_assisted_instagram: Callable[[], bool],
         get_wordpress_tag_preparation: Callable[
-            [], WordPressTagPreparationCoordinator
+            [], PublishingPreparation
         ],
         refresh_recent_publications: Callable[[], None],
         emit_notification: Callable[[Notification], None],
