@@ -2,6 +2,10 @@ import logging
 from pathlib import Path
 from collections.abc import Callable
 
+from socialflow.modules.posts.services.account_publication_executor import (
+    AccountPublicationExecutor,
+)
+
 from socialflow.modules.posts.services.image_preparation_service import (
     ImagePreparationService,
 )
@@ -9,7 +13,6 @@ from socialflow.modules.posts.services.errors import (
     EmptyPostError,
     ImagePreparationNotConfiguredError,
 )
-from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
 from socialflow.modules.posts.services.publication_operation_snapshot import (
@@ -20,20 +23,11 @@ from socialflow.modules.posts.repositories.publication_repository import (
     PublicationRepository,
 )
 from socialflow.application.time.clock import Clock
-from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.services.publication_id_generator import (
     PublicationIdGenerator,
 )
-from socialflow.core.destination import PublishingDestination
-from socialflow.modules.accounts.models.account import Account
-from socialflow.modules.facebook.models.facebook_photo_publication_receipt import (
-    FacebookPhotoPublicationReceipt,
-)
-from socialflow.modules.posts.services.facebook_assisted_publication_context import (
-    FacebookAssistedPublicationContext,
-)
-from socialflow.modules.posts.services.publication_dependency_resolver import (
-    PublicationDependencyResolver,
+from socialflow.modules.posts.services.publication_execution_planner import (
+    PublicationExecutionPlanner,
 )
 from socialflow.modules.posts.services.publication_receipt_tracker import (
     PublicationReceiptTracker,
@@ -132,218 +126,37 @@ class PublishPost:
         results: list[PublishResult] = []
         receipt_tracker = PublicationReceiptTracker()
 
-        facebook_account: Account | None = None
-        dependency_error: ValueError | None = None
-
-        execution_accounts = tuple(request.accounts)
-
-        assisted_publishing = (
-            operation_snapshot.facebook_assisted_instagram
-            and any(
-                account.destination is PublishingDestination.INSTAGRAM
-                for account in request.accounts
-            )
+        execution_plan = PublicationExecutionPlanner.plan(
+            request=request,
+            operation_snapshot=operation_snapshot,
         )
 
-        if assisted_publishing:
-            try:
-                if len(request.post.images) != 1:
-
-                    raise ValueError(
-                        "Facebook-assisted Instagram publishing "
-                        "requires exactly one image."
-                    )
-
-                facebook_account = (
-                    PublicationDependencyResolver.resolve_facebook_account(
-                        accounts=request.accounts,
-                    )
-                )
-
-                execution_accounts = (
-                    facebook_account,
-                    *(
-                        account
-                        for account in request.accounts
-                        if account is not facebook_account
-                    ),
-                )
-
-            except ValueError as error:
-                dependency_error = error
+        execution_accounts = execution_plan.execution_accounts
+        assisted_publishing = execution_plan.assisted_publishing
+        facebook_account = execution_plan.facebook_account
+        dependency_error = execution_plan.dependency_error
 
         for account in execution_accounts:
-            result_index = len(results)
-            prepared_images = ()
+            executor = AccountPublicationExecutor(
+                image_preparation_service=self._image_preparation_service,
+                image_output_directory=self._image_output_directory,
+                publication_repository=self._publication_repository,
+                publication_id_generator=self._publication_id_generator,
+                clock=self._clock,
+            )
 
-            try:
-                is_assisted_instagram = (
-                    assisted_publishing
-                    and account.destination
-                    is PublishingDestination.INSTAGRAM
+            results.append(
+                executor.execute(
+                    account=account,
+                    request=request,
+                    operation_router=operation_router,
+                    assisted_publishing=assisted_publishing,
+                    facebook_account=facebook_account,
+                    dependency_error=dependency_error,
+                    receipt_tracker=receipt_tracker,
+                    logger=logger,
                 )
-
-                facebook_receipt: FacebookPhotoPublicationReceipt | None = None
-
-                if is_assisted_instagram:
-                    if dependency_error is not None:
-                        raise dependency_error
-
-                    if facebook_account is None:
-                        raise ValueError(
-                            "A Facebook publishing dependency is required."
-                        )
-
-                    facebook_receipt = (
-                        receipt_tracker.get_facebook_receipt(
-                            facebook_account.id,
-                        )
-                    )
-
-                    if facebook_receipt is None:
-                        raise ValueError(
-                            "The required Facebook photo was not published."
-                        )
-
-                if request.post.images:
-
-                    destination_directory = (
-                        self._image_output_directory
-                        / str(account.destination)
-                    )
-
-                    prepared_images = (
-                        self._image_preparation_service.prepare_all(
-                            attachments=request.post.images,
-                            destination=account.destination,
-                            output_directory=destination_directory,
-                        )
-                    )
-
-                prepared_post = PreparedPost(
-                    source=request.post,
-                    images=prepared_images,
-                )
-
-
-                if is_assisted_instagram:
-                    if (
-                        facebook_account is None
-                        or facebook_receipt is None
-                        or len(prepared_images) != 1
-                    ):
-                        raise ValueError(
-                            "Facebook-assisted publication context "
-                            "is incomplete."
-                        )
-
-                    context = FacebookAssistedPublicationContext(
-                        facebook_account=facebook_account,
-                        receipt=facebook_receipt,
-                        image_path=prepared_images[0].path,
-                    )
-
-                    publisher = (
-                        operation_router.publisher_for_account_with_context(
-                            account=account,
-                            context=context,
-                        )
-                    )
-
-                else:
-                    publisher = operation_router.publisher_for_account(
-                        account,
-                    )
-
-                receipt = publisher.publish(prepared_post)
-
-                if (
-                    assisted_publishing
-                    and account is facebook_account
-                    and isinstance(
-                        receipt,
-                        FacebookPhotoPublicationReceipt,
-                    )
-                    and receipt.account_id == account.id
-                ):
-                    receipt_tracker.record_facebook_receipt(receipt)
-
-
-                persistence_error: Exception | None = None
-
-                if (
-                    self._publication_repository is not None
-                    and self._clock is not None
-                ):
-                    try:
-                        self._publication_repository.add(
-                            Publication(
-                                id=self._publication_id_generator.generate(),
-                                account=account,
-                                post=request.post,
-                                published_at=self._clock.now(),
-                            )
-                        )
-                    except Exception as error:
-                        persistence_error = error
-
-                        logger.error(
-                            "Publication history persistence failed "
-                            "for destination %s: %s",
-                            account.destination,
-                            type(error).__name__,
-                        )
-
-                results.append(
-                    PublishResult(
-                        account=account,
-                        succeeded=True,
-                        persistence_error=persistence_error,
-                    )
-                )
-
-            except Exception as error:
-                logger.error(
-                    "Publishing failed for destination %s: %s",
-                    account.destination,
-                    type(error).__name__,
-                )
-                results.append(
-                    PublishResult(
-                        account=account,
-                        succeeded=False,
-                        error=error,
-                    )
-                )
-
-            finally:
-                if (
-                    prepared_images
-                    and self._image_preparation_service is not None
-                ):
-                    try:
-                        self._image_preparation_service.cleanup(
-                            prepared_images
-                        )
-                    # noinspection PyBroadException
-                    except Exception as cleanup_error:
-                        logger.error(
-                            "Failed to clean up prepared images "
-                            "for destination %s: %s",
-                            account.destination,
-                            type(cleanup_error).__name__,
-                        )
-
-                        if len(results) > result_index:
-                            previous_result = results[result_index]
-
-                            results[result_index] = PublishResult(
-                                account=previous_result.account,
-                                succeeded=previous_result.succeeded,
-                                error=previous_result.error,
-                                cleanup_error=cleanup_error,
-                                persistence_error=previous_result.persistence_error,
-                            )
+            )
 
             if on_progress is not None:
                 try:

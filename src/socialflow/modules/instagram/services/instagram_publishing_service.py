@@ -4,6 +4,10 @@ import re
 import time
 from collections.abc import Callable
 from http.client import HTTPException
+
+from socialflow.core.graph_publication_outcome import (
+    is_graph_publication_outcome_unknown,
+)
 from urllib.parse import urlsplit
 
 from socialflow.core.https_media_url_validator import validate_https_media_url
@@ -31,14 +35,7 @@ class InstagramPublishingService:
     def _is_publication_outcome_unknown(
             error: InstagramApiError,
     ) -> bool:
-        status = error.status_code
-
-        return (
-                status is None
-                or status == 408
-                or not 400 <= status < 500
-                or error.code is None
-        )
+        return is_graph_publication_outcome_unknown(error)
 
     def create_image_container(
         self,
@@ -266,15 +263,13 @@ class InstagramPublishingService:
 
 
 
-    def wait_for_container_ready(
-        self,
-        container_id: str,
-        access_token: str,
-        max_attempts: int = 3,
-        poll_interval_seconds: float = 0.0,
-        sleep: Callable[[float], None] = time.sleep,
-    ) -> str:
-        """Poll container status with bounded attempts and optional delays."""
+    @staticmethod
+    def _validate_polling_configuration(
+        max_attempts: int,
+        poll_interval_seconds: float,
+        sleep: Callable[[float], None],
+    ) -> None:
+        """Validate polling configuration before Graph API operations."""
         if type(max_attempts) is not int or max_attempts < 1:
             raise ValueError(
                 "Instagram max_attempts must be a positive integer."
@@ -294,6 +289,21 @@ class InstagramPublishingService:
             raise ValueError(
                 "Instagram sleep must be callable."
             )
+
+    def wait_for_container_ready(
+        self,
+        container_id: str,
+        access_token: str,
+        max_attempts: int = 3,
+        poll_interval_seconds: float = 0.0,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> str:
+        """Poll container status with bounded attempts and optional delays."""
+        self._validate_polling_configuration(
+            max_attempts=max_attempts,
+            poll_interval_seconds=poll_interval_seconds,
+            sleep=sleep,
+        )
 
         for attempt in range(max_attempts):
             status = self.get_container_status(
@@ -333,25 +343,11 @@ class InstagramPublishingService:
         sleep: Callable[[float], None] = time.sleep,
     ) -> str:
         """Create, wait for readiness, and publish an Instagram image."""
-        if type(max_attempts) is not int or max_attempts < 1:
-            raise ValueError(
-                "Instagram max_attempts must be a positive integer."
-            )
-
-        if (
-            type(poll_interval_seconds) not in (int, float)
-            or not math.isfinite(poll_interval_seconds)
-            or poll_interval_seconds < 0
-        ):
-            raise ValueError(
-                "Instagram poll_interval_seconds must be a finite "
-                "non-negative number."
-            )
-
-        if not callable(sleep):
-            raise ValueError(
-                "Instagram sleep must be callable."
-            )
+        self._validate_polling_configuration(
+            max_attempts=max_attempts,
+            poll_interval_seconds=poll_interval_seconds,
+            sleep=sleep,
+        )
 
         container_id = self.create_image_container(
             instagram_user_id=instagram_user_id,

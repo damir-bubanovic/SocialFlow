@@ -1,6 +1,10 @@
 import json
 from http.client import HTTPException
 
+from socialflow.core.graph_publication_outcome import (
+    is_graph_publication_outcome_unknown,
+)
+
 from socialflow.modules.posts.services.errors import (
     PublicationOutcomeUnknownError,
 )
@@ -42,14 +46,36 @@ class FacebookPublishingService:
     def _is_publication_outcome_unknown(
             error: FacebookApiError,
     ) -> bool:
-        status = error.status_code
+        return is_graph_publication_outcome_unknown(error)
 
-        return (
-                status is None
-                or status == 408
-                or not 400 <= status < 500
-                or error.code is None
-        )
+    @staticmethod
+    def _normalize_page_id(page_id: str) -> str:
+        """Validate and normalize a Facebook Page ID."""
+        if not isinstance(page_id, str) or not page_id.strip():
+            raise ValueError("A Facebook Page ID is required.")
+
+        page_id = page_id.strip()
+
+        if not page_id.isascii() or not page_id.isdecimal():
+            raise ValueError("Invalid Facebook Page ID.")
+        return page_id
+
+    @staticmethod
+    def _validate_photo_id(photo_id: str) -> None:
+        """Validate an existing Facebook photo ID."""
+        if not isinstance(photo_id, str) or not photo_id:
+            raise ValueError("A Facebook photo ID is required.")
+
+        if not photo_id.isascii() or not photo_id.isdecimal():
+            raise ValueError("Invalid Facebook photo ID.")
+
+    @staticmethod
+    def _validate_access_token(access_token: str) -> None:
+        """Validate a Facebook Page access token without modifying it."""
+        if not isinstance(access_token, str) or not access_token.strip():
+            raise ValueError(
+                "A Facebook Page access token is required."
+            )
 
     def publish_photo(
         self,
@@ -60,16 +86,9 @@ class FacebookPublishingService:
         published: bool = True,
     ) -> str:
         """Publish one Facebook Page photo and return its photo ID."""
-        if not isinstance(page_id, str) or not page_id.strip():
-            raise ValueError("A Facebook Page ID is required.")
+        page_id = self._normalize_page_id(page_id)
 
-        page_id = page_id.strip()
-
-        if not page_id.isascii() or not page_id.isdecimal():
-            raise ValueError("Invalid Facebook Page ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError("A Facebook Page access token is required.")
+        self._validate_access_token(access_token)
 
         if not isinstance(attachment, ImageAttachment):
             raise ValueError("A valid image attachment is required.")
@@ -183,16 +202,9 @@ class FacebookPublishingService:
     ) -> str:
         """Retrieve the largest valid Facebook-hosted photo URL."""
 
-        if not isinstance(photo_id, str) or not photo_id:
-            raise ValueError("A Facebook photo ID is required.")
+        self._validate_photo_id(photo_id)
 
-        if not photo_id.isascii() or not photo_id.isdecimal():
-            raise ValueError("Invalid Facebook photo ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError(
-                "A Facebook Page access token is required."
-            )
+        self._validate_access_token(access_token)
 
         response = self._client.get(
             path=photo_id,
@@ -252,16 +264,9 @@ class FacebookPublishingService:
     ) -> None:
         """Delete a Facebook photo uploaded during publishing."""
 
-        if not isinstance(photo_id, str) or not photo_id:
-            raise ValueError("A Facebook photo ID is required.")
+        self._validate_photo_id(photo_id)
 
-        if not photo_id.isascii() or not photo_id.isdecimal():
-            raise ValueError("Invalid Facebook photo ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError(
-                "A Facebook Page access token is required."
-            )
+        self._validate_access_token(access_token)
 
         response = self._client.delete(
             path=photo_id,
@@ -280,16 +285,9 @@ class FacebookPublishingService:
         message: str,
     ) -> str:
         """Publish a text post and return its Facebook post ID."""
-        if not isinstance(page_id, str) or not page_id.strip():
-            raise ValueError("A Facebook Page ID is required.")
+        page_id = self._normalize_page_id(page_id)
 
-        page_id = page_id.strip()
-
-        if not page_id.isascii() or not page_id.isdecimal():
-            raise ValueError("Invalid Facebook Page ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError("A Facebook Page access token is required.")
+        self._validate_access_token(access_token)
 
         if not isinstance(message, str) or not message.strip():
             raise ValueError("A non-empty post message is required.")
@@ -332,18 +330,9 @@ class FacebookPublishingService:
 
         """Upload multiple photos and create one Facebook Page post."""
 
-        if not isinstance(page_id, str) or not page_id.strip():
-            raise ValueError("A Facebook Page ID is required.")
+        page_id = self._normalize_page_id(page_id)
 
-        page_id = page_id.strip()
-
-        if not page_id.isascii() or not page_id.isdecimal():
-            raise ValueError("Invalid Facebook Page ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError(
-                "A Facebook Page access token is required."
-            )
+        self._validate_access_token(access_token)
 
 
         if not isinstance(attachments, tuple) or len(attachments) < 2:
@@ -425,18 +414,9 @@ class FacebookPublishingService:
     ) -> str:
         """Create one Page post from unpublished photo IDs."""
 
-        if not isinstance(page_id, str) or not page_id.strip():
-            raise ValueError("A Facebook Page ID is required.")
+        page_id = self._normalize_page_id(page_id)
 
-        page_id = page_id.strip()
-
-        if not page_id.isascii() or not page_id.isdecimal():
-            raise ValueError("Invalid Facebook Page ID.")
-
-        if not isinstance(access_token, str) or not access_token.strip():
-            raise ValueError(
-                "A Facebook Page access token is required."
-            )
+        self._validate_access_token(access_token)
 
         if not isinstance(message, str):
             raise ValueError(
