@@ -3,6 +3,8 @@ from collections.abc import Callable
 
 from .account_creation import AccountCreationCoordinator
 from .account_update import AccountUpdateCoordinator
+from .account_removal import AccountRemovalCoordinator
+from .credential_persistence import AccountCredentialPersistence
 
 from socialflow.application.notifications.notification import (
     Notification,
@@ -10,23 +12,18 @@ from socialflow.application.notifications.notification import (
 )
 
 from socialflow.modules.accounts.services.add_account import AddAccount
-from socialflow.modules.accounts.services.errors import AccountNotFoundError, DuplicateAccountError, InvalidAccountError
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.services.remove_account import RemoveAccount
-from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.update_account import UpdateAccount
 from socialflow.modules.accounts.services.update_instagram_account_identity import (
-    InstagramIdentityCleanupIncompleteError,
     UpdateInstagramAccountIdentity,
 )
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import InstagramConversionCleanupIncompleteError, UpdateAccountWithInstagramCleanup
+from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import UpdateAccountWithInstagramCleanup
 from socialflow.modules.accounts.services.delete_wordpress_credentials import DeleteWordPressCredentials
-from socialflow.modules.accounts.services.credential_errors import CredentialStorageError
 from socialflow.modules.accounts.services.save_wordpress_credentials import SaveWordPressCredentials
 from socialflow.modules.accounts.services.save_facebook_credentials import SaveFacebookCredentials
 from socialflow.modules.accounts.services.delete_facebook_credentials import DeleteFacebookCredentials
 from socialflow.modules.accounts.models.account import Account
-from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.views.account_form import AccountForm
 from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.views.account_status import AccountStatus
@@ -34,7 +31,6 @@ from socialflow.modules.accounts.services.get_facebook_credentials import GetFac
 from socialflow.modules.accounts.services.save_instagram_credentials import SaveInstagramCredentials
 from socialflow.modules.accounts.services.delete_instagram_credentials import DeleteInstagramCredentials
 from socialflow.modules.accounts.services.remove_account_with_credential_cleanup import RemoveAccountWithCredentialCleanup
-from socialflow.modules.accounts.services.errors import AccountCredentialCleanupIncompleteError
 
 
 class AccountOperationsCoordinator:
@@ -86,6 +82,16 @@ class AccountOperationsCoordinator:
         self._resolve_update_account_with_instagram_cleanup = update_account_with_instagram_cleanup
         self._resolve_update_instagram_account_identity = (
             update_instagram_account_identity
+        )
+
+        self._credential_persistence = AccountCredentialPersistence(
+            account_form=self.account_form,
+            save_facebook_credentials=lambda: (
+                self._save_facebook_credentials
+            ),
+            save_instagram_credentials=lambda: (
+                self._save_instagram_credentials
+            ),
         )
 
         self._creation = AccountCreationCoordinator(
@@ -149,6 +155,29 @@ class AccountOperationsCoordinator:
             ),
             save_instagram_access_token=lambda account, token: (
                 self.save_instagram_access_token(account, token)
+            ),
+        )
+
+        self._removal = AccountRemovalCoordinator(
+            account_list=self.account_list,
+            account_status=self.account_status,
+            refresh_accounts=lambda: self._refresh_accounts(),
+            accounts_changed=lambda: self._accounts_changed(),
+            notify_outcome=lambda severity, title, message: (
+                self._notify_outcome(severity, title, message)
+            ),
+            remove_account=lambda: self._remove_account,
+            remove_account_with_credential_cleanup=lambda: (
+                self._remove_account_with_credential_cleanup
+            ),
+            delete_wordpress_credentials=lambda: (
+                self._delete_wordpress_credentials
+            ),
+            delete_facebook_credentials=lambda: (
+                self._delete_facebook_credentials
+            ),
+            delete_instagram_credentials=lambda: (
+                self._delete_instagram_credentials
             ),
         )
 
@@ -230,41 +259,21 @@ class AccountOperationsCoordinator:
         self,
         account: Account,
     ) -> None:
-        """Store a selected Facebook Page token securely."""
-        if account.destination != PublishingDestination.FACEBOOK:
-            return
-
-        token = self.account_form.selected_facebook_page_token()
-        if not token:
-            return
-
-        service = self._save_facebook_credentials
-        if service is None:
-            raise CredentialStorageError(
-                "Secure Facebook credential storage is unavailable."
-            )
-
-        service.execute(account, token)
+        """Delegate secure Facebook credential persistence."""
+        self._credential_persistence.save_selected_facebook_page_token(
+            account
+        )
 
     def save_instagram_access_token(
         self,
         account: Account,
         access_token: str,
     ) -> bool:
-        """Save a supplied Instagram token securely."""
-        if account.destination != PublishingDestination.INSTAGRAM:
-            return False
-
-        if not access_token.strip():
-            return False
-
-        service = self._save_instagram_credentials
-        if service is None:
-            raise CredentialStorageError(
-                "Secure Instagram credential storage is unavailable."
-            )
-
-        return service.execute(account, access_token)
+        """Delegate secure Instagram credential persistence."""
+        return self._credential_persistence.save_instagram_access_token(
+            account,
+            access_token,
+        )
 
     def handle_add_account(self) -> None:
         """Delegate account creation to its dedicated workflow."""
@@ -275,111 +284,5 @@ class AccountOperationsCoordinator:
         self._update_workflow.update()
 
     def handle_remove_account(self) -> None:
-        """Remove the selected account and clean up WordPress credentials."""
-        account = self.account_list.selected_account()
-
-        if account is None:
-            return
-
-        try:
-            if self._remove_account_with_credential_cleanup is not None:
-                self._remove_account_with_credential_cleanup.execute(account)
-            else:
-                self._remove_account.execute(account)
-        except AccountCredentialCleanupIncompleteError:
-            # The account was removed, but credential cleanup is incomplete.
-            self._refresh_accounts()
-            self.account_status.show_remove_error()
-            self._accounts_changed()
-            self._notify_outcome(
-                NotificationSeverity.WARNING,
-                'Account removed with cleanup warning',
-                'The account was removed, but credential cleanup is incomplete.',
-            )
-            return
-        except (
-            AccountNotFoundError,
-            AccountStorageError,
-            OSError,
-        ):
-            # Account removal did not complete.
-            self.account_status.show_remove_error()
-            self._notify_outcome(
-                NotificationSeverity.ERROR,
-                'Account removal failed',
-                'The account removal did not complete successfully.',
-            )
-            return
-
-        if self._remove_account_with_credential_cleanup is not None:
-            self._refresh_accounts()
-            self.account_status.show_removed()
-            self._accounts_changed()
-            self._notify_outcome(
-                NotificationSeverity.SUCCESS,
-                'Account removed',
-                'The account was removed successfully.',
-            )
-            return
-
-        # Only delete credentials after successful account removal.
-        if (
-            account.destination == PublishingDestination.WORDPRESS
-            and self._delete_wordpress_credentials is not None
-        ):
-            try:
-                self._delete_wordpress_credentials.execute(account)
-            except CredentialStorageError:
-                # Account removal succeeded, but credential cleanup failed.
-                self._refresh_accounts()
-                self.account_status.show_remove_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account removed with cleanup warning',
-                    'The account was removed, but credential cleanup is incomplete.',
-                )
-                return
-
-        if (
-                account.destination == PublishingDestination.FACEBOOK
-                and self._delete_facebook_credentials is not None
-        ):
-            try:
-                self._delete_facebook_credentials.execute(account)
-            except CredentialStorageError:
-                self._refresh_accounts()
-                self.account_status.show_remove_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account removed with cleanup warning',
-                    'The account was removed, but credential cleanup is incomplete.',
-                )
-                return
-
-        if (
-            account.destination == PublishingDestination.INSTAGRAM
-            and self._delete_instagram_credentials is not None
-        ):
-            try:
-                self._delete_instagram_credentials.execute(account)
-            except CredentialStorageError:
-                self._refresh_accounts()
-                self.account_status.show_remove_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account removed with cleanup warning',
-                    'The account was removed, but credential cleanup is incomplete.',
-                )
-                return
-
-        self._refresh_accounts()
-        self.account_status.show_removed()
-        self._accounts_changed()
-        self._notify_outcome(
-            NotificationSeverity.SUCCESS,
-            'Account removed',
-            'The account was removed successfully.',
-        )
+        """Delegate account removal to its dedicated workflow."""
+        self._removal.remove()
