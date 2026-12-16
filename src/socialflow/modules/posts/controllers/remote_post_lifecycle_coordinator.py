@@ -27,9 +27,6 @@ from socialflow.modules.posts.controllers.remote_post_trashing_controller import
 from socialflow.modules.posts.controllers.remote_post_restoring_controller import (
     RemotePostRestoringController,
 )
-from socialflow.modules.posts.controllers.remote_post_updating_controller import (
-    RemotePostUpdatingController,
-)
 from socialflow.modules.posts.services.trash_remote_post import TrashRemotePost
 from socialflow.modules.posts.services.restore_remote_post import RestoreRemotePost
 
@@ -47,9 +44,7 @@ class RemotePostLifecycleCoordinator(QObject):
         trashed_posts: TrashedPostsCoordinator,
         remote_posts_panel: RemotePostsPanel,
         remote_trashed_posts_panel: RemoteTrashedPostsPanel,
-        get_update_controller: Callable[
-            [], RemotePostUpdatingController | None
-        ],
+        is_updating: Callable[[], bool],
         notify: Callable[[NotificationSeverity, str, str], None],
         parent: QWidget,
     ) -> None:
@@ -61,7 +56,7 @@ class RemotePostLifecycleCoordinator(QObject):
         self._trashed_posts = trashed_posts
         self._remote_posts_panel = remote_posts_panel
         self._remote_trashed_posts_panel = remote_trashed_posts_panel
-        self._get_update_controller = get_update_controller
+        self._is_updating = is_updating
         self._notify = notify
 
         self._remote_post_trashing_controller = (
@@ -124,17 +119,13 @@ class RemotePostLifecycleCoordinator(QObject):
     def trash(self, remote_id: str) -> None:
         """Confirm and start moving a selected post to Trash."""
         controller = self._remote_post_trashing_controller
-        update_controller = self._get_update_controller()
         restore_controller = self._remote_post_restoring_controller
 
         if (
             controller is None
             or self._remote_post_trashing_shutting_down
             or controller.is_running
-            or (
-                update_controller is not None
-                and update_controller.is_running
-            )
+            or self._is_updating()
             or (
                 restore_controller is not None
                 and restore_controller.is_running
@@ -189,10 +180,7 @@ class RemotePostLifecycleCoordinator(QObject):
         if (
             self._remote_post_trashing_shutting_down
             or controller.is_running
-                or (
-                update_controller is not None
-                and update_controller.is_running
-            )
+                or self._is_updating()
                 or (
                 restore_controller is not None
                 and restore_controller.is_running
@@ -225,7 +213,6 @@ class RemotePostLifecycleCoordinator(QObject):
         """Confirm restoring a trashed WordPress post as a draft."""
         controller = self._remote_post_restoring_controller
         trash_controller = self._remote_post_trashing_controller
-        update_controller = self._get_update_controller()
 
         if (
             controller is None
@@ -235,10 +222,7 @@ class RemotePostLifecycleCoordinator(QObject):
                 trash_controller is not None
                 and trash_controller.is_running
             )
-            or (
-                update_controller is not None
-                and update_controller.is_running
-            )
+            or self._is_updating()
         ):
             return
 
@@ -293,10 +277,7 @@ class RemotePostLifecycleCoordinator(QObject):
                 trash_controller is not None
                 and trash_controller.is_running
             )
-            or (
-                update_controller is not None
-                and update_controller.is_running
-            )
+            or self._is_updating()
             or account != self._selected_wordpress_account()
             or account != self._trashed_posts.loaded_account
             or self._remote_trashed_posts_panel.selected_post() != post

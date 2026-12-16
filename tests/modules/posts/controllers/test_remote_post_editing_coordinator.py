@@ -13,7 +13,6 @@ from socialflow.modules.posts.controllers.remote_post_editing_coordinator import
     ("property_name", "attribute_name"),
     [
         ("updating_account", "_remote_post_updating_account"),
-        ("update_controller", "_remote_post_updating_controller"),
     ],
 )
 def test_read_only_operation_properties(
@@ -128,3 +127,8 @@ def test_late_update_completion_does_not_modify_interface():
     coordinator._remote_posts_panel.status_label.setText.assert_not_called()
     coordinator._sync_category_editing.assert_not_called()
     coordinator._notify.assert_not_called()
+
+
+def test_update_controller_is_not_public():
+    """The updating controller must remain owned by the coordinator."""
+    assert not hasattr(RemotePostEditingCoordinator, "update_controller")

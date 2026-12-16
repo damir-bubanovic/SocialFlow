@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 """Regression tests for Trash and Restore notifications."""
 
 from socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator import RemotePostLifecycleCoordinator
@@ -53,8 +56,10 @@ def create_page():
     lifecycle._selected_wordpress_account = (
         page._selected_wordpress_account
     )
-    lifecycle._get_update_controller.side_effect = (
-        lambda: page._remote_editing._remote_post_updating_controller
+    lifecycle._is_updating.side_effect = (
+        lambda: RemotePostEditingCoordinator.is_updating.fget(
+            page._remote_editing
+        )
     )
     lifecycle._notify = page._notify_post_operation
     if '_remote_post_restoring_controller' not in vars(lifecycle):

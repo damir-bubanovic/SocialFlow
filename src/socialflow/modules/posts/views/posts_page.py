@@ -335,8 +335,8 @@ class PostsPage(QWidget):
             trashed_posts=self._trashed_posts,
             remote_posts_panel=self.remote_posts_panel,
             remote_trashed_posts_panel=self.remote_trashed_posts_panel,
-            get_update_controller=(
-                lambda: self._remote_editing.update_controller
+            is_updating=(
+                lambda: self._remote_editing.is_updating
             ),
             notify=lambda severity, title, message: (
                 self._notify_post_operation(severity, title, message)

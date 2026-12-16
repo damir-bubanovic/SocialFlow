@@ -78,11 +78,6 @@ class RemotePostEditingCoordinator(QObject):
         return self._remote_post_updating_account
 
     @property
-    def update_controller(self) -> RemotePostUpdatingController | None:
-        """Return the controller used by lifecycle operation interlocks."""
-        return self._remote_post_updating_controller
-
-    @property
     def is_updating(self) -> bool:
         """Return whether a remote post update is running."""
         controller = self._remote_post_updating_controller

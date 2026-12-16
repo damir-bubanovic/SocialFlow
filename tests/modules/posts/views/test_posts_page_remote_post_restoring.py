@@ -1,3 +1,6 @@
+from socialflow.modules.posts.controllers.remote_post_editing_coordinator import (
+    RemotePostEditingCoordinator,
+)
 from socialflow.modules.posts.controllers.remote_post_lifecycle_coordinator import RemotePostLifecycleCoordinator
 from socialflow.modules.posts.controllers.trashed_posts_coordinator import TrashedPostsCoordinator
 from unittest.mock import Mock, patch
@@ -64,8 +67,10 @@ def make_restore_page(
     lifecycle._selected_wordpress_account = (
         lambda: page._selected_wordpress_account()
     )
-    lifecycle._get_update_controller.side_effect = (
-        lambda: page._remote_editing._remote_post_updating_controller
+    lifecycle._is_updating.side_effect = (
+        lambda: RemotePostEditingCoordinator.is_updating.fget(
+            page._remote_editing
+        )
     )
     lifecycle._notify = page._notify_post_operation
     if '_remote_post_restoring_controller' not in vars(lifecycle):
@@ -376,3 +381,33 @@ def test_trash_loading_error_does_not_lock_panel_without_restore():
         "Trashed WordPress posts could not be retrieved."
     )
     page.remote_trashed_posts_panel.set_restoring.assert_not_called()
+
+
+def test_restore_blocked_when_update_starts_during_confirmation():
+    """Revalidate update activity after modal confirmation."""
+    page, controller, _, _ = make_restore_page()
+    lifecycle = page._remote_lifecycle
+
+    update_controller = (
+        page._remote_editing._remote_post_updating_controller
+    )
+
+    assert update_controller.is_running is False
+
+    def confirm(*args, **kwargs):
+        update_controller.is_running = True
+        return QMessageBox.StandardButton.Yes
+
+    with patch(
+        "socialflow.modules.posts.controllers."
+        "remote_post_lifecycle_coordinator.QMessageBox.question",
+        side_effect=confirm,
+    ) as question:
+        RemotePostLifecycleCoordinator.restore(lifecycle, "42")
+
+    question.assert_called_once()
+    controller.start.assert_not_called()
+
+    page.remote_trashed_posts_panel.set_restoring.assert_not_called()
+
+    assert lifecycle._is_updating.call_count == 2
