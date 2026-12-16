@@ -10,11 +10,9 @@ from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.views.account_status import AccountStatus
-from socialflow.modules.accounts.controllers.wordpress_verification_controller import WordPressVerificationController
-from socialflow.modules.accounts.controllers.facebook_verification_controller import FacebookVerificationController
-from socialflow.modules.accounts.controllers.instagram_verification_controller import InstagramVerificationController
 
 from .verification_context import ActiveVerificationContext
+from .verification_controller import VerificationController
 from .verification_credentials import VerificationCredentialValidator
 from .verification_feedback import VerificationFeedbackPresenter
 
@@ -25,9 +23,9 @@ class VerificationCoordinator:
     def __init__(
         self, *, account_list: AccountList, account_status: AccountStatus,
         list_accounts: ListAccounts, verify_button: QPushButton,
-        wordpress_controller: Callable[[], WordPressVerificationController | None],
-        facebook_controller: Callable[[], FacebookVerificationController | None],
-        instagram_controller: Callable[[], InstagramVerificationController | None],
+        wordpress_controller: Callable[[], VerificationController | None],
+        facebook_controller: Callable[[], VerificationController | None],
+        instagram_controller: Callable[[], VerificationController | None],
         notify: Callable[[Notification], None], finished: Callable[[], None],
         update_buttons: Callable[[], None], page_is_running: Callable[[], bool],
         credential_revision_provider: (
