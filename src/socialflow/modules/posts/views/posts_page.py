@@ -132,6 +132,207 @@ class PostsPage(QWidget):
         self._list_recent_publications = list_recent_publications
 
 
+        self._initialize_composer(
+            publish_post=publish_post,
+            list_tags=list_tags,
+            create_tag=create_tag,
+        )
+
+        self._initialize_publishing_workflow(
+            publish_post=publish_post,
+            wordpress_tag_preparation_controller=(
+                wordpress_tag_preparation_controller
+            ),
+            wordpress_tag_creation_controller=wordpress_tag_creation_controller,
+        )
+        self._initialize_remote_post_workflows(
+            list_recent_publications=list_recent_publications,
+            list_remote_posts=list_remote_posts,
+            list_remote_categories=list_remote_categories,
+            wordpress_category_creation_controller=(
+                wordpress_category_creation_controller
+            ),
+            update_remote_post=update_remote_post,
+            list_remote_media=list_remote_media,
+            list_trashed_remote_posts=list_trashed_remote_posts,
+            trash_remote_post=trash_remote_post,
+            restore_remote_post=restore_remote_post,
+        )
+
+        self._initialize_page_layout()
+
+        self._connect_primary_signals()
+        self._initialize_remote_tags(
+            list_remote_tags=list_remote_tags,
+        )
+
+        self._connect_taxonomy_signals()
+        self._connect_retry_invalidation_signals()
+
+        self.refresh_accounts()
+        self._trashed_posts.refresh()
+
+
+    def _initialize_remote_tags(
+        self,
+        *,
+        list_remote_tags: ListRemoteTags | None,
+    ) -> None:
+        """Initialize remote WordPress tag retrieval."""
+        self._remote_tags = RemoteTagsCoordinator(
+            list_remote_tags=list_remote_tags,
+            selected_wordpress_account=(
+                lambda: self._selected_wordpress_account()
+            ),
+            set_available_remote_tags=(
+                lambda tags: self.remote_posts_panel.set_available_remote_tags(
+                    tags
+                )
+            ),
+            notify=lambda severity, title, message: (
+                self._notify_post_operation(severity, title, message)
+            ),
+            parent=self,
+        )
+
+
+    def _connect_primary_signals(self) -> None:
+        """Connect publishing and primary account selection signals."""
+        self.post_editor.publish_requested.connect(
+            self._publishing.publish
+        )
+
+        self.post_editor.account_selection_changed.connect(
+            self._available_tags.refresh
+        )
+
+        self.post_editor.account_selection_changed.connect(
+            self._refresh_recent_posts
+        )
+        self.post_editor.account_selection_changed.connect(
+            self._remote_posts.refresh
+        )
+        self.post_editor.account_selection_changed.connect(
+            self._trashed_posts.refresh
+        )
+
+    def _connect_taxonomy_signals(self) -> None:
+        """Connect taxonomy and historical publication signals."""
+        self.post_editor.account_selection_changed.connect(
+            self._remote_tags.refresh
+        )
+        self.post_editor.account_selection_changed.connect(
+            self._wordpress_categories.refresh
+        )
+
+        self.post_editor.add_category_button.clicked.connect(
+            self._wordpress_categories.add_category
+        )
+
+        self.post_editor.tag_selector.tag_created.connect(
+            self._available_tags.create_tag
+        )
+
+        self.recent_posts_panel.publication_selected.connect(
+            self._load_publication
+        )
+
+    def _connect_retry_invalidation_signals(self) -> None:
+        """Invalidate retry context when publication inputs change."""
+        self.post_editor.text_editor.textChanged.connect(
+            self._publishing.invalidate_retry
+        )
+        self.post_editor.title_editor.textChanged.connect(
+            self._publishing.invalidate_retry
+        )
+        self.post_editor.language_controls.selector.currentIndexChanged.connect(
+            self._publishing.invalidate_retry
+        )
+        self.post_editor.image_selector.selection_changed.connect(
+            self._publishing.invalidate_retry
+        )
+        self.post_editor.tag_selector.selection_changed.connect(
+            self._publishing.invalidate_retry
+        )
+
+        self.new_post_button.clicked.connect(
+            self._publishing.invalidate_retry
+        )
+
+        self.post_editor.account_selection_changed.connect(
+            self._publishing.invalidate_retry
+        )
+
+
+    def _initialize_page_layout(self) -> None:
+        """Compose the post views, controls and tab layout."""
+        self.create_post_view = CreatePostView(self)
+        self.my_posts_view = MyPostsView(self)
+        self.trash_view = TrashView(self)
+
+        self.create_post_view.content_layout.addWidget(
+            self.post_editor
+        )
+
+        # Place New Post at the top-right of the composer.
+        self.post_editor.composer_panel.layout().insertWidget(
+            0,
+            self.new_post_button,
+            0,
+            Qt.AlignmentFlag.AlignRight,
+        )
+        # Keep retry actions directly below Publish.
+        publishing_layout = self.post_editor.publishing_panel.layout()
+        publishing_layout.insertWidget(
+            publishing_layout.count() - 1,
+            self.retry_failed_button,
+        )
+
+        self.create_post_view.content_layout.addWidget(
+            self.publish_status
+        )
+
+        # Keep WordPress posts and local history in the left column.
+        self.remote_posts_panel.list_panel.layout().addWidget(
+            self.recent_posts_panel
+        )
+
+        # The remote posts panel owns the two-column splitter.
+        self.my_posts_view.content_layout.addWidget(
+            self.remote_posts_panel
+        )
+
+        self.trash_view.content_layout.addWidget(
+            self.remote_trashed_posts_panel
+        )
+
+        self.posts_tabs = QTabWidget(self)
+        self.posts_tabs.addTab(
+            self.create_post_view,
+            "Create Post",
+        )
+        self.posts_tabs.addTab(
+            self.my_posts_view,
+            "My Posts",
+        )
+        self.posts_tabs.addTab(
+            self.trash_view,
+            "Trash",
+        )
+
+        page_layout = QVBoxLayout(self)
+        page_layout.setContentsMargins(0, 0, 0, 0)
+        page_layout.addWidget(self.posts_tabs)
+
+
+    def _initialize_composer(
+        self,
+        *,
+        publish_post: PublishPost,
+        list_tags: ListTags,
+        create_tag: CreateTag,
+    ) -> None:
+        """Initialize the composer, available tags and publishing controls."""
         self.post_editor = PostEditor(self)
         self._available_tags = AvailableTagsCoordinator(
             list_tags=list_tags,
@@ -154,6 +355,14 @@ class PostsPage(QWidget):
         self.retry_failed_button.setEnabled(False)
         self.publish_status = PublishStatus(self)
 
+    def _initialize_publishing_workflow(
+        self,
+        *,
+        publish_post: PublishPost,
+        wordpress_tag_preparation_controller: WordPressTagPreparationController | None,
+        wordpress_tag_creation_controller: WordPressTagCreationController | None,
+    ) -> None:
+        """Initialize publishing and WordPress tag preparation."""
         self._publishing = PublishingCoordinator(
             publish_post=publish_post,
             publish_status=self.publish_status,
@@ -205,6 +414,23 @@ class PostsPage(QWidget):
             notify=lambda *args: self._publishing.notify(*args),
             parent=self,
         )
+
+    def _initialize_remote_post_workflows(
+        self,
+        *,
+        list_recent_publications: ListRecentPublications,
+        list_remote_posts: ListRemotePosts | None,
+        list_remote_categories: ListRemoteCategories | None,
+        wordpress_category_creation_controller: (
+            WordPressCategoryCreationController | None
+        ),
+        update_remote_post: UpdateRemotePost | None,
+        list_remote_media: ListRemoteMedia | None,
+        list_trashed_remote_posts: ListTrashedRemotePosts | None,
+        trash_remote_post: TrashRemotePost | None,
+        restore_remote_post: RestoreRemotePost | None,
+    ) -> None:
+        """Initialize remote post retrieval, editing, media and lifecycle."""
         self.recent_posts_panel = RecentPostsPanel(
             list_recent_publications,
             self,
@@ -350,142 +576,6 @@ class PostsPage(QWidget):
         self.remote_trashed_posts_panel.restore_requested.connect(
             self._remote_lifecycle.restore
         )
-
-        self.create_post_view = CreatePostView(self)
-        self.my_posts_view = MyPostsView(self)
-        self.trash_view = TrashView(self)
-
-        self.create_post_view.content_layout.addWidget(
-            self.post_editor
-        )
-
-        # Place New Post at the top-right of the composer.
-        self.post_editor.composer_panel.layout().insertWidget(
-            0,
-            self.new_post_button,
-            0,
-            Qt.AlignmentFlag.AlignRight,
-        )
-        # Keep retry actions directly below Publish.
-        publishing_layout = self.post_editor.publishing_panel.layout()
-        publishing_layout.insertWidget(
-            publishing_layout.count() - 1,
-            self.retry_failed_button,
-        )
-
-        self.create_post_view.content_layout.addWidget(
-            self.publish_status
-        )
-
-        # Keep WordPress posts and local history in the left column.
-        self.remote_posts_panel.list_panel.layout().addWidget(
-            self.recent_posts_panel
-        )
-
-        # The remote posts panel owns the two-column splitter.
-        self.my_posts_view.content_layout.addWidget(
-            self.remote_posts_panel
-        )
-
-        self.trash_view.content_layout.addWidget(
-            self.remote_trashed_posts_panel
-        )
-
-        self.posts_tabs = QTabWidget(self)
-        self.posts_tabs.addTab(
-            self.create_post_view,
-            "Create Post",
-        )
-        self.posts_tabs.addTab(
-            self.my_posts_view,
-            "My Posts",
-        )
-        self.posts_tabs.addTab(
-            self.trash_view,
-            "Trash",
-        )
-
-        page_layout = QVBoxLayout(self)
-        page_layout.setContentsMargins(0, 0, 0, 0)
-        page_layout.addWidget(self.posts_tabs)
-
-        self.post_editor.publish_requested.connect(
-            self._publishing.publish
-        )
-
-        self.post_editor.account_selection_changed.connect(
-            self._available_tags.refresh
-        )
-
-        self.post_editor.account_selection_changed.connect(
-            self._refresh_recent_posts
-        )
-        self.post_editor.account_selection_changed.connect(
-            self._remote_posts.refresh
-        )
-        self.post_editor.account_selection_changed.connect(
-            self._trashed_posts.refresh
-        )
-        self._remote_tags = RemoteTagsCoordinator(
-            list_remote_tags=list_remote_tags,
-            selected_wordpress_account=(
-                lambda: self._selected_wordpress_account()
-            ),
-            set_available_remote_tags=(
-                lambda tags: self.remote_posts_panel.set_available_remote_tags(
-                    tags
-                )
-            ),
-            notify=lambda severity, title, message: (
-                self._notify_post_operation(severity, title, message)
-            ),
-            parent=self,
-        )
-
-        self.post_editor.account_selection_changed.connect(
-            self._remote_tags.refresh
-        )
-        self.post_editor.account_selection_changed.connect(
-            self._wordpress_categories.refresh
-        )
-
-        self.post_editor.add_category_button.clicked.connect(
-            self._wordpress_categories.add_category
-        )
-
-        self.post_editor.tag_selector.tag_created.connect(
-            self._available_tags.create_tag
-        )
-
-        self.recent_posts_panel.publication_selected.connect(
-            self._load_publication
-        )
-        self.post_editor.text_editor.textChanged.connect(
-            self._publishing.invalidate_retry
-        )
-        self.post_editor.title_editor.textChanged.connect(
-            self._publishing.invalidate_retry
-        )
-        self.post_editor.language_controls.selector.currentIndexChanged.connect(
-            self._publishing.invalidate_retry
-        )
-        self.post_editor.image_selector.selection_changed.connect(
-            self._publishing.invalidate_retry
-        )
-        self.post_editor.tag_selector.selection_changed.connect(
-            self._publishing.invalidate_retry
-        )
-
-        self.new_post_button.clicked.connect(
-            self._publishing.invalidate_retry
-        )
-
-        self.post_editor.account_selection_changed.connect(
-            self._publishing.invalidate_retry
-        )
-
-        self.refresh_accounts()
-        self._trashed_posts.refresh()
 
     def refresh_accounts(self) -> None:
         """Refresh the accounts available for publishing."""
