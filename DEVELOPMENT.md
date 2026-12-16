@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
+> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -248,11 +248,13 @@ pytest-qt
 
 The testing infrastructure is installed and active.
 
-Run the complete test suite with:
+Run the complete **offline** test suite with:
 
 ``` bash
-python -m pytest
+QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
 ```
+
+For the bounded diagnostic regression used at the current checkpoint, see the December 16 handoff. Do not include the local live-test tree in offline testing.
 
 Run a single test file by passing its path, for example:
 
@@ -1438,7 +1440,7 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 
 ---
 
-## 43. December 15, 2026 — Refactoring development handoff
+## 43. December 15, 2026 — Refactoring development handoff (Historical — superseded by December 16)
 
 ### Authoritative checkpoint and scope
 
@@ -1493,7 +1495,7 @@ The order and extraction boundaries may change after audit. File length is an in
 
 The developer explicitly changed the workflow for refactoring: use a single copy/paste terminal block per cohesive batch instead of manual PyCharm FIND/REPLACE instructions. Inspect the latest available source directly; do not ask for files already available. Prefer concise implementation-focused responses. Scripts must validate branch, expected source and all replacement counts before writing; stop on mismatch; avoid partial writes where practical; never overwrite unrelated user edits. Show targeted tests, full regression at suitable checkpoints, `git diff --check`, `git diff --stat` and `git status --short`. Wait for developer output before advancing. Never automatically commit, push or merge. Preserve all existing behavioral coverage (6,797 baseline cases); test organization may change only with equivalent coverage and explained count changes.
 
-### Resume exactly here: R1-4
+### Historical resume point: R1-4 (completed; do not repeat)
 
 Run the following read-only audit from the repository root with `.venv` active. This command was proposed but not executed before session closure. No dependency installation or network access required.
 
@@ -1541,3 +1543,128 @@ Continue with complexity, duplication and dependency-cycle analysis. Full regres
 | `ea647b3e` | Private application storage and log permissions |
 
 Commit identifiers are from prior developer reports and conversation handoff; the ZIP does not independently establish Git history.
+
+---
+
+## 44. December 16, 2026 — Current development and verification handoff
+
+### Verified checkpoint
+
+- Repository: [SocialFlow](https://github.com/damir-bubanovic/SocialFlow).
+- Refactoring baseline: `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`, on `feature/instagram-integration`. Baseline offline regression: 6,797 passed in 17.95s.
+- Latest code checkpoint: `838b86cd7322a503e2b812e53a26a1530f89bb90` — `refactor(tests): split PublishingController tests by responsibility`.
+- Branch: `refactor/code-maintainability`, tracking `origin/refactor/code-maintainability`; successful push and matching local/remote HEAD reported. Working tree clean before this documentation update.
+- Final offline regression: **8,103 passed in 19.12s**, 1,306 more cases than baseline. Architecture/composition selection: 112 passed in 1.11s. Python 3.12.3; dependency check and Git diff checks passed.
+- The supplied `SocialFlow_Python Pycharm(2).zip` was inspected: 1,060,444 bytes, 782 entries, CRC check passed; 775 Python files, including 347 production modules and 387 test modules (386 tracked plus one ignored local live-test module); six root Markdown documents. A ZIP is not independent proof of Git ancestry.
+- All test results and Git state above are developer-reported terminal evidence. Documentation editing does not rerun tests, perform a live API request, merge branches or publish a release.
+
+### Refactoring outcome
+
+| Phase | Result |
+|---|---|
+| R1 | Baseline, dedicated branch and maintainability audit complete. |
+| R2 | Extract credentials, storage, accounts, provider services, publishing, WordPress services and navigation construction from MainContent. |
+| R3 | Decompose PostsPage into feature coordinators, narrow workflow contracts and page composition/wiring. |
+| R4 | Separate account creation, update, removal, credential persistence and Facebook credential transactions; split verification context, credentials and feedback. |
+| R5 | Consolidate HTTPS/Graph infrastructure, segregate WordPress client capabilities, share verification worker/controller lifecycle and extract publication execution responsibilities. |
+| R6 | Reorganize 14 large test modules by behavior; preserve test/fixture definitions and production source. |
+| R7 | Final offline regression, maintainability comparison, branch synchronization and branch ancestry audit complete; documentation updated here. Live validation and integration approval remain separate gates. |
+
+The approved structural refactoring is closed for this checkpoint. Further improvement is possible, but module length alone is not a reason to reopen it. Scope remains behavior-preserving; no new platform functionality is implied by these changes.
+
+### Commit and change inventory
+
+Developer-reported comparison from `ea647b3` through `838b86c`: 46 commits (documentation 023 plus 45 refactoring commits), 202 changed files, 52,577 insertions and 38,165 deletions. Production: 79 files, +8,176/−6,126. Tests: 118 files, +44,026/−32,024. The five public Markdown files account for the remaining changed paths. The current documentation update is not included in those figures.
+
+| Checkpoint | Commit |
+|---|---|
+| Seven composition extractions | `efe85b3` through `28dab24` |
+| Navigation | `ee6babf` |
+| Posts coordinators, contracts and page wiring | `2a0c3a4` through `1ffd4c3` |
+| Accounts operations and verification | `8b921e8` through `1c72960` |
+| HTTPS infrastructure | `e53f6ed` |
+| Graph contracts and WordPress capabilities | `c5d79ba` |
+| Verification lifecycle | `9892594` |
+| Graph outcomes and publishing orchestration | `b30e8d2` |
+| Test reorganization | `f12c918` through `838b86c` |
+
+R5 publishing decomposition had independent coverage for planner, executor, history recorder and Graph outcome classification. R6 reorganized PostsPage, MainContent, JSON publication repository, image preparation, image processor, assisted publishing, PublishPost, remote editing panel, WordPress HTTP post client, publication image storage, PostEditor, Instagram publishing service, MainWindow and PublishingController tests.
+
+### Maintainability and test preservation
+
+| Metric | Baseline | Refactored |
+|---|---:|---:|
+| Production Python modules | 301 | 347 |
+| Production source lines | 26,971 | 29,021 |
+| Classes | 269 | 309 |
+| Functions/methods | 1,007 | 1,159 |
+| Largest production module | 2,982 | 755 |
+| Largest production class | 2,863 | 705 |
+| Longest production function/method | 526 | 208 |
+| Production modules over 500 lines | 11 | 9 |
+| Classes over 300 lines | 16 | 19 |
+| Functions/methods over 100 lines | 25 | 25 |
+| Functions/methods over 200 lines | 5 | 1 |
+| MainContent module | 768 | 314 |
+| PostsPage module | 2,982 | 677 |
+| Accounts operations module | 1,004 | 288 |
+| PublishPost module | 369 | 182 |
+| PublishPost.execute | 268 | 87 |
+
+R6 was a test-only reorganization from R5 checkpoint `b30e8d2` to `838b86c`:
+334 → 386 tracked test modules; 113,477 → 114,133 test lines; largest module 7,369 → 1,539 lines; modules over 2,000 lines 9 → 0; modules over 1,000 lines 18 → 13. AST equivalence of 3,415 tracked test functions and 43 fixture definitions, production-source equivalence and full regression were reported PASS. The extra local-only test function accounts for the filesystem inventory of 3,416 functions. No cases were removed to improve the metrics. The 8,103 collected offline cases include parametrization.
+
+Larger total source and test line counts are expected from explicit boundaries, new focused coverage and imports; this is not a claim that every class or method became smaller.
+
+### Offline regression command
+
+From the repository root with the existing virtual environment active:
+
+```bash
+export QT_QPA_PLATFORM=offscreen
+log_file=$(mktemp /tmp/socialflow-regression-XXXXXX.log)
+timeout --kill-after=15s 120s python -m pytest --ignore=tests/wordpress_live_test -v --tb=short -o faulthandler_timeout=25 > "$log_file" 2>&1
+status=$?
+tail -n 25 "$log_file"
+printf 'Exit status: %s\nLog: %s\n' "$status" "$log_file"
+```
+
+Exit status must be zero and the expected suite must complete. Do not treat a timeout as a pass. One earlier full run appeared to stall; subsequent complete bounded runs passed, and the cause of the stall was not established. The ignored local live-test tree is deliberately excluded. Run the application for manual GUI checks with `python -m socialflow` in a normal desktop environment (unset the offscreen override first). Do not run live tests as part of the ordinary offline suite.
+
+### Pending live verification and deferred scope
+
+- Earlier Linux startup/GUI smoke evidence (before refactoring): SecretService keyring available, WordPress and Facebook accounts displayed, local history and three remote WordPress posts loaded, empty Trash, PNG/WebP selection and previews observed. This does not certify the refactored application.
+- WordPress tag retrieval previously showed a generic failure. Rejection of `X-WP-TotalPages: 0` for an empty catalog is a hypothesis, not a confirmed cause; no fix has been made. Reproduce and inspect sanitized diagnostics before changing code.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings UI remains deferred.
+- Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
+- Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
+- Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.
+
+### Controlled live verification (proposed next checkpoints)
+
+| Checkpoint | Scope |
+|---|---|
+| LT-1 | Start desktop normally on Linux Mint; inspect navigation, startup logs, account and history display, image previews, shutdown. |
+| LT-2 | Verify existing WordPress/Facebook accounts; configure and verify the intended Instagram professional account and permissions using the UI/keyring. |
+| LT-3 | WordPress: retrieve posts/tags/categories/media and Trash; diagnose the reported tag issue; approve and verify a designated test post, metadata, edit, trash and restore. |
+| LT-4 | Facebook: verify target Page identity and permissions; approve test text/single-image/album cases within implemented limits; check destination and history. |
+| LT-5 | Facebook-assisted Instagram: one image and exactly one Facebook account with Instagram; verify Facebook receipt, hosted URL and Instagram outcome against both destinations. |
+| LT-6 | Multi-account outcomes and failure recovery; confirm partial success, dependency-aware retry and unconfirmed-outcome guidance without duplicate publication. |
+| LT-7 | Local history, image ownership/cleanup, credentials, restart and safe shutdown; verify persisted metadata and sanitized logs. |
+| LT-8 | Reproduce and fix confirmed issues incrementally, add regression tests, run bounded full offline regression, record live outcomes and request integration approval. |
+
+Start with read-only checks and designated test destinations. Never print tokens, application passwords, signed media URLs or raw sensitive responses. Obtain explicit developer approval before creating remote content or performing destructive actions; verify remote state before retrying uncertain requests. No live result is claimed by this plan.
+
+### Git integration and release gates
+
+The developer's remote ancestry audit found every fetched remote branch incorporated in `origin/refactor/code-maintainability`:
+
+- `origin/main` at `d1d9150`
+- `origin/feature/facebook-pages-integration`
+- `origin/feature/instagram-integration`
+- `origin/refactor/feature-first-architecture`
+- `origin/refactor/code-maintainability`
+
+No remote branch was reported outside that ancestry. There is no need to merge each feature branch individually. The earlier local Facebook alignment branch is represented in main's merge history. Main has not yet been advanced. Keep old branches until integration and verification are complete. Update and push the five public Markdown files to the existing refactor branch first; keep `AGENTS.md` and `tests/wordpress_live_test/` local-only. Re-fetch and recheck ancestry before a developer-approved integration into main. Prefer a fast-forward or normal reviewed merge when history permits; no force push, branch deletion or automatic merge.
+
+Recommended next sequence: finish documentation commit/push, perform controlled live verification on the synchronized refactor branch, fix and regress any confirmed defects, obtain explicit integration approval, then merge and validate main. If the developer elects to integrate first, that is a separate explicit decision; main must not be described as live-verified until the live gates pass.

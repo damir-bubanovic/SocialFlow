@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
+> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1731,7 +1731,7 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 
 ---
 
-## 50. December 15, 2026 — Current architecture and maintainability
+## 50. December 15, 2026 — Current architecture and maintainability (Historical — superseded by December 16)
 
 ### Authoritative checkpoint and scope
 
@@ -1792,3 +1792,89 @@ The order and extraction boundaries may change after audit. File length is an in
 - Keep credentials in keyring, cleanup journal identifiers only, identity-bound Instagram credentials and safe deletion. Do not assume every worker signal is sanitized; verify actual source.
 
 The three size measurements above were checked against the archive. Comprehensive audit remains pending.
+
+---
+
+## 51. December 16, 2026 — Refactored architecture
+
+### Verified checkpoint
+
+- Repository: [SocialFlow](https://github.com/damir-bubanovic/SocialFlow).
+- Refactoring baseline: `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`, on `feature/instagram-integration`. Baseline offline regression: 6,797 passed in 17.95s.
+- Latest code checkpoint: `838b86cd7322a503e2b812e53a26a1530f89bb90` — `refactor(tests): split PublishingController tests by responsibility`.
+- Branch: `refactor/code-maintainability`, tracking `origin/refactor/code-maintainability`; successful push and matching local/remote HEAD reported. Working tree clean before this documentation update.
+- Final offline regression: **8,103 passed in 19.12s**, 1,306 more cases than baseline. Architecture/composition selection: 112 passed in 1.11s. Python 3.12.3; dependency check and Git diff checks passed.
+- The supplied `SocialFlow_Python Pycharm(2).zip` was inspected: 1,060,444 bytes, 782 entries, CRC check passed; 775 Python files, including 347 production modules and 387 test modules (386 tracked plus one ignored local live-test module); six root Markdown documents. A ZIP is not independent proof of Git ancestry.
+- All test results and Git state above are developer-reported terminal evidence. Documentation editing does not rerun tests, perform a live API request, merge branches or publish a release.
+
+### Refactoring outcome
+
+| Phase | Result |
+|---|---|
+| R1 | Baseline, dedicated branch and maintainability audit complete. |
+| R2 | Extract credentials, storage, accounts, provider services, publishing, WordPress services and navigation construction from MainContent. |
+| R3 | Decompose PostsPage into feature coordinators, narrow workflow contracts and page composition/wiring. |
+| R4 | Separate account creation, update, removal, credential persistence and Facebook credential transactions; split verification context, credentials and feedback. |
+| R5 | Consolidate HTTPS/Graph infrastructure, segregate WordPress client capabilities, share verification worker/controller lifecycle and extract publication execution responsibilities. |
+| R6 | Reorganize 14 large test modules by behavior; preserve test/fixture definitions and production source. |
+| R7 | Final offline regression, maintainability comparison, branch synchronization and branch ancestry audit complete; documentation updated here. Live validation and integration approval remain separate gates. |
+
+The approved structural refactoring is closed for this checkpoint. Further improvement is possible, but module length alone is not a reason to reopen it. Scope remains behavior-preserving; no new platform functionality is implied by these changes.
+
+### Current implementation map
+
+All paths below are relative to `src/socialflow/`.
+
+| Boundary | Current ownership |
+|---|---|
+| Composition | `application/composition/`: `credential_composition.py`, `storage_composition.py`, `account_composition.py`, `provider_composition.py`, `publishing_composition.py`, `post_publishing_composition.py`, `wordpress_composition.py`. |
+| Shell | `ui/main_content.py` remains the integration root, delegating construction; `ui/navigation.py` encapsulates navigation with dynamic resolution. |
+| Posts | `modules/posts/views/posts_page.py` is the page facade; `modules/posts/controllers/` owns available tags, WordPress categories, active/trashed remote posts, remote tags, media, editing, lifecycle, WordPress tag preparation and publishing coordinators. |
+| Accounts | `modules/accounts/views/accounts_page/` retains page/layout/operations and focused creation, update, removal, credential persistence, Facebook credential transaction, verification context/credential/feedback modules. |
+| Verification | Structural `VerificationController` contract, shared `BaseVerificationController` and `BaseVerificationWorker`; platform-specific controllers and workers remain. |
+| Transport | `core/https_opener_factory.py`, `https_request_executor.py`, `http_timeout_validator.py`, `https_media_url_validator.py`; shared Graph transport, request validation, response parsing, errors and publication outcome classification. |
+| WordPress | `modules/wordpress/api/wordpress_post_client.py` composes read, write, lifecycle and media contracts; concrete urllib adapter preserves full runtime capabilities. |
+| Publishing | `modules/posts/services/publish_post.py` delegates planning, account execution and history recording; provider adapters and services remain feature-owned. |
+
+### Publishing sequence and invariants
+
+`PublishPost.execute` validates content, preparation configuration and duplicate accounts, resolves the operation snapshot once, creates an operation-local receipt tracker, and calls `PublicationExecutionPlanner.plan`. The immutable `PublicationExecutionPlan` records account order, assisted-mode state, resolved Facebook dependency and validation error without performing publication. `AccountPublicationExecutor` runs each account with context-aware routing, preparation, receipt handling and cleanup; `PublicationHistoryRecorder.record` persists successful remote outcomes and returns persistence failures separately. Progress callback failures are isolated. Assisted execution processes the required Facebook account first and returns results in original request order.
+
+`core/graph_publication_outcome.py` supplies shared unknown-outcome classification for Graph publishing. Preserve provider-specific error mapping and request validation, remote receipts, dependency validation, no automatic retry after uncertain publication, independent outcomes and history/cleanup warnings. No provider API semantics or persistence format change is implied by extraction.
+
+Preserve default TLS, redirect protection, finite timeout checks, trusted media URL policies and preview bounds; private POSIX storage and logs, atomic JSON replacement and image ownership; keyring-based secrets, identity-bound credential keys, cleanup journal identifiers and credential revision guards. Provider-specific contracts are retained where appropriate; avoid generic abstractions that weaken validation or change behavior.
+
+### Maintainability and test preservation
+
+| Metric | Baseline | Refactored |
+|---|---:|---:|
+| Production Python modules | 301 | 347 |
+| Production source lines | 26,971 | 29,021 |
+| Classes | 269 | 309 |
+| Functions/methods | 1,007 | 1,159 |
+| Largest production module | 2,982 | 755 |
+| Largest production class | 2,863 | 705 |
+| Longest production function/method | 526 | 208 |
+| Production modules over 500 lines | 11 | 9 |
+| Classes over 300 lines | 16 | 19 |
+| Functions/methods over 100 lines | 25 | 25 |
+| Functions/methods over 200 lines | 5 | 1 |
+| MainContent module | 768 | 314 |
+| PostsPage module | 2,982 | 677 |
+| Accounts operations module | 1,004 | 288 |
+| PublishPost module | 369 | 182 |
+| PublishPost.execute | 268 | 87 |
+
+R6 was a test-only reorganization from R5 checkpoint `b30e8d2` to `838b86c`:
+334 → 386 tracked test modules; 113,477 → 114,133 test lines; largest module 7,369 → 1,539 lines; modules over 2,000 lines 9 → 0; modules over 1,000 lines 18 → 13. AST equivalence of 3,415 tracked test functions and 43 fixture definitions, production-source equivalence and full regression were reported PASS. The extra local-only test function accounts for the filesystem inventory of 3,416 functions. No cases were removed to improve the metrics. The 8,103 collected offline cases include parametrization.
+
+Larger total source and test line counts are expected from explicit boundaries, new focused coverage and imports; this is not a claim that every class or method became smaller.
+
+### Pending live verification and deferred scope
+
+- Earlier Linux startup/GUI smoke evidence (before refactoring): SecretService keyring available, WordPress and Facebook accounts displayed, local history and three remote WordPress posts loaded, empty Trash, PNG/WebP selection and previews observed. This does not certify the refactored application.
+- WordPress tag retrieval previously showed a generic failure. Rejection of `X-WP-TotalPages: 0` for an empty catalog is a hypothesis, not a confirmed cause; no fix has been made. Reproduce and inspect sanitized diagnostics before changing code.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings UI remains deferred.
+- Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
+- Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
+- Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.

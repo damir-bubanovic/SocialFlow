@@ -1,6 +1,6 @@
 # SocialFlow
 
-> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
+> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
 
 **Historical status (October 31, 2026):** WordPress implementation includes category publishing/editing, remote title/excerpt/status/media editing, and Trash/Restore. See the final section for the latest checkpoint and pending live verification; earlier phase summaries below are historical.
 
@@ -59,73 +59,14 @@ Python standard-library `urllib` over HTTPS.
 
 ## Development Status
 
-SocialFlow is under active development. The current Python/PySide6 desktop
-application has Posts and Accounts pages, persistent local accounts and
-publication history, a common post editor, Croatian/English paragraph-language
-indicators, destination selection, image attachment/preview/preparation, and
-application-level tag selection services.
+SocialFlow is a Python/PySide6 desktop application with Posts and Accounts pages, local account and publication-history storage, multilingual text editing, image preparation, destination selection and application-wide notifications.
 
-**WordPress publishing is implemented and wired into the running application.**
-For a configured WordPress account, `MainContent` constructs a
-`WordPressPublisher` through the account-aware `PublisherRouter`. The publisher
-uses the account's HTTPS site URL and username, retrieves its application
-password from the OS keyring, and creates published posts through the WordPress
-REST API. Prepared images are uploaded to WordPress media, and their returned
-URLs and IDs are inserted as Gutenberg image blocks in the post content.
-WordPress publishing resolves selected tags to remote WordPress tag IDs and assigns them during post creation. Missing tags require explicit user confirmation before creation; ambiguous matches and failures prevent publishing.
+WordPress publishing and remote post workflows, Facebook Page text/photo/album publishing and Facebook-assisted single-image Instagram publishing are implemented and covered by offline tests. Configured credentials use the OS keyring; provider calls use authenticated HTTPS. WordPress missing tags require explicit confirmation before creation. Remote post editing supports the implemented text, metadata, taxonomy, media and trash/restore operations.
 
-WordPress connection verification also works through an authenticated REST API
-endpoint and runs in a Qt background worker. The UI prevents overlapping
-verification attempts and defers application closing until the worker finishes.
+Publishing runs in background Qt workers with guarded startup/shutdown and independent per-account results. Retry Failed excludes unconfirmed final outcomes; assisted Instagram uses the receipt from its required Facebook publication without repeating a successful Facebook post. Local history stores stable publication identity, images, tags and supported WordPress metadata; local persistence errors are distinguished from remote publication success.
 
-Image preparation preserves source files, avoids overwriting reserved output
-names, and removes temporary outputs after publishing. On preparation failure,
-cleanup attempts all partial outputs; deletion errors are logged without masking
-the original processing error. On WordPress media-upload failure, the publisher
-attempts to delete previously uploaded media in reverse order and logs any
-failed deletion without hiding the upload error. **If post creation fails after
-uploads succeed, uploaded media is retained**; it is not rolled back by the
-current implementation.
+The feature-first architecture has been decomposed into focused composition builders, workflow coordinators and shared infrastructure. The final offline regression was **8,103 passed in 19.12s**. Live platform checks and Windows release validation are still pending. See the December 16 section for the current checkpoint, scope and release gates.
 
-Facebook and Instagram still use `UnconfiguredPublisher` and report failure
-rather than pretending to publish. The application supports independent
-per-account publishing results and local history of successful publisher calls.
-History is stored in UTF-8 `publications.json`, including a stable publication
-ID, account, text, language, and timestamp. Images and tags are not yet
-serialized into publication history. Selecting a history entry reloads the
-available post data into the editor; it does not update the remote post.
-
-The runtime uses `RoutingTagProvider`: WordPress accounts use an authenticated
-`WordPressTagProvider` for listing and creating remote tags, while other
-destinations fall back to `NullTagProvider`. Selected WordPress tags are resolved and assigned during publishing. The Posts
-page checks for missing tags before publishing, asks for confirmation, and
-creates approved missing tags through background Qt workers. Unsupported
-destinations still use the null provider.
-
-**Remote WordPress post retrieval, text editing, and tag editing are implemented.** The Posts
-page retrieves recent remote posts for the selected WordPress account in a
-background Qt worker and displays them separately from local publication
-history. Selecting a remote post opens its text content and assigned WordPress tags in a dedicated editor; tag names are shown as checkboxes while numeric IDs remain internal. Saving invokes the authenticated REST update operation in another worker.
-Successful updates refresh the remote list. Failed updates report an error and
-restore editing without discarding the user's changes. Account-switch and
-shutdown guards prevent stale worker results from affecting another account.
-Remote tag-only, text-only, and combined text/tag updates are supported; remote image and other metadata editing are not.
-
-Facebook/Instagram API publishing, email error reporting, and release packaging
-remain future work.
-Publishing now runs in a Qt background worker, with per-account progress,
-independent outcomes, guarded concurrent starts, and deferred window closing.
-After partial failure, **Retry Failed** targets only failed accounts; editing the
-draft or changing its accounts, images, language, or tags invalidates that retry.
-A failed publisher does not prevent later accounts from being attempted.
-
-**Historical testing checkpoint:** The developer reported **1,188 passing tests** after
-Phase 21.9.30 remote-tag-editing regression coverage (October 2026).
-This is a reported full-suite result, not a new test run performed while
-updating these documents. Tests use mocked/fake network dependencies and do
-**not** establish successful publishing, retrieval, tag creation, or editing
-against a live WordPress site. Live API, Linux/Windows packaging, and platform
-credential-backend checks remain outstanding.
 
 ## Documentation
 
@@ -490,7 +431,7 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 
 ---
 
-## December 15, 2026 — Current development status
+## December 15, 2026 — Current development status (Historical — superseded by December 16)
 
 ### Authoritative checkpoint and scope
 
@@ -540,3 +481,70 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 | R7 | Full regression, GUI checks as authorized, documentation and developer-approved integration. |
 
 The order and extraction boundaries may change after audit. File length is an indicator, not a target or proof of poor design. No new features or unrelated bug fixes in structural batches. Live testing stays paused until explicitly resumed.
+
+---
+
+## December 16, 2026 — Current development checkpoint
+
+### Verified checkpoint
+
+- Repository: [SocialFlow](https://github.com/damir-bubanovic/SocialFlow).
+- Refactoring baseline: `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`, on `feature/instagram-integration`. Baseline offline regression: 6,797 passed in 17.95s.
+- Latest code checkpoint: `838b86cd7322a503e2b812e53a26a1530f89bb90` — `refactor(tests): split PublishingController tests by responsibility`.
+- Branch: `refactor/code-maintainability`, tracking `origin/refactor/code-maintainability`; successful push and matching local/remote HEAD reported. Working tree clean before this documentation update.
+- Final offline regression: **8,103 passed in 19.12s**, 1,306 more cases than baseline. Architecture/composition selection: 112 passed in 1.11s. Python 3.12.3; dependency check and Git diff checks passed.
+- The supplied `SocialFlow_Python Pycharm(2).zip` was inspected: 1,060,444 bytes, 782 entries, CRC check passed; 775 Python files, including 347 production modules and 387 test modules (386 tracked plus one ignored local live-test module); six root Markdown documents. A ZIP is not independent proof of Git ancestry.
+- All test results and Git state above are developer-reported terminal evidence. Documentation editing does not rerun tests, perform a live API request, merge branches or publish a release.
+
+### Refactoring outcome
+
+| Phase | Result |
+|---|---|
+| R1 | Baseline, dedicated branch and maintainability audit complete. |
+| R2 | Extract credentials, storage, accounts, provider services, publishing, WordPress services and navigation construction from MainContent. |
+| R3 | Decompose PostsPage into feature coordinators, narrow workflow contracts and page composition/wiring. |
+| R4 | Separate account creation, update, removal, credential persistence and Facebook credential transactions; split verification context, credentials and feedback. |
+| R5 | Consolidate HTTPS/Graph infrastructure, segregate WordPress client capabilities, share verification worker/controller lifecycle and extract publication execution responsibilities. |
+| R6 | Reorganize 14 large test modules by behavior; preserve test/fixture definitions and production source. |
+| R7 | Final offline regression, maintainability comparison, branch synchronization and branch ancestry audit complete; documentation updated here. Live validation and integration approval remain separate gates. |
+
+The approved structural refactoring is closed for this checkpoint. Further improvement is possible, but module length alone is not a reason to reopen it. Scope remains behavior-preserving; no new platform functionality is implied by these changes.
+
+### Current feature readiness
+
+| Area | Implementation | Remaining verification |
+|---|---|---|
+| Desktop foundation and notifications | Implemented and offline-tested | Post-refactor startup, UI and shutdown smoke |
+| Accounts and keyring | WordPress, Facebook, Instagram configuration and guarded verification implemented | Live credentials, identity and permissions |
+| WordPress publishing | Text, images, tag confirmation, categories and metadata implemented | Controlled post creation and tag diagnostics |
+| WordPress remote workflows | Recent posts, remote editing, tags/categories, media, trash/restore implemented | Controlled retrieval, edit and lifecycle testing |
+| Facebook Pages | Text, single image and 2–10-image album publication implemented | Live test Page publication and receipts |
+| Instagram | Facebook-backed single-image assisted publishing implemented | Configure account; verify live CDN/Graph workflow |
+| Multi-account publishing | Independent results, progress, dependency-aware retry, cleanup and uncertain outcome safeguards implemented | Controlled outcomes and recovery |
+| Local history | Stable IDs, image/tag/WordPress metadata, atomic JSON persistence and migration implemented | Restart and persisted-history inspection |
+| Platform support | Linux development/offline suite green | Windows runtime, credentials, packaging and release verification |
+
+No feature expansion was required to close the refactoring. Release signoff remains open.
+
+### Pending live verification and deferred scope
+
+- Earlier Linux startup/GUI smoke evidence (before refactoring): SecretService keyring available, WordPress and Facebook accounts displayed, local history and three remote WordPress posts loaded, empty Trash, PNG/WebP selection and previews observed. This does not certify the refactored application.
+- WordPress tag retrieval previously showed a generic failure. Rejection of `X-WP-TotalPages: 0` for an empty catalog is a hypothesis, not a confirmed cause; no fix has been made. Reproduce and inspect sanitized diagnostics before changing code.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings UI remains deferred.
+- Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
+- Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
+- Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.
+
+### Git integration and release gates
+
+The developer's remote ancestry audit found every fetched remote branch incorporated in `origin/refactor/code-maintainability`:
+
+- `origin/main` at `d1d9150`
+- `origin/feature/facebook-pages-integration`
+- `origin/feature/instagram-integration`
+- `origin/refactor/feature-first-architecture`
+- `origin/refactor/code-maintainability`
+
+No remote branch was reported outside that ancestry. There is no need to merge each feature branch individually. The earlier local Facebook alignment branch is represented in main's merge history. Main has not yet been advanced. Keep old branches until integration and verification are complete. Update and push the five public Markdown files to the existing refactor branch first; keep `AGENTS.md` and `tests/wordpress_live_test/` local-only. Re-fetch and recheck ancestry before a developer-approved integration into main. Prefer a fast-forward or normal reviewed merge when history permits; no force push, branch deletion or automatic merge.
+
+Recommended next sequence: finish documentation commit/push, perform controlled live verification on the synchronized refactor branch, fix and regress any confirmed defects, obtain explicit integration approval, then merge and validate main. If the developer elects to integrate first, that is a separate explicit decision; main must not be described as live-verified until the live gates pass.

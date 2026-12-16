@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
+> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2196,7 +2196,7 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 
 ---
 
-## December 15, 2026 — Current decision handoff
+## December 15, 2026 — Current decision handoff (Historical — superseded by December 16)
 
 ### Authoritative checkpoint and scope
 
@@ -2276,4 +2276,61 @@ Commit identifiers are from prior developer reports and conversation handoff; th
 
 ### ADR-096 — Preserve architecture while refactoring internal responsibilities
 
-**Status:** Accepted. Internal maintainability refactoring precedes further live verification. Preserve architecture and behavior; isolate work on dedicated branch. Terminal-first guarded batches replace manual edits for this phase. Specific extraction designs remain proposals pending audit.
+**Status:** Accepted. Internal maintainability refactoring precedes further live verification. Preserve architecture and behavior; isolate work on dedicated branch. Terminal-first guarded batches replace manual edits for this phase. Specific extraction designs were proposals at this checkpoint; the December 16 decisions record their implementation.
+
+---
+
+## December 16, 2026 — Refactoring decisions and integration gate
+
+### Verified checkpoint
+
+- Repository: [SocialFlow](https://github.com/damir-bubanovic/SocialFlow).
+- Refactoring baseline: `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`, on `feature/instagram-integration`. Baseline offline regression: 6,797 passed in 17.95s.
+- Latest code checkpoint: `838b86cd7322a503e2b812e53a26a1530f89bb90` — `refactor(tests): split PublishingController tests by responsibility`.
+- Branch: `refactor/code-maintainability`, tracking `origin/refactor/code-maintainability`; successful push and matching local/remote HEAD reported. Working tree clean before this documentation update.
+- Final offline regression: **8,103 passed in 19.12s**, 1,306 more cases than baseline. Architecture/composition selection: 112 passed in 1.11s. Python 3.12.3; dependency check and Git diff checks passed.
+- The supplied `SocialFlow_Python Pycharm(2).zip` was inspected: 1,060,444 bytes, 782 entries, CRC check passed; 775 Python files, including 347 production modules and 387 test modules (386 tracked plus one ignored local live-test module); six root Markdown documents. A ZIP is not independent proof of Git ancestry.
+- All test results and Git state above are developer-reported terminal evidence. Documentation editing does not rerun tests, perform a live API request, merge branches or publish a release.
+
+### ADR-097 — Responsibility-focused composition and UI coordination
+
+**Status:** Implemented and offline-verified. Continue the feature-first architecture. Build narrowly scoped dependency groups in application composition, and keep Qt page facades and public signal/constructor contracts while extracting workflow coordinators. Avoid a new service locator or global mutable operation state. Consequence: more focused modules and explicit wiring; coordination/lifecycle tests remain necessary.
+
+### ADR-098 — Shared provider infrastructure with segregated capabilities
+
+**Status:** Implemented and offline-verified. Reuse shared HTTPS transport primitives and Graph contracts/classification, preserve provider-specific policies and error semantics, and expose narrower WordPress read/write/lifecycle/media capabilities. Share common verification worker/controller lifecycle without collapsing provider ownership. Consequence: less duplicated infrastructure with dedicated boundary tests; live API behavior remains unverified.
+
+### ADR-099 — Separate publication planning, account execution and history persistence
+
+**Status:** Implemented and offline-verified. Resolve a stable operation snapshot and plan once, execute each account with operation-local receipt tracking, record successful history independently, preserve original result order and public signatures. Do not convert a local persistence failure into a remote failure, or treat an unconfirmed remote outcome as safely retryable. Consequence: isolated tests for each responsibility plus end-to-end orchestration regressions.
+
+### ADR-100 — Reorganize tests without reducing behavioral coverage
+
+**Status:** Implemented and offline-verified. Split large suites by workflow, extract only verified shared helpers, preserve original test/fixture definitions and collected behavior. Test-only batches must not alter production source. Consequence: additional modules/import lines, smaller focused suites and unchanged R6 collected case count.
+
+### ADR-101 — Separate offline refactoring closure from live and integration approval
+
+**Status:** Proposed integration order, pending developer approval for live actions and main merge. Maintainability scope is complete; 8,103 passing offline cases are evidence, not proof of provider acceptance. Keep the synchronized refactor branch as the candidate until controlled live verification and corrections. Do not merge old branches individually when ancestry already includes them. Preserve local-only files and require explicit authorization for pushes, integration and remote publication.
+
+### Git integration and release gates
+
+The developer's remote ancestry audit found every fetched remote branch incorporated in `origin/refactor/code-maintainability`:
+
+- `origin/main` at `d1d9150`
+- `origin/feature/facebook-pages-integration`
+- `origin/feature/instagram-integration`
+- `origin/refactor/feature-first-architecture`
+- `origin/refactor/code-maintainability`
+
+No remote branch was reported outside that ancestry. There is no need to merge each feature branch individually. The earlier local Facebook alignment branch is represented in main's merge history. Main has not yet been advanced. Keep old branches until integration and verification are complete. Update and push the five public Markdown files to the existing refactor branch first; keep `AGENTS.md` and `tests/wordpress_live_test/` local-only. Re-fetch and recheck ancestry before a developer-approved integration into main. Prefer a fast-forward or normal reviewed merge when history permits; no force push, branch deletion or automatic merge.
+
+Recommended next sequence: finish documentation commit/push, perform controlled live verification on the synchronized refactor branch, fix and regress any confirmed defects, obtain explicit integration approval, then merge and validate main. If the developer elects to integrate first, that is a separate explicit decision; main must not be described as live-verified until the live gates pass.
+
+### Pending live verification and deferred scope
+
+- Earlier Linux startup/GUI smoke evidence (before refactoring): SecretService keyring available, WordPress and Facebook accounts displayed, local history and three remote WordPress posts loaded, empty Trash, PNG/WebP selection and previews observed. This does not certify the refactored application.
+- WordPress tag retrieval previously showed a generic failure. Rejection of `X-WP-TotalPages: 0` for an empty catalog is a hypothesis, not a confirmed cause; no fix has been made. Reproduce and inspect sanitized diagnostics before changing code.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings UI remains deferred.
+- Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
+- Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
+- Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.

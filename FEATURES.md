@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 15, 2026:** Implementation and scoped security review complete; live verification paused by developer decision. Local branch `refactor/code-maintainability` created from `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`. Full baseline: **6,797 passed in 17.95s**. R1-1 through R1-3 complete; R1-4 maintainability audit is next and has not been executed locally. No refactoring source changes yet. The December 15 handoff at the end of this document supersedes all earlier status, roadmap and workflow instructions.
+> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -28,7 +28,7 @@ The application will be developed in Python.
 
 ## 2. Development Status
 
-The project will be developed incrementally.
+The project is developed incrementally. The dated historical checklists and original planning sections below record earlier milestones; the December 16 feature readiness table is authoritative for the current implementation and remaining validation.
 
 Feature status will use the following markers:
 
@@ -797,7 +797,7 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 
 ---
 
-## 50. December 15, 2026 — Feature completion and deferred verification
+## 50. December 15, 2026 — Feature completion and deferred verification (Historical — superseded by December 16)
 
 ### Authoritative checkpoint and scope
 
@@ -847,3 +847,57 @@ Do not expand the release scope before completing the agreed work. Live WordPres
 | R7 | Full regression, GUI checks as authorized, documentation and developer-approved integration. |
 
 The order and extraction boundaries may change after audit. File length is an indicator, not a target or proof of poor design. No new features or unrelated bug fixes in structural batches. Live testing stays paused until explicitly resumed.
+
+---
+
+## 51. December 16, 2026 — Current feature readiness and live gates
+
+### Verified checkpoint
+
+- Repository: [SocialFlow](https://github.com/damir-bubanovic/SocialFlow).
+- Refactoring baseline: `ea647b3ec91f3bc37cc647e8ca6576db1ad9e09f`, on `feature/instagram-integration`. Baseline offline regression: 6,797 passed in 17.95s.
+- Latest code checkpoint: `838b86cd7322a503e2b812e53a26a1530f89bb90` — `refactor(tests): split PublishingController tests by responsibility`.
+- Branch: `refactor/code-maintainability`, tracking `origin/refactor/code-maintainability`; successful push and matching local/remote HEAD reported. Working tree clean before this documentation update.
+- Final offline regression: **8,103 passed in 19.12s**, 1,306 more cases than baseline. Architecture/composition selection: 112 passed in 1.11s. Python 3.12.3; dependency check and Git diff checks passed.
+- The supplied `SocialFlow_Python Pycharm(2).zip` was inspected: 1,060,444 bytes, 782 entries, CRC check passed; 775 Python files, including 347 production modules and 387 test modules (386 tracked plus one ignored local live-test module); six root Markdown documents. A ZIP is not independent proof of Git ancestry.
+- All test results and Git state above are developer-reported terminal evidence. Documentation editing does not rerun tests, perform a live API request, merge branches or publish a release.
+
+### Current feature readiness
+
+| Area | Implementation | Remaining verification |
+|---|---|---|
+| Desktop foundation and notifications | Implemented and offline-tested | Post-refactor startup, UI and shutdown smoke |
+| Accounts and keyring | WordPress, Facebook, Instagram configuration and guarded verification implemented | Live credentials, identity and permissions |
+| WordPress publishing | Text, images, tag confirmation, categories and metadata implemented | Controlled post creation and tag diagnostics |
+| WordPress remote workflows | Recent posts, remote editing, tags/categories, media, trash/restore implemented | Controlled retrieval, edit and lifecycle testing |
+| Facebook Pages | Text, single image and 2–10-image album publication implemented | Live test Page publication and receipts |
+| Instagram | Facebook-backed single-image assisted publishing implemented | Configure account; verify live CDN/Graph workflow |
+| Multi-account publishing | Independent results, progress, dependency-aware retry, cleanup and uncertain outcome safeguards implemented | Controlled outcomes and recovery |
+| Local history | Stable IDs, image/tag/WordPress metadata, atomic JSON persistence and migration implemented | Restart and persisted-history inspection |
+| Platform support | Linux development/offline suite green | Windows runtime, credentials, packaging and release verification |
+
+No feature expansion was required to close the refactoring. Release signoff remains open.
+
+### Pending live verification and deferred scope
+
+- Earlier Linux startup/GUI smoke evidence (before refactoring): SecretService keyring available, WordPress and Facebook accounts displayed, local history and three remote WordPress posts loaded, empty Trash, PNG/WebP selection and previews observed. This does not certify the refactored application.
+- WordPress tag retrieval previously showed a generic failure. Rejection of `X-WP-TotalPages: 0` for an empty catalog is a hypothesis, not a confirmed cause; no fix has been made. Reproduce and inspect sanitized diagnostics before changing code.
+- Settings navigation displays Accounts rather than a dedicated Settings page. Dedicated Settings UI remains deferred.
+- Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
+- Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
+- Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.
+
+### Controlled live verification (proposed next checkpoints)
+
+| Checkpoint | Scope |
+|---|---|
+| LT-1 | Start desktop normally on Linux Mint; inspect navigation, startup logs, account and history display, image previews, shutdown. |
+| LT-2 | Verify existing WordPress/Facebook accounts; configure and verify the intended Instagram professional account and permissions using the UI/keyring. |
+| LT-3 | WordPress: retrieve posts/tags/categories/media and Trash; diagnose the reported tag issue; approve and verify a designated test post, metadata, edit, trash and restore. |
+| LT-4 | Facebook: verify target Page identity and permissions; approve test text/single-image/album cases within implemented limits; check destination and history. |
+| LT-5 | Facebook-assisted Instagram: one image and exactly one Facebook account with Instagram; verify Facebook receipt, hosted URL and Instagram outcome against both destinations. |
+| LT-6 | Multi-account outcomes and failure recovery; confirm partial success, dependency-aware retry and unconfirmed-outcome guidance without duplicate publication. |
+| LT-7 | Local history, image ownership/cleanup, credentials, restart and safe shutdown; verify persisted metadata and sanitized logs. |
+| LT-8 | Reproduce and fix confirmed issues incrementally, add regression tests, run bounded full offline regression, record live outcomes and request integration approval. |
+
+Start with read-only checks and designated test destinations. Never print tokens, application passwords, signed media URLs or raw sensitive responses. Obtain explicit developer approval before creating remote content or performing destructive actions; verify remote state before retrying uncertain requests. No live result is claimed by this plan.
