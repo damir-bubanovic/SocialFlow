@@ -2,26 +2,21 @@
 from collections.abc import Callable
 
 from PySide6.QtWidgets import QPushButton
-from socialflow.application.notifications.notification import Notification, NotificationSeverity
+from socialflow.application.notifications.notification import Notification
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.models.connection_result import ConnectionResult
 from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
-from socialflow.modules.accounts.services.wordpress_credential_keys import (
-    WordPressCredentialKeys,
-)
-from socialflow.modules.accounts.services.facebook_credential_keys import (
-    FacebookCredentialKeys,
-)
-from socialflow.modules.accounts.services.instagram_credential_keys import (
-    InstagramCredentialKeys,
-)
 from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.views.account_status import AccountStatus
 from socialflow.modules.accounts.controllers.wordpress_verification_controller import WordPressVerificationController
 from socialflow.modules.accounts.controllers.facebook_verification_controller import FacebookVerificationController
 from socialflow.modules.accounts.controllers.instagram_verification_controller import InstagramVerificationController
+
+from .verification_context import ActiveVerificationContext
+from .verification_credentials import VerificationCredentialValidator
+from .verification_feedback import VerificationFeedbackPresenter
 
 
 class VerificationCoordinator:
@@ -51,39 +46,68 @@ class VerificationCoordinator:
         self._update_buttons = update_buttons
         self._page_is_running = page_is_running
         self._credential_revision_provider = credential_revision_provider
-        self._active_credential_key: str | None = None
-        self._active_credential_revision: int | None = None
-        # Preserve the original account identity, destination,
-        # and connection configuration throughout verification.
-        self._active_verification_account_id = None
-        self._active_verification_destination: (
-                PublishingDestination | None
-        ) = None
-        self._active_verification_account: Account | None = None
+        self._active_context = ActiveVerificationContext()
+
+        self._credential_validator = VerificationCredentialValidator(
+            revision_provider=lambda: self._credential_revision_provider,
+        )
+
+        self._feedback_presenter = VerificationFeedbackPresenter(
+            account_status=self.account_status,
+            notify=lambda notification: self._notify(notification),
+            account_exists=lambda destination: (
+                self.active_verification_account_exists(destination)
+            ),
+            credential_revision_matches=lambda: (
+                self._active_credential_revision_matches()
+            ),
+            account_is_selected=lambda: (
+                self.active_verification_account_is_selected()
+            ),
+            account_list=self.account_list,
+            credential_key=lambda account: self._credential_key(account),
+            read_credential_revision=lambda key: (
+                self._read_credential_revision(key)
+            ),
+            credential_tracking_enabled=lambda: (
+                self._credential_revision_provider is not None
+            ),
+            active_credential_context=lambda: (
+                self._active_context.credential_context()
+            ),
+        )
 
     @property
     def active_verification_account_id(self):
-        return self._active_verification_account_id
+        return self._active_context.account_id
 
     @active_verification_account_id.setter
     def active_verification_account_id(self, value) -> None:
-        self._active_verification_account_id = value
+        self._active_context.account_id = value
 
     @property
     def active_verification_destination(self) -> PublishingDestination | None:
-        return self._active_verification_destination
+        return self._active_context.destination
 
     @active_verification_destination.setter
     def active_verification_destination(self, value: PublishingDestination | None) -> None:
-        self._active_verification_destination = value
+        self._active_context.destination = value
 
     @property
     def active_verification_account(self) -> Account | None:
-        return self._active_verification_account
+        return self._active_context.account
 
     @active_verification_account.setter
     def active_verification_account(self, value: Account | None) -> None:
-        self._active_verification_account = value
+        self._active_context.account = value
+
+    @property
+    def _active_credential_key(self) -> str | None:
+        return self._active_context.credential_key
+
+    @property
+    def _active_credential_revision(self) -> int | None:
+        return self._active_context.credential_revision
 
     @property
     def _verification_controller(self):
@@ -102,35 +126,9 @@ class VerificationCoordinator:
         _message: str,
     ) -> None:
         """Publish a safe notification for a WordPress verification error."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.WORDPRESS
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_error,
-                "An unexpected error occurred while verifying "
-                "the WordPress account connection."
-            )
-
-        self._notify(
-            Notification(
-                severity=NotificationSeverity.ERROR,
-                title="WordPress verification error",
-                message=(
-                    "An unexpected error occurred while verifying "
-                    "the WordPress account connection."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_error(
+            PublishingDestination.WORDPRESS,
+            "WordPress",
         )
 
     def notify_wordpress_verification_result(
@@ -138,55 +136,10 @@ class VerificationCoordinator:
         result: ConnectionResult,
     ) -> None:
         """Display and publish a WordPress verification outcome."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.WORDPRESS
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        connected = result.is_connected
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_result,
-                ConnectionResult(
-                    status=result.status,
-                    message=(
-                        "The WordPress account connection is working."
-                        if connected
-                        else (
-                            "The WordPress account connection "
-                            "could not be verified."
-                        )
-                    ),
-                )
-            )
-
-        self._notify(
-            Notification(
-                severity=(
-                    NotificationSeverity.SUCCESS
-                    if connected
-                    else NotificationSeverity.ERROR
-                ),
-                title=(
-                    "WordPress connection verified"
-                    if connected
-                    else "WordPress verification failed"
-                ),
-                message=(
-                    "The WordPress account connection was successfully verified."
-                    if connected
-                    else "The WordPress account connection could not be verified."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_result(
+            PublishingDestination.WORDPRESS,
+            "WordPress",
+            result,
         )
 
     def notify_facebook_verification_result(
@@ -194,55 +147,10 @@ class VerificationCoordinator:
         result: ConnectionResult,
     ) -> None:
         """Display and publish a Facebook verification result."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.FACEBOOK
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        connected = result.is_connected
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_result,
-                ConnectionResult(
-                    status=result.status,
-                    message=(
-                        "The Facebook account connection is working."
-                        if connected
-                        else (
-                            "The Facebook account connection "
-                            "could not be verified."
-                        )
-                    ),
-                )
-            )
-
-        self._notify(
-            Notification(
-                severity=(
-                    NotificationSeverity.SUCCESS
-                    if connected
-                    else NotificationSeverity.ERROR
-                ),
-                title=(
-                    "Facebook connection verified"
-                    if connected
-                    else "Facebook verification failed"
-                ),
-                message=(
-                    "The Facebook account connection was successfully verified."
-                    if connected
-                    else "The Facebook account connection could not be verified."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_result(
+            PublishingDestination.FACEBOOK,
+            "Facebook",
+            result,
         )
 
     def notify_facebook_verification_error(
@@ -250,35 +158,9 @@ class VerificationCoordinator:
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.FACEBOOK
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_error,
-                "An unexpected error occurred while verifying "
-                "the Facebook account connection."
-            )
-
-        self._notify(
-            Notification(
-                severity=NotificationSeverity.ERROR,
-                title="Facebook verification error",
-                message=(
-                    "An unexpected error occurred while verifying "
-                    "the Facebook account connection."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_error(
+            PublishingDestination.FACEBOOK,
+            "Facebook",
         )
 
     def notify_instagram_verification_result(
@@ -286,55 +168,10 @@ class VerificationCoordinator:
         result: ConnectionResult,
     ) -> None:
         """Display and publish an Instagram verification result."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.INSTAGRAM
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        connected = result.is_connected
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_result,
-                ConnectionResult(
-                    status=result.status,
-                    message=(
-                        "The Instagram account connection is working."
-                        if connected
-                        else (
-                            "The Instagram account connection "
-                            "could not be verified."
-                        )
-                    ),
-                )
-            )
-
-        self._notify(
-            Notification(
-                severity=(
-                    NotificationSeverity.SUCCESS
-                    if connected
-                    else NotificationSeverity.ERROR
-                ),
-                title=(
-                    "Instagram connection verified"
-                    if connected
-                    else "Instagram verification failed"
-                ),
-                message=(
-                    "The Instagram account connection was successfully verified."
-                    if connected
-                    else "The Instagram account connection could not be verified."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_result(
+            PublishingDestination.INSTAGRAM,
+            "Instagram",
+            result,
         )
 
     def notify_instagram_verification_error(
@@ -342,35 +179,9 @@ class VerificationCoordinator:
             _message: str,
     ) -> None:
         """Display a worker error and publish a safe notification."""
-        if not self.active_verification_account_exists(
-                PublishingDestination.INSTAGRAM
-        ):
-            return
-
-        # Revalidate the credential at outcome acceptance.
-        if not self._active_credential_revision_matches():
-            return
-
-        if (
-            self.active_verification_account_is_selected()
-            and self._active_credential_revision_matches()
-        ):
-            self._present_verification_feedback(
-                self.account_status.show_connection_error,
-                "An unexpected error occurred while verifying "
-                "the Instagram account connection."
-            )
-
-        self._notify(
-            Notification(
-                severity=NotificationSeverity.ERROR,
-                title="Instagram verification error",
-                message=(
-                    "An unexpected error occurred while verifying "
-                    "the Instagram account connection."
-                ),
-                source="accounts",
-            )
+        self._notify_verification_error(
+            PublishingDestination.INSTAGRAM,
+            "Instagram",
         )
 
     # noinspection PyUnusedLocal
@@ -380,50 +191,11 @@ class VerificationCoordinator:
         revision: int,
     ) -> None:
         """Reconcile displayed feedback after a credential mutation."""
-        context = self.account_status.verification_context
-
-        if context is None:
-            return
-
-        if context.credential_key != key:
-            return
-
-        # Queued events may arrive late or out of order.
-        # The authoritative revision determines validity.
-        current_revision = self._read_credential_revision(key)
-
-        if current_revision == context.credential_revision:
-            return
-
-        # Invalidate only the captured presentation. A newer
-        # presentation may have replaced it during revision lookup.
-        self.account_status.invalidate_verification_context(
-            context.presentation_id,
-        )
+        self._feedback_presenter.credential_revision_changed(key, revision)
 
     def reconcile_displayed_verification_selection(self) -> None:
         """Invalidate verification feedback for an unselected account."""
-        context = self.account_status.verification_context
-
-        if context is None:
-            return
-
-        selected_items = self.account_list.selectedItems()
-
-        if selected_items:
-            account = self.account_list.selected_account()
-
-            if (
-                account is not None
-                and self.account_list.currentItem() in selected_items
-                and self._credential_key(account)
-                == context.credential_key
-            ):
-                return
-
-        self.account_status.invalidate_verification_context(
-            context.presentation_id,
-        )
+        self._feedback_presenter.reconcile_selection()
 
     def _present_verification_feedback(
         self,
@@ -431,102 +203,26 @@ class VerificationCoordinator:
         feedback: ConnectionResult | str,
     ) -> None:
         """Present feedback and bind its original credential context."""
-        credential_key = self._active_credential_key
-        credential_revision = self._active_credential_revision
-
-        expected_generation = (
-            self.account_status.presentation_generation + 1
-        )
-
-        present(feedback)
-
-        if (
-            self._credential_revision_provider is None
-            or credential_key is None
-            or credential_revision is None
-        ):
-            return
-
-        presentation_id = (
-            self.account_status.bind_verification_context(
-                credential_key,
-                credential_revision,
-                expected_generation=expected_generation,
-            )
-        )
-
-        if presentation_id is None:
-            # A newer presentation owns the displayed feedback.
-            return
-
-        # Selection may have changed while the widget was
-        # presenting feedback, before ownership was bound.
-        self.reconcile_displayed_verification_selection()
-
-        # Reconcile the displayed feedback with the original
-        # credential revision after the widget callback returns.
-        if (
-            self._read_credential_revision(credential_key)
-            != credential_revision
-        ):
-            self.account_status.invalidate_verification_context(
-                presentation_id,
-            )
+        self._feedback_presenter.present_feedback(present, feedback)
 
     @staticmethod
     def _credential_key(account: Account) -> str | None:
         """Resolve the credential key for a supported account."""
-        if account.destination == PublishingDestination.WORDPRESS:
-            return WordPressCredentialKeys.application_password(account)
-
-        if account.destination == PublishingDestination.FACEBOOK:
-            return FacebookCredentialKeys.page_access_token(account)
-
-        if account.destination == PublishingDestination.INSTAGRAM:
-            config = account.instagram_config
-
-            if config is None or not config.is_complete():
-                return None
-
-            return InstagramCredentialKeys.identity_bound_access_token(
-                account
-            )
-
-        return None
+        return VerificationCredentialValidator.credential_key(account)
 
     def _read_credential_revision(self, key: str) -> int | None:
         """Read a stable revision without exposing provider failures."""
-        provider = self._credential_revision_provider
-
-        if provider is None:
-            return None
-
-        # noinspection PyBroadException
-        try:
-            revision = provider(key)
-        except Exception:
-            # Fail closed without exposing potentially sensitive details.
-            return None
-
-        if type(revision) is not int or revision < 0:
-            return None
-
-        return revision
+        return self._credential_validator.read_revision(key)
 
     def _active_credential_revision_matches(self) -> bool:
         """Confirm that the original credential has not been mutated."""
-        if self._credential_revision_provider is None:
-            return True
-
-        key = self._active_credential_key
-        original_revision = self._active_credential_revision
-
-        if key is None or original_revision is None:
-            return False
-
-        return (
-            self._read_credential_revision(key)
-            == original_revision
+        return self._credential_validator.revision_matches(
+            active_context=lambda: (
+                self._active_context.credential_context()
+            ),
+            read_revision=lambda key: (
+                self._read_credential_revision(key)
+            ),
         )
 
     def active_verification_account_exists(
@@ -534,9 +230,9 @@ class VerificationCoordinator:
             destination: PublishingDestination | None = None,
     ) -> bool:
         """Validate the original verification account and configuration."""
-        account_id = self._active_verification_account_id
-        original_destination = self._active_verification_destination
-        original_account = self._active_verification_account
+        account_id = self._active_context.account_id
+        original_destination = self._active_context.destination
+        original_account = self._active_context.account
 
         if (
                 account_id is None
@@ -577,8 +273,8 @@ class VerificationCoordinator:
 
     def active_verification_account_is_selected(self) -> bool:
         """Check whether the original verification account is selected."""
-        account_id = self._active_verification_account_id
-        destination = self._active_verification_destination
+        account_id = self._active_context.account_id
+        destination = self._active_context.destination
 
         if account_id is None or destination is None:
             return False
@@ -625,17 +321,9 @@ class VerificationCoordinator:
             destination: PublishingDestination,
     ) -> None:
         """Clear context only for the originating verification provider."""
-        if self._active_verification_account_id is None:
+        if not self._active_context.finish(destination):
             return
 
-        if self._active_verification_destination != destination:
-            return
-
-        self._active_verification_account_id = None
-        self._active_verification_destination = None
-        self._active_verification_account = None
-        self._active_credential_key = None
-        self._active_credential_revision = None
         self._update_buttons()
         self._finished()
 
@@ -678,14 +366,11 @@ class VerificationCoordinator:
 
         self.verify_button.setEnabled(False)
 
-        self._active_credential_key = credential_key
-        self._active_credential_revision = credential_revision
-
-        # Keep the original account identity, destination,
-        # and connection configuration throughout verification.
-        self._active_verification_account_id = account.id
-        self._active_verification_destination = account.destination
-        self._active_verification_account = account
+        self._active_context.begin(
+            account,
+            credential_key,
+            credential_revision,
+        )
 
         controller.start(account)
 
@@ -706,3 +391,24 @@ class VerificationCoordinator:
         )
 
         return wordpress_running or facebook_running or instagram_running
+
+    def _notify_verification_result(
+        self,
+        destination: PublishingDestination,
+        provider_name: str,
+        result: ConnectionResult,
+    ) -> None:
+        """Present an accepted verification result."""
+        self._feedback_presenter.present_result(
+            destination, provider_name, result,
+        )
+
+    def _notify_verification_error(
+        self,
+        destination: PublishingDestination,
+        provider_name: str,
+    ) -> None:
+        """Present an accepted verification error."""
+        self._feedback_presenter.present_error(
+            destination, provider_name,
+        )

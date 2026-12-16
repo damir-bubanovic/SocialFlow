@@ -23,12 +23,20 @@ def event_context(qtbot):
 
     provider = Mock(return_value=5)
 
-    coordinator = VerificationCoordinator.__new__(
-        VerificationCoordinator
+    coordinator = VerificationCoordinator(
+        account_list=Mock(),
+        account_status=status,
+        list_accounts=Mock(),
+        verify_button=Mock(),
+        wordpress_controller=Mock(return_value=None),
+        facebook_controller=Mock(return_value=None),
+        instagram_controller=Mock(return_value=None),
+        notify=Mock(),
+        finished=Mock(),
+        update_buttons=Mock(),
+        page_is_running=Mock(return_value=False),
+        credential_revision_provider=provider,
     )
-
-    coordinator.account_status = status
-    coordinator._credential_revision_provider = provider
 
     return coordinator, status, provider
 
