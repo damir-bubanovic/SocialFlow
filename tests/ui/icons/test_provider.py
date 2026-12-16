@@ -1,4 +1,4 @@
-"""Tests for the centralized SVG icon provider."""
+"""Tests for the centralized icon provider."""
 
 import pytest
 from PySide6.QtCore import QSize
@@ -8,30 +8,26 @@ from PySide6.QtWidgets import QApplication
 from socialflow.ui.icons import get_icon
 
 
+pytestmark = pytest.mark.usefixtures("qapp")
+
+
 @pytest.mark.parametrize("name", ["eye", "eye-off"])
-def test_get_icon_returns_valid_icon(qapp, name):
+def test_get_icon_returns_valid_icon(name):
     icon = get_icon(name)
 
     assert isinstance(icon, QIcon)
     assert not icon.isNull()
 
 
-def test_get_icon_rejects_unknown_name(qapp):
+def test_get_icon_rejects_unknown_name():
     with pytest.raises(ValueError, match="Unknown icon"):
         get_icon("unknown-icon")
 
 
-@pytest.mark.parametrize("size", [0, -1, -18])
-def test_get_icon_rejects_invalid_size(qapp, size):
-    with pytest.raises(ValueError, match="Icon size must be positive"):
-        get_icon("eye", size)
-
-
 @pytest.mark.parametrize("name", ["eye", "eye-off"])
 @pytest.mark.parametrize("size", [16, 18, 24, 32])
-def test_get_icon_supports_custom_size(qapp, name, size):
-    icon = get_icon(name, size)
-    pixmap = icon.pixmap(QSize(size, size))
+def test_get_icon_supports_multiple_render_sizes(name, size):
+    pixmap = get_icon(name).pixmap(QSize(size, size))
 
     assert not pixmap.isNull()
     assert pixmap.deviceIndependentSize().width() == size
@@ -39,22 +35,45 @@ def test_get_icon_supports_custom_size(qapp, name, size):
 
 
 @pytest.mark.parametrize("name", ["eye", "eye-off"])
-def test_get_icon_preserves_transparent_background(qapp, name):
-    image = get_icon(name, 24).pixmap(QSize(24, 24)).toImage()
+@pytest.mark.parametrize("size", [16, 18, 24, 32])
+def test_icon_has_visible_content_and_transparent_background(
+    name,
+    size,
+):
+    image = get_icon(name).pixmap(QSize(size, size)).toImage()
 
     assert image.hasAlphaChannel()
-    assert image.pixelColor(0, 0).alpha() == 0
 
-    assert any(
-        image.pixelColor(x, y).alpha() > 0
+    alpha_values = [
+        image.pixelColor(x, y).alpha()
         for y in range(image.height())
         for x in range(image.width())
-    )
+    ]
+
+    assert min(alpha_values) == 0
+    assert max(alpha_values) > 0
+
+
+@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize("size", [16, 18, 24, 32])
+def test_icon_has_transparent_margins(name, size):
+    image = get_icon(name).pixmap(QSize(size, size)).toImage()
+
+    width = image.width()
+    height = image.height()
+
+    for x in range(width):
+        assert image.pixelColor(x, 0).alpha() == 0
+        assert image.pixelColor(x, height - 1).alpha() == 0
+
+    for y in range(height):
+        assert image.pixelColor(0, y).alpha() == 0
+        assert image.pixelColor(width - 1, y).alpha() == 0
 
 
 @pytest.mark.parametrize("name", ["eye", "eye-off"])
 @pytest.mark.parametrize("color_name", ["#202020", "#f0f0f0"])
-def test_get_icon_uses_application_palette(qapp, name, color_name):
+def test_get_icon_uses_application_palette(name, color_name):
     original_palette = QApplication.palette()
     palette = QPalette(original_palette)
     expected_color = QColor(color_name)
@@ -67,7 +86,7 @@ def test_get_icon_uses_application_palette(qapp, name, color_name):
     try:
         QApplication.setPalette(palette)
 
-        image = get_icon(name, 48).pixmap(QSize(48, 48)).toImage()
+        image = get_icon(name).pixmap(QSize(48, 48)).toImage()
 
         opaque_colors = [
             image.pixelColor(x, y).name()
@@ -81,3 +100,12 @@ def test_get_icon_uses_application_palette(qapp, name, color_name):
 
     finally:
         QApplication.setPalette(original_palette)
+
+
+def test_eye_icons_are_visually_distinct():
+    size = QSize(24, 24)
+
+    eye = get_icon("eye").pixmap(size).toImage()
+    eye_off = get_icon("eye-off").pixmap(size).toImage()
+
+    assert eye != eye_off

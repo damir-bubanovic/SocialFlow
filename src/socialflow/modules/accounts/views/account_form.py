@@ -7,7 +7,9 @@ from PySide6.QtWidgets import (
     QWidget,
     QLabel,
 )
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
+
+from socialflow.ui.widgets import PasswordVisibilityButton
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.models.facebook_page_config import (
     FacebookPageConfig,
@@ -118,19 +120,9 @@ class AccountForm(QWidget):
         self.wordpress_application_password_input.setPlaceholderText(
             "WordPress application password"
         )
-        self.wordpress_application_password_input.setEchoMode(
-            QLineEdit.EchoMode.Password
-        )
-
-        self.password_visibility_button = QPushButton("Show", self)
-        self.password_visibility_button.setToolTip("Show password")
-        self.password_visibility_button.setFixedWidth(65)
-        self.password_visibility_button.setFocusPolicy(
-            Qt.FocusPolicy.NoFocus
-        )
-
-        self.password_visibility_button.clicked.connect(
-            self._toggle_password_visibility
+        self.password_visibility_button = PasswordVisibilityButton(
+            self.wordpress_application_password_input,
+            self,
         )
 
         self.wordpress_password_layout = QHBoxLayout()
@@ -227,19 +219,6 @@ class AccountForm(QWidget):
             self._update_platform_fields
         )
         self._update_platform_fields()
-
-    def _toggle_password_visibility(self) -> None:
-        """Toggle the WordPress password between masked and visible."""
-        password_input = self.wordpress_application_password_input
-
-        if password_input.echoMode() == QLineEdit.EchoMode.Password:
-            password_input.setEchoMode(QLineEdit.EchoMode.Normal)
-            self.password_visibility_button.setText("Hide")
-            self.password_visibility_button.setToolTip("Hide password")
-        else:
-            password_input.setEchoMode(QLineEdit.EchoMode.Password)
-            self.password_visibility_button.setText("Show")
-            self.password_visibility_button.setToolTip("Show password")
 
     def account(self) -> Account:
         """Return the account represented by the form."""
@@ -344,11 +323,7 @@ class AccountForm(QWidget):
 
         # Never retain a password when switching accounts.
         self.wordpress_application_password_input.clear()
-        self.wordpress_application_password_input.setEchoMode(
-            QLineEdit.EchoMode.Password
-        )
-        self.password_visibility_button.setText("Show")
-        self.password_visibility_button.setToolTip("Show password")
+        self.password_visibility_button.reset_visibility()
 
     def clear(self) -> None:
         """Reset the account form."""
@@ -370,8 +345,7 @@ class AccountForm(QWidget):
         self.wordpress_application_password_input.setEchoMode(
             QLineEdit.EchoMode.Password
         )
-        self.password_visibility_button.setText("Show")
-        self.password_visibility_button.setToolTip("Show password")
+        self.password_visibility_button.reset_visibility()
 
     def _update_platform_fields(self) -> None:
         """Show fields for the selected publishing platform."""
@@ -426,6 +400,9 @@ class AccountForm(QWidget):
                 self.selected_destination()
                 == PublishingDestination.WORDPRESS
         )
+
+        if not is_wordpress:
+            self.password_visibility_button.reset_visibility()
 
         for widget in (
                 self.wordpress_site_url_label,

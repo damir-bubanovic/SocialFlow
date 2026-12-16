@@ -4,6 +4,7 @@ from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.models.wordpress_connection_config import (
     WordPressConnectionConfig,
 )
+from socialflow.ui.widgets import PasswordVisibilityButton
 
 
 def test_account_form_contains_expected_controls(qtbot) -> None:
@@ -233,3 +234,81 @@ def test_account_form_restores_wordpress_settings_and_clears_password(
     assert form.wordpress_site_url_input.text() == "https://example.com"
     assert form.wordpress_username_input.text() == "admin"
     assert form.wordpress_application_password_input.text() == ""
+
+def test_account_form_uses_reusable_visibility_button(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+
+    assert isinstance(
+        form.password_visibility_button,
+        PasswordVisibilityButton,
+    )
+    assert form.password_visibility_button.text() == ""
+    assert not form.password_visibility_button.icon().isNull()
+
+
+def test_account_form_clear_resets_password_visibility(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+
+    form.wordpress_application_password_input.setText("test-secret")
+    form.password_visibility_button.click()
+
+    form.clear()
+
+    assert form.wordpress_application_password() == ""
+    assert (
+        form.wordpress_application_password_input.echoMode()
+        == QLineEdit.EchoMode.Password
+    )
+    assert form.password_visibility_button.toolTip() == "Show password"
+    assert form.password_visibility_button.text() == ""
+
+
+def test_loading_account_resets_password_visibility(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+
+    form.wordpress_application_password_input.setText("test-secret")
+    form.password_visibility_button.click()
+
+    form.set_account(
+        Account(
+            name="WordPress account",
+            destination=PublishingDestination.WORDPRESS,
+        )
+    )
+
+    assert form.wordpress_application_password() == ""
+    assert (
+        form.wordpress_application_password_input.echoMode()
+        == QLineEdit.EchoMode.Password
+    )
+    assert form.password_visibility_button.toolTip() == "Show password"
+    assert form.password_visibility_button.text() == ""
+
+
+def test_switching_platform_resets_password_visibility(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+
+    wordpress_index = form.destination_input.findData(
+        PublishingDestination.WORDPRESS
+    )
+    facebook_index = form.destination_input.findData(
+        PublishingDestination.FACEBOOK
+    )
+
+    form.destination_input.setCurrentIndex(wordpress_index)
+    form.wordpress_application_password_input.setText("test-secret")
+    form.password_visibility_button.click()
+
+    form.destination_input.setCurrentIndex(facebook_index)
+    form.destination_input.setCurrentIndex(wordpress_index)
+
+    assert (
+        form.wordpress_application_password_input.echoMode()
+        == QLineEdit.EchoMode.Password
+    )
+    assert form.password_visibility_button.toolTip() == "Show password"
+    assert form.password_visibility_button.text() == ""

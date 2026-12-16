@@ -19,7 +19,7 @@ class PasswordVisibilityButton(QPushButton):
         self._password_input = password_input
 
         self.setFixedWidth(32)
-        self.setIconSize(QSize(18, 18))
+        self.setIconSize(QSize(16, 16))
         self.setAutoDefault(False)
         self.setDefault(False)
 
@@ -43,7 +43,7 @@ class PasswordVisibilityButton(QPushButton):
         )
 
         self.setIcon(
-            get_icon("eye-off" if visible else "eye")
+            get_icon("eye" if visible else "eye-off")
         )
 
         description = "Hide password" if visible else "Show password"

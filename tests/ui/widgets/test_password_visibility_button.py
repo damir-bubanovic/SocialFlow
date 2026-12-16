@@ -89,7 +89,7 @@ def test_visibility_changes_preserve_text(visibility_controls):
 
 @pytest.mark.parametrize(
     ("visible", "icon_name"),
-    [(False, "eye"), (True, "eye-off")],
+    [(False, "eye-off"), (True, "eye")],
 )
 def test_visibility_uses_correct_icon(
     visibility_controls,
@@ -101,7 +101,9 @@ def test_visibility_uses_correct_icon(
     button.set_password_visible(visible)
 
     actual = button.icon().pixmap(button.iconSize()).toImage()
-    expected = get_icon(icon_name).pixmap(button.iconSize()).toImage()
+    expected = get_icon(icon_name).pixmap(
+        button.iconSize()
+    ).toImage()
 
     assert not actual.isNull()
     assert actual == expected
