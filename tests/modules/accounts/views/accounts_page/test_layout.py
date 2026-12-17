@@ -1,9 +1,9 @@
+import pytest
+from socialflow.ui.icons import get_icon
 from PySide6.QtWidgets import QPushButton
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QSplitter
 
-
-from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.views.account_form import AccountForm
 from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.views.account_status import AccountStatus
@@ -85,3 +85,32 @@ def test_accounts_page_splitter_does_not_collapse_panels(qtbot) -> None:
     assert not page.accounts_splitter.childrenCollapsible()
     assert page.accounts_panel.minimumWidth() == 220
     assert page.details_panel.minimumWidth() == 400
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "expected_text"),
+    [
+        ("new_account_button", "plus", "New account"),
+        ("update_button", "save", "Save changes"),
+        ("remove_button", "trash", "Remove account"),
+        ("verify_button", "plug", "Verify connection"),
+    ],
+)
+def test_accounts_page_action_button_icons(
+    qtbot,
+    button_name,
+    icon_name,
+    expected_text,
+) -> None:
+    page = create_accounts_page()
+    qtbot.addWidget(page)
+
+    button = getattr(page, button_name)
+    expected_size = QSize(18, 18)
+
+    assert not button.icon().isNull()
+    assert button.iconSize() == expected_size
+    assert button.text() == expected_text
+    assert (
+        button.icon().pixmap(expected_size).toImage()
+        == get_icon(icon_name).pixmap(expected_size).toImage()
+    )

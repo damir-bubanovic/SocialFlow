@@ -1,3 +1,7 @@
+import pytest
+from PySide6.QtCore import QSize
+
+from socialflow.ui.icons import get_icon
 from PySide6.QtWidgets import QComboBox, QLineEdit, QPushButton
 
 from socialflow.modules.accounts.models.account import Account
@@ -312,3 +316,30 @@ def test_switching_platform_resets_password_visibility(qtbot):
     )
     assert form.password_visibility_button.toolTip() == "Show password"
     assert form.password_visibility_button.text() == ""
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "expected_text"),
+    [
+        ("add_button", "user-plus", "Create account"),
+        ("facebook_discover_button", "search", "Discover Pages"),
+    ],
+)
+def test_account_form_action_button_icons(
+    qtbot,
+    button_name,
+    icon_name,
+    expected_text,
+) -> None:
+    form = AccountForm()
+    qtbot.addWidget(form)
+
+    button = getattr(form, button_name)
+    expected_size = QSize(18, 18)
+
+    assert not button.icon().isNull()
+    assert button.iconSize() == expected_size
+    assert button.text() == expected_text
+    assert (
+        button.icon().pixmap(expected_size).toImage()
+        == get_icon(icon_name).pixmap(expected_size).toImage()
+    )

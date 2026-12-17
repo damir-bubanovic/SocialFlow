@@ -8,6 +8,12 @@ from PySide6.QtWidgets import QApplication
 _ICON_NAMES: dict[str, str] = {
     "eye": "fa6.eye",
     "eye-off": "fa6.eye-slash",
+    "search": "fa6s.magnifying-glass",
+    "user-plus": "fa6s.user-plus",
+    "plus": "fa6s.plus",
+    "save": "fa6s.floppy-disk",
+    "trash": "fa6s.trash-can",
+    "plug": "fa6s.plug",
 }
 
 

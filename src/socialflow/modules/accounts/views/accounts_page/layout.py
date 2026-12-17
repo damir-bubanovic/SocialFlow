@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
 from socialflow.modules.accounts.views.account_form import AccountForm
 from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.views.account_status import AccountStatus
+from socialflow.ui.icons import set_button_icon
 
 
 @dataclass(frozen=True)
@@ -48,9 +49,10 @@ def build_accounts_layout(
     accounts_layout.addWidget(account_list, 1)
 
     new_account_button = QPushButton(
-        "+ New account",
+        "New account",
         accounts_panel,
     )
+    set_button_icon(new_account_button, "plus")
     accounts_layout.addWidget(new_account_button)
 
     # Right panel: selected account details and actions.

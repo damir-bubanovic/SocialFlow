@@ -88,6 +88,7 @@ from socialflow.modules.accounts.services.remove_account_with_credential_cleanup
 from socialflow.modules.accounts.models.connection_result import (
     ConnectionResult,
 )
+from socialflow.ui.icons import set_button_icon
 
 
 class AccountsPage(QWidget):
@@ -383,12 +384,15 @@ class AccountsPage(QWidget):
     def _initialize_action_buttons(self) -> None:
         """Create account action buttons in their initial state."""
         self.update_button = QPushButton("Save changes", self)
+        set_button_icon(self.update_button, "save")
         self.update_button.setEnabled(False)
 
         self.remove_button = QPushButton("Remove account", self)
+        set_button_icon(self.remove_button, "trash")
         self.remove_button.setEnabled(False)
 
         self.verify_button = QPushButton("Verify connection", self)
+        set_button_icon(self.verify_button, "plug")
         self.verify_button.setEnabled(False)
 
     def _initialize_verification_workflow(self) -> None:

@@ -26,7 +26,7 @@ from socialflow.core.destination import (
 from socialflow.modules.facebook.models.discovered_facebook_page import (
     DiscoveredFacebookPage,
 )
-
+from socialflow.ui.icons import set_button_icon
 
 
 class AccountForm(QWidget):
@@ -65,6 +65,7 @@ class AccountForm(QWidget):
         self.facebook_discover_button = QPushButton(
             "Discover Pages", self
         )
+        set_button_icon(self.facebook_discover_button, "search")
         self.facebook_discover_button.clicked.connect(
             self._request_facebook_discovery
         )
@@ -137,6 +138,7 @@ class AccountForm(QWidget):
         )
 
         self.add_button = QPushButton("Create account", self)
+        set_button_icon(self.add_button, "user-plus")
 
         layout = QFormLayout()
         layout.addRow("Name", self.name_input)

@@ -11,7 +11,19 @@ from socialflow.ui.icons import get_icon
 pytestmark = pytest.mark.usefixtures("qapp")
 
 
-@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "eye",
+        "eye-off",
+        "search",
+        "user-plus",
+        "plus",
+        "save",
+        "trash",
+        "plug",
+    ],
+)
 def test_get_icon_returns_valid_icon(name):
     icon = get_icon(name)
 
@@ -24,7 +36,19 @@ def test_get_icon_rejects_unknown_name():
         get_icon("unknown-icon")
 
 
-@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "eye",
+        "eye-off",
+        "search",
+        "user-plus",
+        "plus",
+        "save",
+        "trash",
+        "plug",
+    ],
+)
 @pytest.mark.parametrize("size", [16, 18, 24, 32])
 def test_get_icon_supports_multiple_render_sizes(name, size):
     pixmap = get_icon(name).pixmap(QSize(size, size))
@@ -34,7 +58,19 @@ def test_get_icon_supports_multiple_render_sizes(name, size):
     assert pixmap.deviceIndependentSize().height() == size
 
 
-@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "eye",
+        "eye-off",
+        "search",
+        "user-plus",
+        "plus",
+        "save",
+        "trash",
+        "plug",
+    ],
+)
 @pytest.mark.parametrize("size", [16, 18, 24, 32])
 def test_icon_has_visible_content_and_transparent_background(
     name,
@@ -54,7 +90,19 @@ def test_icon_has_visible_content_and_transparent_background(
     assert max(alpha_values) > 0
 
 
-@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "eye",
+        "eye-off",
+        "search",
+        "user-plus",
+        "plus",
+        "save",
+        "trash",
+        "plug",
+    ],
+)
 @pytest.mark.parametrize("size", [16, 18, 24, 32])
 def test_icon_has_transparent_margins(name, size):
     image = get_icon(name).pixmap(QSize(size, size)).toImage()
@@ -71,7 +119,19 @@ def test_icon_has_transparent_margins(name, size):
         assert image.pixelColor(width - 1, y).alpha() == 0
 
 
-@pytest.mark.parametrize("name", ["eye", "eye-off"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "eye",
+        "eye-off",
+        "search",
+        "user-plus",
+        "plus",
+        "save",
+        "trash",
+        "plug",
+    ],
+)
 @pytest.mark.parametrize("color_name", ["#202020", "#f0f0f0"])
 def test_get_icon_uses_application_palette(name, color_name):
     original_palette = QApplication.palette()
