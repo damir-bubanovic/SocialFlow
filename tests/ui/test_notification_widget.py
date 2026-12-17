@@ -1,10 +1,11 @@
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 
 from socialflow.application.notifications.notification import (
     Notification,
     NotificationSeverity,
 )
+from socialflow.ui.icons import get_icon
 from socialflow.ui.notification_widget import NotificationWidget
 
 
@@ -115,3 +116,27 @@ def test_dismiss_button_clears_notification(qtbot) -> None:
 
     assert widget.notification is None
     assert widget.isHidden()
+
+@pytest.mark.parametrize(
+    "severity",
+    list(NotificationSeverity),
+)
+def test_dismiss_button_uses_expected_icon(
+    qtbot,
+    severity: NotificationSeverity,
+) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(make_notification(severity))
+
+    button = widget.dismiss_button
+    expected_size = QSize(18, 18)
+
+    assert button.text() == "Dismiss"
+    assert button.iconSize() == expected_size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(expected_size).toImage()
+        == get_icon("close").pixmap(expected_size).toImage()
+    )

@@ -14,6 +14,10 @@ _ICON_NAMES: dict[str, str] = {
     "save": "fa6s.floppy-disk",
     "trash": "fa6s.trash-can",
     "plug": "fa6s.plug",
+    "posts": "fa6s.file-pen",
+    "accounts": "fa6s.users",
+    "settings": "fa6s.gear",
+    "close": "fa6s.xmark",
 }
 
 

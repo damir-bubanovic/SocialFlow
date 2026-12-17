@@ -15,6 +15,7 @@ from socialflow.application.notifications.notification import (
     Notification,
     NotificationSeverity,
 )
+from socialflow.ui.icons import set_button_icon
 
 
 class NotificationWidget(QFrame):
@@ -52,6 +53,7 @@ class NotificationWidget(QFrame):
         self.message_label.setWordWrap(True)
 
         self.dismiss_button = QPushButton("Dismiss", self)
+        set_button_icon(self.dismiss_button, "close")
         self.dismiss_button.setObjectName("notification_dismiss")
         self.dismiss_button.clicked.connect(self.clear_notification)
 
