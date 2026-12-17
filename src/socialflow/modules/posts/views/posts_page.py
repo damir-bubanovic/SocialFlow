@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
+from socialflow.ui.icons import set_button_icon
 from socialflow.modules.posts.services.list_recent_publications import (
     ListRecentPublications,
 )
@@ -348,11 +349,15 @@ class PostsPage(QWidget):
         )
 
         self.new_post_button = QPushButton("New Post", self)
+        set_button_icon(self.new_post_button, "plus")
         self.new_post_button.clicked.connect(
             self.post_editor.new_post
         )
+
         self.retry_failed_button = QPushButton("Retry Failed", self)
+        set_button_icon(self.retry_failed_button, "retry")
         self.retry_failed_button.setEnabled(False)
+
         self.publish_status = PublishStatus(self)
 
     def _initialize_publishing_workflow(
@@ -411,7 +416,9 @@ class PostsPage(QWidget):
             build_failed_retry_request=(
                 lambda: self._publishing.build_failed_retry_request()
             ),
-            notify=lambda *args: self._publishing.notify(*args),
+            notify=lambda severity, title, message: (
+                self._publishing.notify(severity, title, message)
+            ),
             parent=self,
         )
 
@@ -471,8 +478,8 @@ class PostsPage(QWidget):
             is_remote_post_loading_shutting_down=(
                 lambda: self._remote_posts.is_shutting_down
             ),
-            notify_post_operation=(
-                lambda *args: self._notify_post_operation(*args)
+            notify_post_operation=lambda severity, title, message: (
+                self._notify_post_operation(severity, title, message)
             ),
             parent=self,
         )

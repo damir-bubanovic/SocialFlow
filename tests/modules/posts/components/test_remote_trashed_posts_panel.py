@@ -2,6 +2,10 @@ from datetime import datetime, timezone
 
 import pytest
 
+from PySide6.QtCore import QSize
+
+from socialflow.ui.icons import get_icon
+
 from socialflow.modules.posts.models.remote_post import RemotePost
 from socialflow.core.destination import (
     PublishingDestination,
@@ -287,3 +291,30 @@ def test_restoring_keeps_details_read_only_and_disables_actions(qtbot):
     assert panel.restore_button.isEnabled()
     assert panel.refresh_button.isEnabled()
     assert panel.posts_list.isEnabled()
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "text"),
+    (
+        ("refresh_button", "refresh", "Refresh Trash"),
+        ("restore_button", "restore", "Restore as Draft"),
+    ),
+)
+def test_remote_trashed_posts_panel_action_button_icons(
+    qtbot,
+    button_name: str,
+    icon_name: str,
+    text: str,
+) -> None:
+    panel = RemoteTrashedPostsPanel()
+    qtbot.addWidget(panel)
+
+    button = getattr(panel, button_name)
+    size = QSize(18, 18)
+
+    assert button.text() == text
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon(icon_name).pixmap(size).toImage()
+    )

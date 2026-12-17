@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from socialflow.modules.posts.components.image_selector import ImageSelector
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
+from socialflow.ui.icons import get_icon
 
 
 def create_test_image(
@@ -1255,3 +1256,70 @@ def test_image_selector_discards_stale_dialog_results(
     assert selector.isEnabled()
     assert selector.selected_images() == expected_images
     assert emitted_selections == expected_signals
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "text"),
+    (
+        ("select_button", "image-plus", "Add images"),
+        ("clear_button", "clear", "Clear images"),
+    ),
+)
+def test_image_selector_action_button_icons(
+    qtbot,
+    button_name: str,
+    icon_name: str,
+    text: str,
+) -> None:
+    selector = ImageSelector()
+    qtbot.addWidget(selector)
+
+    button = getattr(selector, button_name)
+    size = QSize(18, 18)
+
+    assert button.text() == text
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon(icon_name).pixmap(size).toImage()
+    )
+
+
+def test_image_selector_remove_button_icon(
+    qtbot,
+    monkeypatch,
+    tmp_path: Path,
+) -> None:
+    selector = ImageSelector()
+    qtbot.addWidget(selector)
+
+    image_path = tmp_path / "socialflow-icon-test.png"
+    create_test_image(image_path)
+
+    monkeypatch.setattr(
+        QFileDialog,
+        "getOpenFileNames",
+        lambda *args, **kwargs: ([str(image_path)], ""),
+    )
+
+    selector.select_button.click()
+
+    assert len(selector.selected_images()) == 1
+
+    remove_buttons = [
+        button
+        for button in selector.findChildren(QPushButton)
+        if button.text() == "Remove"
+    ]
+
+    assert len(remove_buttons) == 1
+
+    button = remove_buttons[0]
+    size = QSize(18, 18)
+
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon("close").pixmap(size).toImage()
+    )

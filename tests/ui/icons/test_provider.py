@@ -22,6 +22,14 @@ ICON_NAMES = (
     "accounts",
     "settings",
     "close",
+    "retry",
+    "folder-plus",
+    "images",
+    "tag",
+    "clear",
+    "image-plus",
+    "refresh",
+    "restore",
 )
 
 

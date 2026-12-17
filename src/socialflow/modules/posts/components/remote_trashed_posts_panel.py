@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from socialflow.modules.posts.models.remote_post import RemotePost
+from socialflow.ui.icons import set_button_icon
 
 
 class RemoteTrashedPostsPanel(QWidget):
@@ -35,10 +36,13 @@ class RemoteTrashedPostsPanel(QWidget):
         self.posts_list.setEnabled(False)
 
         self.refresh_button = QPushButton("Refresh Trash", self)
+        set_button_icon(self.refresh_button, "refresh")
+
         self.restore_button = QPushButton(
             "Restore as Draft",
             self,
         )
+        set_button_icon(self.restore_button, "restore")
 
         self.refresh_button.setEnabled(False)
         self.restore_button.setEnabled(False)

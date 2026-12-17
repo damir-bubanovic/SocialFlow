@@ -1,6 +1,11 @@
 """Basic structure and account selection tests for PostsPage."""
 
+import pytest
+
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QWidget
+
+from socialflow.ui.icons import get_icon
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
@@ -101,3 +106,30 @@ def test_posts_page_has_three_sub_tabs(qtbot) -> None:
     assert page.posts_tabs.widget(2) is page.trash_view
 
     assert page.posts_tabs.currentWidget() is page.create_post_view
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "text"),
+    (
+        ("new_post_button", "plus", "New Post"),
+        ("retry_failed_button", "retry", "Retry Failed"),
+    ),
+)
+def test_posts_page_action_button_icons(
+    qtbot,
+    button_name: str,
+    icon_name: str,
+    text: str,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    button = getattr(page, button_name)
+    size = QSize(18, 18)
+
+    assert button.text() == text
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon(icon_name).pixmap(size).toImage()
+    )

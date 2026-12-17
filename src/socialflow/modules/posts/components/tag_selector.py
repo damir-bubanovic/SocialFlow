@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from socialflow.modules.posts.models.tag import Tag
+from socialflow.ui.icons import set_button_icon
 
 
 class TagSelector(QWidget):
@@ -29,7 +30,10 @@ class TagSelector(QWidget):
         self.tag_input.setPlaceholderText("Enter a tag")
 
         self.add_button = QPushButton("Add tag", self)
+        set_button_icon(self.add_button, "tag")
+
         self.clear_button = QPushButton("Clear tags", self)
+        set_button_icon(self.clear_button, "clear")
 
         self.status_label = QLabel("No tags selected.", self)
         self.selected_tags_label = QLabel("", self)

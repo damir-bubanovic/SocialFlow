@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from socialflow.modules.posts.services.image_validator import ImageValidator
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
+from socialflow.ui.icons import set_button_icon
 
 
 class ImageSelector(QWidget):
@@ -29,7 +30,11 @@ class ImageSelector(QWidget):
         self._dialog_generation = 0
 
         self.select_button = QPushButton("Add images", self)
+        set_button_icon(self.select_button, "image-plus")
+
         self.clear_button = QPushButton("Clear images", self)
+        set_button_icon(self.clear_button, "clear")
+
         self.status_label = QLabel("No images selected.", self)
         self.error_label = QLabel("", self)
         self.error_label.setWordWrap(True)
@@ -278,6 +283,7 @@ class ImageSelector(QWidget):
                 preview.setPixmap(pixmap)
 
             remove_button = QPushButton("Remove", preview_container)
+            set_button_icon(remove_button, "close")
             remove_button.clicked.connect(
                 lambda checked=False, selected_image=image: self.remove_image(
                     selected_image

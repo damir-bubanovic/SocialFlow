@@ -1,4 +1,9 @@
+import pytest
+
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QCheckBox, QWidget
+
+from socialflow.ui.icons import get_icon
 
 from socialflow.modules.posts.models.tag import Tag
 from socialflow.modules.posts.components.tag_selector import TagSelector
@@ -348,4 +353,31 @@ def test_tag_selector_set_selected_tags_updates_display(
     assert (
         selector.selected_tags_label.text()
         == "Python, SocialFlow"
+    )
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "text"),
+    (
+        ("add_button", "tag", "Add tag"),
+        ("clear_button", "clear", "Clear tags"),
+    ),
+)
+def test_tag_selector_action_button_icons(
+    qtbot,
+    button_name: str,
+    icon_name: str,
+    text: str,
+) -> None:
+    selector = TagSelector()
+    qtbot.addWidget(selector)
+
+    button = getattr(selector, button_name)
+    size = QSize(18, 18)
+
+    assert button.text() == text
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon(icon_name).pixmap(size).toImage()
     )

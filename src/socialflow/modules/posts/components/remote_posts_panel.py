@@ -24,7 +24,7 @@ from socialflow.modules.posts.components.remote_category_selector import (
     RemoteCategorySelector,
 )
 from socialflow.modules.posts.models.remote_category import RemoteCategory
-
+from socialflow.ui.icons import set_button_icon
 
 
 _HTML_TAG_PATTERN = re.compile(
@@ -144,11 +144,14 @@ class RemotePostsPanel(QWidget):
             "Browse WordPress Media",
             self,
         )
+        set_button_icon(self.browse_media_button, "images")
         self.browse_media_button.setEnabled(False)
 
         self.save_button = QPushButton("Save changes", self)
+        set_button_icon(self.save_button, "save")
 
         self.trash_button = QPushButton("Move to Trash", self)
+        set_button_icon(self.trash_button, "trash")
         self.trash_button.setEnabled(False)
 
         self.content_editor.setPlaceholderText(

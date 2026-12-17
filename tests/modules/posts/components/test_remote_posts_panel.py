@@ -5,7 +5,9 @@ from socialflow.modules.posts.models.remote_post import RemotePost
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.posts.components.remote_posts_panel import RemotePostsPanel
 from socialflow.modules.posts.models.remote_tag import RemoteTag
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
+
+from socialflow.ui.icons import get_icon
 
 
 def test_panel_starts_empty(qtbot):
@@ -719,3 +721,31 @@ def test_category_changes_enable_save_when_editing_is_enabled(qtbot):
     panel._update_save_button()
 
     assert not panel.save_button.isEnabled()
+
+@pytest.mark.parametrize(
+    ("button_name", "icon_name", "text"),
+    (
+        ("browse_media_button", "images", "Browse WordPress Media"),
+        ("save_button", "save", "Save changes"),
+        ("trash_button", "trash", "Move to Trash"),
+    ),
+)
+def test_remote_posts_panel_action_button_icons(
+    qtbot,
+    button_name: str,
+    icon_name: str,
+    text: str,
+) -> None:
+    panel = RemotePostsPanel()
+    qtbot.addWidget(panel)
+
+    button = getattr(panel, button_name)
+    size = QSize(18, 18)
+
+    assert button.text() == text
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon(icon_name).pixmap(size).toImage()
+    )

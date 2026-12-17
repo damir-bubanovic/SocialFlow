@@ -39,6 +39,7 @@ from socialflow.modules.posts.components.tag_selector import TagSelector
 from socialflow.modules.posts.components.remote_category_selector import (
     RemoteCategorySelector,
 )
+from socialflow.ui.icons import set_button_icon
 
 
 class PostEditor(QWidget):
@@ -95,6 +96,7 @@ class PostEditor(QWidget):
             "Add category...",
             self,
         )
+        set_button_icon(self.add_category_button, "folder-plus")
         self.add_category_button.setEnabled(False)
         self.add_category_button.setToolTip(
             "WordPress category loading and creation "

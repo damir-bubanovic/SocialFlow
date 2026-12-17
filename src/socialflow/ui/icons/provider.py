@@ -18,6 +18,14 @@ _ICON_NAMES: dict[str, str] = {
     "accounts": "fa6s.users",
     "settings": "fa6s.gear",
     "close": "fa6s.xmark",
+    "retry": "fa6s.rotate-right",
+    "folder-plus": "fa6s.folder-plus",
+    "images": "fa6s.images",
+    "tag": "fa6s.tag",
+    "clear": "fa6s.eraser",
+    "image-plus": "fa6s.file-image",
+    "refresh": "fa6s.arrows-rotate",
+    "restore": "fa6s.trash-arrow-up",
 }
 
 

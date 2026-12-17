@@ -1,6 +1,9 @@
 """PostEditor basic tests."""
 
+from PySide6.QtCore import QSize
 from PySide6.QtWidgets import QPlainTextEdit, QWidget
+
+from socialflow.ui.icons import get_icon
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
@@ -247,3 +250,18 @@ def test_publish_request_is_blocked_during_publishing(
     editor._request_publish()
 
     assert len(requests) == 1
+
+def test_post_editor_add_category_button_icon(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    button = editor.add_category_button
+    size = QSize(18, 18)
+
+    assert button.text() == "Add category..."
+    assert button.iconSize() == size
+    assert not button.icon().isNull()
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon("folder-plus").pixmap(size).toImage()
+    )
