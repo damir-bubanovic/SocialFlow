@@ -2,6 +2,7 @@
 """Reusable notification display for SocialFlow."""
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -53,7 +54,6 @@ class NotificationWidget(QFrame):
         self.message_label.setWordWrap(True)
 
         self.dismiss_button = QPushButton("Dismiss", self)
-        set_button_icon(self.dismiss_button, "close")
         self.dismiss_button.setObjectName("notification_dismiss")
         self.dismiss_button.clicked.connect(self.clear_notification)
 
@@ -92,6 +92,12 @@ class NotificationWidget(QFrame):
             notification.severity
         ]
 
+        set_button_icon(
+            self.dismiss_button,
+            "close",
+            color=QColor(foreground),
+        )
+
         self.setStyleSheet(
             f"""
             QFrame#notification_widget {{
@@ -128,4 +134,5 @@ class NotificationWidget(QFrame):
         self.title_label.clear()
         self.message_label.clear()
         self.setStyleSheet("")
+        set_button_icon(self.dismiss_button, "close")
         self.hide()

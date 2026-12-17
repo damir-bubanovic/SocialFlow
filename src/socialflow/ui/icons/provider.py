@@ -1,7 +1,7 @@
 """Centralized icon provider for the SocialFlow interface."""
 
 import qtawesome as qta
-from PySide6.QtGui import QIcon, QPalette
+from PySide6.QtGui import QColor, QIcon, QPalette
 from PySide6.QtWidgets import QApplication
 
 
@@ -26,17 +26,26 @@ _ICON_NAMES: dict[str, str] = {
     "image-plus": "fa6s.file-image",
     "refresh": "fa6s.arrows-rotate",
     "restore": "fa6s.trash-arrow-up",
+    "publish": "fa6s.paper-plane",
 }
 
 
-def get_icon(name: str) -> QIcon:
-    """Return a scalable icon using the current application palette."""
+def get_icon(
+    name: str,
+    *,
+    color: QColor | None = None,
+) -> QIcon:
+    """Return a scalable icon using an explicit or palette color."""
     if name not in _ICON_NAMES:
         raise ValueError(f"Unknown icon: {name}")
 
-    color = QApplication.palette().color(
-        QPalette.ColorRole.ButtonText
-    )
+    if color is None:
+        color = QApplication.palette().color(
+            QPalette.ColorRole.ButtonText
+        )
+
+    if not color.isValid():
+        raise ValueError("Icon color must be valid")
 
     return qta.icon(
         _ICON_NAMES[name],

@@ -30,6 +30,7 @@ ICON_NAMES = (
     "image-plus",
     "refresh",
     "restore",
+    "publish",
 )
 
 
@@ -131,3 +132,38 @@ def test_eye_icons_are_visually_distinct():
     eye_off = get_icon("eye-off").pixmap(size).toImage()
 
     assert eye != eye_off
+
+@pytest.mark.parametrize(
+    "color_name",
+    ("#166534", "#991b1b", "#92400e", "#1e40af", "#374151"),
+)
+def test_get_icon_uses_explicit_color(color_name: str) -> None:
+    color = QColor(color_name)
+    icon = get_icon("close", color=color)
+
+    image = icon.pixmap(32, 32).toImage()
+
+    opaque_colors = {
+        image.pixelColor(x, y).name()
+        for x in range(image.width())
+        for y in range(image.height())
+        if image.pixelColor(x, y).alpha() == 255
+    }
+
+    assert opaque_colors == {color.name()}
+
+
+def test_get_icon_rejects_invalid_color() -> None:
+    with pytest.raises(ValueError, match="Icon color must be valid"):
+        get_icon("close", color=QColor())
+
+@pytest.mark.parametrize("name", ICON_NAMES)
+def test_icon_supports_disabled_state(name: str) -> None:
+    icon = get_icon(name)
+
+    normal = icon.pixmap(32, 32, QIcon.Mode.Normal)
+    disabled = icon.pixmap(32, 32, QIcon.Mode.Disabled)
+
+    assert not normal.isNull()
+    assert not disabled.isNull()
+    assert normal.toImage() != disabled.toImage()

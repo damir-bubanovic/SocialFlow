@@ -1,5 +1,6 @@
 import pytest
 from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QColor
 
 from socialflow.application.notifications.notification import (
     Notification,
@@ -118,12 +119,19 @@ def test_dismiss_button_clears_notification(qtbot) -> None:
     assert widget.isHidden()
 
 @pytest.mark.parametrize(
-    "severity",
-    list(NotificationSeverity),
+    ("severity", "foreground"),
+    (
+        (NotificationSeverity.SUCCESS, "#166534"),
+        (NotificationSeverity.ERROR, "#991b1b"),
+        (NotificationSeverity.WARNING, "#92400e"),
+        (NotificationSeverity.INFO, "#1e40af"),
+        (NotificationSeverity.PROGRESS, "#374151"),
+    ),
 )
 def test_dismiss_button_uses_expected_icon(
     qtbot,
     severity: NotificationSeverity,
+    foreground: str,
 ) -> None:
     widget = NotificationWidget()
     qtbot.addWidget(widget)
@@ -132,11 +140,59 @@ def test_dismiss_button_uses_expected_icon(
 
     button = widget.dismiss_button
     expected_size = QSize(18, 18)
+    expected_icon = get_icon(
+        "close",
+        color=QColor(foreground),
+    )
 
     assert button.text() == "Dismiss"
     assert button.iconSize() == expected_size
     assert not button.icon().isNull()
     assert (
         button.icon().pixmap(expected_size).toImage()
-        == get_icon("close").pixmap(expected_size).toImage()
+        == expected_icon.pixmap(expected_size).toImage()
+    )
+
+def test_dismiss_icon_updates_when_severity_changes(qtbot) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    size = QSize(18, 18)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.SUCCESS)
+    )
+    success_image = widget.dismiss_button.icon().pixmap(size).toImage()
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.ERROR)
+    )
+    error_image = widget.dismiss_button.icon().pixmap(size).toImage()
+
+    assert success_image != error_image
+    assert (
+        error_image
+        == get_icon(
+            "close",
+            color=QColor("#991b1b"),
+        ).pixmap(size).toImage()
+    )
+
+
+def test_clear_notification_restores_default_icon(qtbot) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.ERROR)
+    )
+    widget.clear_notification()
+
+    size = QSize(18, 18)
+
+    assert widget.notification is None
+    assert widget.isHidden()
+    assert (
+        widget.dismiss_button.icon().pixmap(size).toImage()
+        == get_icon("close").pixmap(size).toImage()
     )

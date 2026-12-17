@@ -2,9 +2,10 @@
 
 import pytest
 from PySide6.QtCore import QSize
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import QPushButton
 
-from socialflow.ui.icons import set_button_icon
+from socialflow.ui.icons import get_icon, set_button_icon
 
 
 def test_set_button_icon(qtbot):
@@ -68,3 +69,29 @@ def test_set_button_icon_preserves_tooltip(qtbot):
     set_button_icon(button, "save")
 
     assert button.toolTip() == "Save account changes"
+
+def test_set_button_icon_uses_explicit_color(qtbot):
+    button = QPushButton("Dismiss")
+    qtbot.addWidget(button)
+
+    color = QColor("#166534")
+    size = QSize(18, 18)
+
+    set_button_icon(button, "close", color=color)
+
+    assert button.text() == "Dismiss"
+    assert button.iconSize() == size
+    assert (
+        button.icon().pixmap(size).toImage()
+        == get_icon("close", color=color).pixmap(size).toImage()
+    )
+
+
+def test_set_button_icon_rejects_invalid_color(qtbot):
+    button = QPushButton()
+    qtbot.addWidget(button)
+
+    with pytest.raises(ValueError, match="Icon color must be valid"):
+        set_button_icon(button, "close", color=QColor())
+
+    assert button.icon().isNull()
