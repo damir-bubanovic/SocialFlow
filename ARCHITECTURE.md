@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
+> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1795,7 +1795,7 @@ The three size measurements above were checked against the archive. Comprehensiv
 
 ---
 
-## 51. December 16, 2026 — Refactored architecture
+## 51. December 16, 2026 — Refactored architecture (Historical — superseded by December 17)
 
 ### Verified checkpoint
 
@@ -1878,3 +1878,50 @@ Larger total source and test line counts are expected from explicit boundaries, 
 - Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
 - Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
 - Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.
+
+------------------------------------------------------------------------
+
+## 52. December 17, 2026 — Shared icon and reusable widget architecture
+
+### Verified checkpoint
+
+- Code: `ae984d2d7b062a39c1f88183e72843dd3788134e` (`feat(ui): finalize publish icons and notification color handling`).
+- Branch: `refactor/code-maintainability`. Developer-reported push advanced origin from Documentation 024 (`82e25bc`) to `ae984d2`; subsequent fetch, status and full SHA comparisons confirmed a clean working tree and matching local/remote HEAD. This documentation revision is not yet committed or pushed.
+- Latest offline regression: **8,521 passed in 19.50s**, versus 8,103 at the pre-UI refactoring checkpoint (+418 collected cases, including parametrization). All seven final Linux desktop visual checks were developer-confirmed.
+- Source evidence: the December 17 archive `SocialFlow_Python Pycharm(2).zip` (1,086,109 bytes; 794 entries; CRC clean) contains 787 Python files: 353 under `src/` and 434 under `tests/`, including 391 `test_*.py` files (390 outside the local live-test tree). It includes six root Markdown documents and `pyproject.toml`. Archive counts are filesystem inventory, not verified Git tracking counts.
+- This update reviews the supplied source and developer-reported terminal/GUI results; it does not rerun tests, independently query GitHub, perform a live publication, or certify Windows/release packaging.
+
+### Reusable presentation infrastructure
+
+All paths are relative to `src/socialflow/`.
+
+| Boundary | Responsibility |
+|---|---|
+| `ui/icons/provider.py` | Owns the sole semantic-name-to-QtAwesome mapping (21 entries), default `QApplication.palette().color(QPalette.ColorRole.ButtonText)` at creation, optional explicit valid `QColor`, and 0.75 glyph scale. Unknown names/invalid colors raise `ValueError`. |
+| `ui/icons/button.py` | `set_button_icon(button, name, size=18, *, color=None)` for `QAbstractButton`; validates positive logical size and applies icon and `QSize` without changing labels, enablement or signals. |
+| `ui/icons/__init__.py` | Public `get_icon(name, *, color=None)` and `set_button_icon(...)` imports; other views do not need QtAwesome identifiers or imports. |
+| `ui/widgets/password_visibility_button.py` | Reusable `QPushButton` for one `QLineEdit`: 32-pixel width, 16 × 16 logical icon, no button text, not a default action; masked by default, crossed eye for hidden and open eye for visible; action tooltip/accessibility name, explicit reset. |
+| `ui/widgets/centered_icon_tab_bar.py` | `CenteredIconTabBar(QTabBar)` paints native tab shapes and a centered icon/label group using explicit rectangles and six-pixel spacing. Selected tab painted last; disabled icon mode respected; text-only tabs use native label drawing. Native tab selection, indices and signals retained. |
+| `ui/widgets/__init__.py` | Public exports for both reusable widgets. |
+| `ui/navigation.py` | Three existing primary tab identities and indices; 18 × 18 icons for Posts, Accounts, Settings. No change to page routing. |
+| `ui/notification_widget.py` | Retains five severity-specific text/background/border styles; Dismiss icon matches foreground via `QColor`, resets to palette default on clear. |
+
+Feature-specific widgets remain inside their feature modules; no provider, persistence or network dependencies belong in shared UI widgets. Keep the existing feature-first and coordinator architecture intact.
+
+QtAwesome 1.4.2 is a direct runtime dependency pinned in `pyproject.toml`; QtPy is transitive (2.4.3 observed in the development environment). The initial manually drawn SVG paths and explicit pixmap/device-pixel-ratio rendering were replaced because visual clipping and maintenance were concerns. Keep one provider and one button helper instead of duplicated icon paths/rendering logic; do not add a new theme subsystem merely to refresh icons.
+
+### Integration map
+
+- Accounts: `account_form.py` (Discover Pages, Create account, reusable WordPress password toggle), `accounts_page/layout.py` (New account; redundant plus text removed), `accounts_page/page.py` (Save changes, Remove account, Verify connection). Reset visibility when loading/clearing an account and when leaving the WordPress platform. Loading and clearing continue to clear the application-password field; platform switch remasks it, not necessarily clears it. Facebook and Instagram token fields remain masked as before; no new token toggle is claimed.
+- Posts: `posts_page.py` (New Post, Retry Failed), `post_editor.py` (Add category), `remote_posts_panel.py` (Browse WordPress Media, Save changes, Move to Trash), `tag_selector.py` (Add tag, Clear tags), `image_selector.py` (Add images, Clear images, dynamic Remove), `remote_trashed_posts_panel.py` (Refresh Trash, Restore as Draft), and `publish_button.py` (paper-plane Publish). Existing workflow enablement, labels, signals and provider behavior are preserved. Posts sub-tabs are not converted to the centered primary tab widget.
+- Tests mirror `ui/icons/` and `ui/widgets/`; integration checks are in existing Accounts, Posts, navigation and notification test modules. Provider cases share one `ICON_NAMES` tuple and check render sizes 16/18/24/32, alpha content, margins, palette/explicit colors, errors and disabled mode. Widget tests cover toggling/reset, text preservation, accessible names, icon identity, independent controls, native selection, keyboard navigation, disabled tabs and basic rendering. Pixel margin tests do not establish full native-style/DPI/focus behavior on every OS.
+
+### Live readiness and remaining limits
+
+- Linux Mint desktop startup via `python -m socialflow` succeeded and the final icon GUI checks passed. The developer reported that the WordPress test site and admin login were accessible, and WordPress connection feedback was observed earlier in the app. Facebook and Instagram browser sessions were available. Browser login alone does not establish app credentials, required permissions, or destination identity; no current end-to-end remote publishing result is claimed.
+- LT-1 has partial current evidence (startup and visual UI checks). Finish the remaining read-only startup/log, account/history/image and clean shutdown checks as needed on the synchronized checkpoint; then proceed to LT-2 account verification. Do not repeat completed refactoring or icon work.
+- The reported WordPress tag retrieval failure remains unresolved. Empty catalog handling of `X-WP-TotalPages: 0` is an unconfirmed hypothesis; reproduce with sanitized diagnostics before changing code.
+- The Settings tab has an icon but there is no dedicated Settings page. `MainContent._show_selected_page` handles Posts and Accounts only, so selecting Settings does not switch to a new page.
+- Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
+- No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
+- The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.

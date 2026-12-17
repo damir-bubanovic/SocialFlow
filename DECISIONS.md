@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
+> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2280,7 +2280,7 @@ Commit identifiers are from prior developer reports and conversation handoff; th
 
 ---
 
-## December 16, 2026 — Refactoring decisions and integration gate
+## December 16, 2026 — Refactoring decisions and integration gate (Historical — superseded by December 17)
 
 ### Verified checkpoint
 
@@ -2334,3 +2334,47 @@ Recommended next sequence: finish documentation commit/push, perform controlled 
 - Instagram account creation and live publication remain pending. The implemented runtime uses a Facebook-backed single-image workflow; no standalone upload/hosting, carousel, video, Instagram tag publishing or additional hosting backend is approved. A successful Facebook publication is not rolled back because Instagram fails. Never automatically retry an unconfirmed final publication.
 - Live WordPress, Facebook and Instagram permissions, API acceptance and destination behavior still require verification. Windows validation and packaging remain pending.
 - Scoped security review is not a security guarantee. Concurrent hostile filesystem changes, ancestor symlinks, legacy permissions, Windows ACLs, cross-process locking, directory fsync and durable remote reconciliation remain limits or deferred topics.
+
+------------------------------------------------------------------------
+
+## December 17, 2026 — UI icon decisions and live verification handoff
+
+### Verified checkpoint
+
+- Code: `ae984d2d7b062a39c1f88183e72843dd3788134e` (`feat(ui): finalize publish icons and notification color handling`).
+- Branch: `refactor/code-maintainability`. Developer-reported push advanced origin from Documentation 024 (`82e25bc`) to `ae984d2`; subsequent fetch, status and full SHA comparisons confirmed a clean working tree and matching local/remote HEAD. This documentation revision is not yet committed or pushed.
+- Latest offline regression: **8,521 passed in 19.50s**, versus 8,103 at the pre-UI refactoring checkpoint (+418 collected cases, including parametrization). All seven final Linux desktop visual checks were developer-confirmed.
+- Source evidence: the December 17 archive `SocialFlow_Python Pycharm(2).zip` (1,086,109 bytes; 794 entries; CRC clean) contains 787 Python files: 353 under `src/` and 434 under `tests/`, including 391 `test_*.py` files (390 outside the local live-test tree). It includes six root Markdown documents and `pyproject.toml`. Archive counts are filesystem inventory, not verified Git tracking counts.
+- This update reviews the supplied source and developer-reported terminal/GUI results; it does not rerun tests, independently query GitHub, perform a live publication, or certify Windows/release packaging.
+
+### ADR-096 — Use a centralized QtAwesome icon library
+
+**Accepted.** An initial custom SVG provider passed basic tests but showed clipped icons in the desktop GUI. Adopt the approved QtAwesome 1.4.2 dependency rather than maintain individual SVG paths and manual HiDPI rendering. Keep semantic names behind `socialflow.ui.icons.get_icon`; action views use `set_button_icon`. Standard action icons are 18 logical pixels, compact password icons 16; provider scale factor is 0.75. Color defaults to the current application's ButtonText at creation; accept validated explicit QColor for exceptional surfaces. Preserve native QtAwesome disabled rendering rather than implement a separate engine. Benefits: consistent library, fewer rendering paths, testable API. Costs: extra runtime/transitive dependency and future packaging/font-license notice verification.
+
+### ADR-097 — Organize shared presentation primitives into small packages
+
+**Accepted.** Use `ui/icons/` for icon definitions/provider and button configuration and `ui/widgets/` for interactive reusable controls. Mirror the structure under `tests/ui/`; public package imports decouple feature views from internal files. Do not move feature-specific business logic into shared presentation code or add abstractions without a current need. Reuse shared helpers, retain visible action labels and signals, avoid redundant icon-plus-text symbols. Regression tests should verify actual rendered icon identity/size and label, not only non-nullness.
+
+### ADR-098 — Use state-based password visibility and centered primary tab groups
+
+**Accepted.** The icon reflects current state (crossed eye hidden, open eye visible), while tooltip/accessibility name describes the next action. Reusable Qt button owns masking, state and reset; account form owns when credentials are cleared and when visibility is reset. Preserve keyboard accessibility and non-default-button behavior.
+
+Native expanded QTabBar separated icon and label; stylesheet text-align and constrained native-label attempts did not meet visual acceptance. Use a focused `CenteredIconTabBar` subclass retaining native tab shapes and interaction but drawing icon and label as an explicitly centered group. Preserve existing indices and signals; test selection and rendering. GUI acceptance on Linux is not proof of all style, focus, RTL, scroll, narrow-width, or Windows/DPI cases. Do not use this custom renderer indiscriminately for unrelated tab types without validating them.
+
+### ADR-099 — Match severity colors; defer dynamic theme management
+
+**Accepted.** Keep notification severity foreground/background/border ownership with NotificationWidget and pass the foreground through the common icon helper; restore default when cleared. QtAwesome disabled mode follows the tested application palette (black enabled vs gray disabled); all 21 semantic icon cases distinguish normal/disabled images. Palette diagnostics showed existing explicit/default-rendered icons do not update automatically when the app palette changes, while newly requested palette-based icons use the new color. Explicit severity colors remain intentional. Native QtAwesome calls without explicit color did not solve runtime refresh in the tested setup. No existing theme manager, so defer registry/custom engine/global theme changes until dedicated theme management is approved; restarting can recreate icons with the detected palette. A fixed color override is not a global contrast guarantee.
+
+### ADR-100 — Close tested UI feature without bypassing live and release gates
+
+**Accepted.** Developer approved the icon scope, verified the GUI and ran the full offline suite. Commit meaningful complete features or architectural changes, not each small successful test step. Code was pushed and synchronized before the requested Documentation 025 update. Do not re-open completed UI/refactoring phases absent a confirmed defect; continue controlled live verification after reviewing/synchronizing documentation. Keep AGENTS.md and live-test files local-only. No automatic main merge, new provider scope, live write or retry of unconfirmed outcome follows from the visual feature approval.
+
+### Live readiness and remaining limits
+
+- Linux Mint desktop startup via `python -m socialflow` succeeded and the final icon GUI checks passed. The developer reported that the WordPress test site and admin login were accessible, and WordPress connection feedback was observed earlier in the app. Facebook and Instagram browser sessions were available. Browser login alone does not establish app credentials, required permissions, or destination identity; no current end-to-end remote publishing result is claimed.
+- LT-1 has partial current evidence (startup and visual UI checks). Finish the remaining read-only startup/log, account/history/image and clean shutdown checks as needed on the synchronized checkpoint; then proceed to LT-2 account verification. Do not repeat completed refactoring or icon work.
+- The reported WordPress tag retrieval failure remains unresolved. Empty catalog handling of `X-WP-TotalPages: 0` is an unconfirmed hypothesis; reproduce with sanitized diagnostics before changing code.
+- The Settings tab has an icon but there is no dedicated Settings page. `MainContent._show_selected_page` handles Posts and Accounts only, so selecting Settings does not switch to a new page.
+- Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
+- No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
+- The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.

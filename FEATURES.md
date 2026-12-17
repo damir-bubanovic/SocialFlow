@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
+> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -850,7 +850,7 @@ The order and extraction boundaries may change after audit. File length is an in
 
 ---
 
-## 51. December 16, 2026 — Current feature readiness and live gates
+## 51. December 16, 2026 — Current feature readiness and live gates (Historical — superseded by December 17)
 
 ### Verified checkpoint
 
@@ -901,3 +901,68 @@ No feature expansion was required to close the refactoring. Release signoff rema
 | LT-8 | Reproduce and fix confirmed issues incrementally, add regression tests, run bounded full offline regression, record live outcomes and request integration approval. |
 
 Start with read-only checks and designated test destinations. Never print tokens, application passwords, signed media URLs or raw sensitive responses. Obtain explicit developer approval before creating remote content or performing destructive actions; verify remote state before retrying uncertain requests. No live result is claimed by this plan.
+
+------------------------------------------------------------------------
+
+## 52. December 17, 2026 — Visual feature completion and live readiness
+
+### Verified checkpoint
+
+- Code: `ae984d2d7b062a39c1f88183e72843dd3788134e` (`feat(ui): finalize publish icons and notification color handling`).
+- Branch: `refactor/code-maintainability`. Developer-reported push advanced origin from Documentation 024 (`82e25bc`) to `ae984d2`; subsequent fetch, status and full SHA comparisons confirmed a clean working tree and matching local/remote HEAD. This documentation revision is not yet committed or pushed.
+- Latest offline regression: **8,521 passed in 19.50s**, versus 8,103 at the pre-UI refactoring checkpoint (+418 collected cases, including parametrization). All seven final Linux desktop visual checks were developer-confirmed.
+- Source evidence: the December 17 archive `SocialFlow_Python Pycharm(2).zip` (1,086,109 bytes; 794 entries; CRC clean) contains 787 Python files: 353 under `src/` and 434 under `tests/`, including 391 `test_*.py` files (390 outside the local live-test tree). It includes six root Markdown documents and `pyproject.toml`. Archive counts are filesystem inventory, not verified Git tracking counts.
+- This update reviews the supplied source and developer-reported terminal/GUI results; it does not rerun tests, independently query GitHub, perform a live publication, or certify Windows/release packaging.
+
+### Completed icon feature — scope and acceptance
+
+| Area | Completed visual behavior |
+|---|---|
+| Sensitive credentials | WordPress application-password field has a compact icon-only visibility toggle: crossed eye when masked, open eye when visible. Initially masked; tooltip names the action; loading/clearing or leaving WordPress resets visibility. |
+| Accounts | Discover Pages, Create account, New account, Save changes, Remove account, Verify connection use icon + existing label (redundant textual plus removed). |
+| Primary navigation | Posts, Accounts, Settings have icons immediately left of their labels, centered as groups in expanded tabs; existing selection behavior retained. Settings is still a placeholder, not a new feature page. |
+| Posts composer | New Post, Retry Failed, Add category, Add tag, Clear tags, Add images, Clear images, dynamically created Remove, and Publish use action icons with labels. |
+| Remote WordPress posts | Browse WordPress Media, Save changes, Move to Trash have labeled action icons. |
+| WordPress Trash | Refresh Trash and Restore as Draft have labeled action icons. |
+| Notifications | Dismiss uses an X icon and label, colored to match each of the five notification severities. |
+| Disabled controls | QtAwesome normal/disabled rendering is distinguished in the tested palette and tested for all 21 semantic icons. |
+
+The scope contains six Accounts action buttons, 14 Posts action button roles (13 plus Publish), three primary navigation tabs, the WordPress password visibility button and notification Dismiss. These are visual enhancements, not changes to external API publishing behavior. Existing Facebook and Instagram credential fields do not gain new toggles in this phase.
+
+### UI initiative — completed implementation
+
+| Phase | Result | Reported full-suite checkpoint |
+|---|---|---:|
+| UI-1 / UI-1A / UI-1B | Central icon infrastructure, mirrored icon/widget packages and tests; initial SVG prototype later replaced | — |
+| UI-2 | QtAwesome migration; reusable WordPress password visibility button, state icons and regression tests | 8,150 |
+| UI-3 | Shared action-button helper; six Accounts control icons with exact label/icon/size tests | 8,257 |
+| UI-4 | Centered primary navigation tabs and notification Dismiss icon, provider test consolidation, native selection/keyboard tests | 8,341 |
+| UI-5 | 13 Posts action controls, including dynamically created image Remove buttons, with integration tests | 8,474 |
+| UI-6 | Publish icon, severity-aware Dismiss icon, disabled-state tests, palette diagnostics and seven GUI checks | 8,521 |
+
+The UI initiative is closed as a visual feature. Runtime theme refresh was intentionally deferred after the palette diagnostic; no dedicated Settings implementation or new published content is part of this milestone.
+
+### Live readiness and remaining limits
+
+- Linux Mint desktop startup via `python -m socialflow` succeeded and the final icon GUI checks passed. The developer reported that the WordPress test site and admin login were accessible, and WordPress connection feedback was observed earlier in the app. Facebook and Instagram browser sessions were available. Browser login alone does not establish app credentials, required permissions, or destination identity; no current end-to-end remote publishing result is claimed.
+- LT-1 has partial current evidence (startup and visual UI checks). Finish the remaining read-only startup/log, account/history/image and clean shutdown checks as needed on the synchronized checkpoint; then proceed to LT-2 account verification. Do not repeat completed refactoring or icon work.
+- The reported WordPress tag retrieval failure remains unresolved. Empty catalog handling of `X-WP-TotalPages: 0` is an unconfirmed hypothesis; reproduce with sanitized diagnostics before changing code.
+- The Settings tab has an icon but there is no dedicated Settings page. `MainContent._show_selected_page` handles Posts and Accounts only, so selecting Settings does not switch to a new page.
+- Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
+- No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
+- The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
+
+### Controlled live verification — resume sequence
+
+| Checkpoint | Scope |
+|---|---|
+| LT-1 | Complete remaining Linux desktop smoke checks: startup diagnostics, navigation, account/history display, image previews, safe shutdown; startup and icon appearance already reported green. |
+| LT-2 | Read-only verification of WordPress and Facebook accounts; configure and verify the intended Instagram professional account and permissions using the UI/keyring. |
+| LT-3 | WordPress posts/tags/categories/media and Trash retrieval; reproduce tag issue; after approval, designated test post, metadata, edit, trash and restore. |
+| LT-4 | Facebook Page identity and permissions; after approval, text/single-image/2–10-image album publication; inspect destination and receipts. |
+| LT-5 | Facebook-assisted Instagram: single image and exactly one Facebook account with Instagram; verify receipt, hosted media availability and outcome at both destinations. |
+| LT-6 | Multi-account outcomes and recovery; verify partial success, dependency-aware retry and safe uncertain-outcome handling without duplicates. |
+| LT-7 | Local history, image ownership/cleanup, credential persistence, restart and safe shutdown; inspect sanitized logs. |
+| LT-8 | Fix confirmed issues incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
+
+Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.

@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
+> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -135,7 +135,7 @@ the project root:
 python -m pip install -e ".[dev]"
 ```
 
-The current runtime dependencies are PySide6, Pillow, and keyring. The current
+The current runtime dependencies are PySide6, Pillow, keyring, and QtAwesome (pinned to 1.4.2 in pyproject.toml; QtPy is transitive). The current
 development dependencies are pytest and pytest-qt. JSON account persistence
 uses Python's standard library and therefore adds no additional runtime
 dependency.
@@ -150,6 +150,7 @@ requires them.
 Current technologies:
 
 -   PySide6 / Qt 6 --- desktop user interface
+-   QtAwesome 1.4.2 --- centralized icon rendering (QtPy transitive)
 -   Pillow --- image processing
 -   keyring --- OS-backed WordPress application-password storage
 -   Python `urllib.request` --- WordPress HTTPS verification (standard library)
@@ -1546,7 +1547,7 @@ Commit identifiers are from prior developer reports and conversation handoff; th
 
 ---
 
-## 44. December 16, 2026 — Current development and verification handoff
+## 44. December 16, 2026 — Current development and verification handoff (Historical — superseded by December 17)
 
 ### Verified checkpoint
 
@@ -1668,3 +1669,130 @@ The developer's remote ancestry audit found every fetched remote branch incorpor
 No remote branch was reported outside that ancestry. There is no need to merge each feature branch individually. The earlier local Facebook alignment branch is represented in main's merge history. Main has not yet been advanced. Keep old branches until integration and verification are complete. Update and push the five public Markdown files to the existing refactor branch first; keep `AGENTS.md` and `tests/wordpress_live_test/` local-only. Re-fetch and recheck ancestry before a developer-approved integration into main. Prefer a fast-forward or normal reviewed merge when history permits; no force push, branch deletion or automatic merge.
 
 Recommended next sequence: finish documentation commit/push, perform controlled live verification on the synchronized refactor branch, fix and regress any confirmed defects, obtain explicit integration approval, then merge and validate main. If the developer elects to integrate first, that is a separate explicit decision; main must not be described as live-verified until the live gates pass.
+
+------------------------------------------------------------------------
+
+## 45. December 17, 2026 — UI feature closure and development handoff
+
+### Verified checkpoint
+
+- Code: `ae984d2d7b062a39c1f88183e72843dd3788134e` (`feat(ui): finalize publish icons and notification color handling`).
+- Branch: `refactor/code-maintainability`. Developer-reported push advanced origin from Documentation 024 (`82e25bc`) to `ae984d2`; subsequent fetch, status and full SHA comparisons confirmed a clean working tree and matching local/remote HEAD. This documentation revision is not yet committed or pushed.
+- Latest offline regression: **8,521 passed in 19.50s**, versus 8,103 at the pre-UI refactoring checkpoint (+418 collected cases, including parametrization). All seven final Linux desktop visual checks were developer-confirmed.
+- Source evidence: the December 17 archive `SocialFlow_Python Pycharm(2).zip` (1,086,109 bytes; 794 entries; CRC clean) contains 787 Python files: 353 under `src/` and 434 under `tests/`, including 391 `test_*.py` files (390 outside the local live-test tree). It includes six root Markdown documents and `pyproject.toml`. Archive counts are filesystem inventory, not verified Git tracking counts.
+- This update reviews the supplied source and developer-reported terminal/GUI results; it does not rerun tests, independently query GitHub, perform a live publication, or certify Windows/release packaging.
+
+### UI initiative — completed implementation
+
+| Phase | Result | Reported full-suite checkpoint |
+|---|---|---:|
+| UI-1 / UI-1A / UI-1B | Central icon infrastructure, mirrored icon/widget packages and tests; initial SVG prototype later replaced | — |
+| UI-2 | QtAwesome migration; reusable WordPress password visibility button, state icons and regression tests | 8,150 |
+| UI-3 | Shared action-button helper; six Accounts control icons with exact label/icon/size tests | 8,257 |
+| UI-4 | Centered primary navigation tabs and notification Dismiss icon, provider test consolidation, native selection/keyboard tests | 8,341 |
+| UI-5 | 13 Posts action controls, including dynamically created image Remove buttons, with integration tests | 8,474 |
+| UI-6 | Publish icon, severity-aware Dismiss icon, disabled-state tests, palette diagnostics and seven GUI checks | 8,521 |
+
+The UI initiative is closed as a visual feature. Runtime theme refresh was intentionally deferred after the palette diagnostic; no dedicated Settings implementation or new published content is part of this milestone.
+
+### Code commit history — synchronized before Documentation 025
+
+| Commit | Purpose |
+|---|---|
+| `45784cf` | Initial reusable SVG icon provider and tests |
+| `c7e8c93` | Organize icons/widgets into packages |
+| `88b0908` | Reusable password visibility button and tests |
+| `716d60a` | Adopt QtAwesome and integrate WordPress password visibility |
+| `c124b92` | Reusable action button icons and Accounts integration |
+| `b707ad7` | Centered navigation icons and notification action icon |
+| `86d3f00` | Posts action icon integration and tests |
+| `ae984d2` | Publish icon and notification foreground colors; disabled-state coverage |
+
+The developer pushed these eight code commits before requesting Documentation 025. The previous Documentation 024 commit is `82e25bc`. The branch is synchronized at the code checkpoint; main was not merged by this operation. The last documented main commit (`d1d9150`) and ancestry audit are historical; re-fetch before integration.
+
+### Environment and commands
+
+Linux Mint, PyCharm, Python 3.12.3 and the project-local `.venv` remain the development environment. The tracked runtime dependencies are Pillow, PySide6, keyring and `QtAwesome==1.4.2`. QtPy 2.4.3 was installed transitively; do not declare a separate direct dependency unless needed. The developer reported `python -m pip check` clean after installation.
+
+From the repository root:
+
+```bash
+source .venv/bin/activate
+python -m pip install -e ".[dev]"
+python -m pip check
+unset QT_QPA_PLATFORM
+python -m socialflow
+```
+
+Use `python -m pytest` (not bare `pytest`); the latter produced `ModuleNotFoundError: No module named 'tests'` during UI collection, resolved by invoking the module from the root. QtAwesome's optional `qta-browser` is available for exploring icon identifiers; production references remain centralized in the provider.
+
+Targeted icon and widget regression:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short tests/ui/icons/ tests/ui/widgets/ tests/ui/test_navigation.py tests/ui/test_notification_widget.py
+```
+
+Feature regression:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short tests/ui/ tests/modules/accounts/ tests/modules/posts/
+```
+
+Full offline checkpoint (explicitly exclude local live tests):
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
+```
+
+Expected current baseline: 8,521 passing cases. If a run stalls, use the bounded diagnostic procedure in Section 44; timeouts are not passes. The reported December 17 full suite used `QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short`; the supplied pytest configuration excludes the live-test directory via `norecursedirs`.
+
+Latest targeted evidence: UI-5 button icons 13 passed, UI/Posts regression 2,893 passed; UI-6 targeted selection 407 passed after color changes, provider/helper suite 357 passed after disabled-mode coverage; final full regression 8,521 passed in 19.50s. Developer confirmed 7/7 GUI checks (navigation, account actions, password toggle, Posts actions, enabled/disabled Publish, disabled controls, Dismiss contrast). These are recorded checks, not new executions.
+
+### Documentation 025 synchronization procedure
+
+Replace the six root Markdown documents with the reviewed files. Do not change Python files for this documentation step. Before staging, check that the branch and code HEAD match the checkpoint, inspect the diff, and confirm `AGENTS.md` and `tests/wordpress_live_test/` remain local-only.
+
+```bash
+git status -sb
+git rev-parse HEAD
+git --no-pager diff --check
+git --no-pager diff --stat
+git ls-files -- AGENTS.md tests/wordpress_live_test/
+git check-ignore AGENTS.md tests/wordpress_live_test/
+```
+
+The `git ls-files` output should be empty. Review the public documentation diff and obtain developer authorization before the documentation commit. Stage only:
+
+```bash
+git add README.md FEATURES.md ARCHITECTURE.md DECISIONS.md DEVELOPMENT.md
+git diff --cached --check
+git --no-pager diff --cached --stat
+git diff --cached --name-only
+```
+
+Expected staged paths: the five public Markdown files. Proposed commit message: `docs: update project documentation 025`. After a developer-approved commit, push only `refactor/code-maintainability`, fetch, and confirm matching local/remote SHA. No main merge or old branch deletion until explicit integration approval and live gates. Documentation 025 is not itself a live verification result.
+
+### Live readiness and remaining limits
+
+- Linux Mint desktop startup via `python -m socialflow` succeeded and the final icon GUI checks passed. The developer reported that the WordPress test site and admin login were accessible, and WordPress connection feedback was observed earlier in the app. Facebook and Instagram browser sessions were available. Browser login alone does not establish app credentials, required permissions, or destination identity; no current end-to-end remote publishing result is claimed.
+- LT-1 has partial current evidence (startup and visual UI checks). Finish the remaining read-only startup/log, account/history/image and clean shutdown checks as needed on the synchronized checkpoint; then proceed to LT-2 account verification. Do not repeat completed refactoring or icon work.
+- The reported WordPress tag retrieval failure remains unresolved. Empty catalog handling of `X-WP-TotalPages: 0` is an unconfirmed hypothesis; reproduce with sanitized diagnostics before changing code.
+- The Settings tab has an icon but there is no dedicated Settings page. `MainContent._show_selected_page` handles Posts and Accounts only, so selecting Settings does not switch to a new page.
+- Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
+- No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
+- The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
+
+### Controlled live verification — resume sequence
+
+| Checkpoint | Scope |
+|---|---|
+| LT-1 | Complete remaining Linux desktop smoke checks: startup diagnostics, navigation, account/history display, image previews, safe shutdown; startup and icon appearance already reported green. |
+| LT-2 | Read-only verification of WordPress and Facebook accounts; configure and verify the intended Instagram professional account and permissions using the UI/keyring. |
+| LT-3 | WordPress posts/tags/categories/media and Trash retrieval; reproduce tag issue; after approval, designated test post, metadata, edit, trash and restore. |
+| LT-4 | Facebook Page identity and permissions; after approval, text/single-image/2–10-image album publication; inspect destination and receipts. |
+| LT-5 | Facebook-assisted Instagram: single image and exactly one Facebook account with Instagram; verify receipt, hosted media availability and outcome at both destinations. |
+| LT-6 | Multi-account outcomes and recovery; verify partial success, dependency-aware retry and safe uncertain-outcome handling without duplicates. |
+| LT-7 | Local history, image ownership/cleanup, credential persistence, restart and safe shutdown; inspect sanitized logs. |
+| LT-8 | Fix confirmed issues incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
+
+Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.

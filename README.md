@@ -1,6 +1,6 @@
 # SocialFlow
 
-> **Current checkpoint — December 16, 2026:** Approved maintainability refactoring and offline regression complete. Code checkpoint `838b86c` is synchronized with `origin/refactor/code-maintainability`; `main` is unchanged. **8,103 offline tests passed in 19.12s.** Controlled live verification remains pending. The December 16 section at the end of this document supersedes all earlier status, counts, branch references and roadmaps.
+> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** WordPress implementation includes category publishing/editing, remote title/excerpt/status/media editing, and Trash/Restore. See the final section for the latest checkpoint and pending live verification; earlier phase summaries below are historical.
 
@@ -48,6 +48,7 @@ Current implemented dependencies:
 
 -   Python 3.12+
 -   PySide6 / Qt 6
+-   QtAwesome 1.4.2 (centralized desktop icons; QtPy transitive)
 -   Pillow
 -   pytest
 -   pytest-qt
@@ -65,7 +66,7 @@ WordPress publishing and remote post workflows, Facebook Page text/photo/album p
 
 Publishing runs in background Qt workers with guarded startup/shutdown and independent per-account results. Retry Failed excludes unconfirmed final outcomes; assisted Instagram uses the receipt from its required Facebook publication without repeating a successful Facebook post. Local history stores stable publication identity, images, tags and supported WordPress metadata; local persistence errors are distinguished from remote publication success.
 
-The feature-first architecture has been decomposed into focused composition builders, workflow coordinators and shared infrastructure. The final offline regression was **8,103 passed in 19.12s**. Live platform checks and Windows release validation are still pending. See the December 16 section for the current checkpoint, scope and release gates.
+The feature-first architecture has been decomposed into focused composition builders, workflow coordinators and shared infrastructure. The completed visual enhancement uses centralized QtAwesome icons and reusable widgets for password visibility, action buttons, primary navigation and notifications. The latest offline regression was **8,521 passed in 19.50s**. Linux GUI icon checks passed; live provider checks and Windows release validation remain pending. See the December 17 section for the current checkpoint, scope and release gates.
 
 
 ## Documentation
@@ -484,7 +485,7 @@ The order and extraction boundaries may change after audit. File length is an in
 
 ---
 
-## December 16, 2026 — Current development checkpoint
+## December 16, 2026 — Current development checkpoint (Historical — superseded by December 17)
 
 ### Verified checkpoint
 
@@ -548,3 +549,33 @@ The developer's remote ancestry audit found every fetched remote branch incorpor
 No remote branch was reported outside that ancestry. There is no need to merge each feature branch individually. The earlier local Facebook alignment branch is represented in main's merge history. Main has not yet been advanced. Keep old branches until integration and verification are complete. Update and push the five public Markdown files to the existing refactor branch first; keep `AGENTS.md` and `tests/wordpress_live_test/` local-only. Re-fetch and recheck ancestry before a developer-approved integration into main. Prefer a fast-forward or normal reviewed merge when history permits; no force push, branch deletion or automatic merge.
 
 Recommended next sequence: finish documentation commit/push, perform controlled live verification on the synchronized refactor branch, fix and regress any confirmed defects, obtain explicit integration approval, then merge and validate main. If the developer elects to integrate first, that is a separate explicit decision; main must not be described as live-verified until the live gates pass.
+
+------------------------------------------------------------------------
+
+## December 17, 2026 — Visual feature completion (Documentation 025)
+
+### Verified checkpoint
+
+- Code: `ae984d2d7b062a39c1f88183e72843dd3788134e` (`feat(ui): finalize publish icons and notification color handling`).
+- Branch: `refactor/code-maintainability`. Developer-reported push advanced origin from Documentation 024 (`82e25bc`) to `ae984d2`; subsequent fetch, status and full SHA comparisons confirmed a clean working tree and matching local/remote HEAD. This documentation revision is not yet committed or pushed.
+- Latest offline regression: **8,521 passed in 19.50s**, versus 8,103 at the pre-UI refactoring checkpoint (+418 collected cases, including parametrization). All seven final Linux desktop visual checks were developer-confirmed.
+- Source evidence: the December 17 archive `SocialFlow_Python Pycharm(2).zip` (1,086,109 bytes; 794 entries; CRC clean) contains 787 Python files: 353 under `src/` and 434 under `tests/`, including 391 `test_*.py` files (390 outside the local live-test tree). It includes six root Markdown documents and `pyproject.toml`. Archive counts are filesystem inventory, not verified Git tracking counts.
+- This update reviews the supplied source and developer-reported terminal/GUI results; it does not rerun tests, independently query GitHub, perform a live publication, or certify Windows/release packaging.
+
+### What's new
+
+The desktop now uses a shared QtAwesome icon library and reusable UI components: WordPress password visibility, labeled account and post actions (including Publish and Trash), centered primary navigation icons, and severity-aware notification dismissal. The developer verified all seven final GUI checks on Linux Mint. The full offline suite grew from 8,103 to 8,521 cases (+418).
+
+The visual feature is complete; it does not add provider capabilities. The Settings tab remains a placeholder, and live authentication/permissions, publication, recovery and release verification are still pending. Runtime theme refresh is deferred; new icons follow the current Qt application palette at creation time.
+
+For developers: install from `pyproject.toml` using `python -m pip install -e ".[dev]"`, launch with `python -m socialflow` in a normal desktop environment, and run offline regression with `QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short`. See DEVELOPMENT.md for the detailed test workflow and live gates.
+
+### Live readiness and remaining limits
+
+- Linux Mint desktop startup via `python -m socialflow` succeeded and the final icon GUI checks passed. The developer reported that the WordPress test site and admin login were accessible, and WordPress connection feedback was observed earlier in the app. Facebook and Instagram browser sessions were available. Browser login alone does not establish app credentials, required permissions, or destination identity; no current end-to-end remote publishing result is claimed.
+- LT-1 has partial current evidence (startup and visual UI checks). Finish the remaining read-only startup/log, account/history/image and clean shutdown checks as needed on the synchronized checkpoint; then proceed to LT-2 account verification. Do not repeat completed refactoring or icon work.
+- The reported WordPress tag retrieval failure remains unresolved. Empty catalog handling of `X-WP-TotalPages: 0` is an unconfirmed hypothesis; reproduce with sanitized diagnostics before changing code.
+- The Settings tab has an icon but there is no dedicated Settings page. `MainContent._show_selected_page` handles Posts and Accounts only, so selecting Settings does not switch to a new page.
+- Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
+- No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
+- The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
