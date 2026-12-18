@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -904,7 +904,7 @@ Start with read-only checks and designated test destinations. Never print tokens
 
 ------------------------------------------------------------------------
 
-## 52. December 17, 2026 — Visual feature completion and live readiness
+## 52. December 17, 2026 — Visual feature completion and live readiness (Historical — superseded by December 18)
 
 ### Verified checkpoint
 
@@ -966,3 +966,53 @@ The UI initiative is closed as a visual feature. Runtime theme refresh was inten
 | LT-8 | Fix confirmed issues incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
+
+## 53. December 18, 2026 — User guidance, Facebook account persistence and notifications (Documentation 026)
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`; code commit `dfc5f29` — `feat(accounts): improve credential management and reusable UI feedback`.
+- Developer-reported push advanced `72d3b49` to `dfc5f29`. Subsequent fetch, status and abbreviated SHA checks confirmed matching local/remote HEAD and a clean working tree. Commit scope: 74 files changed, 4,529 insertions and 475 deletions (including the generalized conversion service and its renamed test). Documentation 026 is prepared after this code commit; its own commit/push is pending.
+- Full offline regression: **8,752 passed in 23.40s** with `tests/wordpress_live_test/` excluded; +231 collected cases compared with the Documentation 025 baseline of 8,521. The developer reported clean staged diff checks and no tracked local-only files.
+- Source evidence: `SocialFlow_Python Pycharm(3).zip`, 1,125,043 bytes, 808 entries, CRC clean; 801 Python files (361 under `src/`, 440 under `tests/`), including 397 `test_*.py` files (396 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. Archive inventory is not a Git tracked-file count.
+- This documentation review uses the supplied source and developer-reported tests, GUI checks and Git evidence. It does not rerun tests, independently query GitHub, perform a remote mutation, or certify Windows/release packaging.
+
+### Implemented and offline-tested
+
+| Area | Current behavior |
+|---|---|
+| Account guidance | Shared Name and Platform help; WordPress site URL, username and application-password help; Facebook User access token, Page selection, Page ID and Page name help. Short hover explanation and smaller italic “Click for details.” hint; clickable detailed read-only dialog, optional trusted feature-defined HTTPS documentation link. |
+| WordPress | Explains base URL and subdirectory, login username (not display name), generated application password from the same user profile, HTTPS and least-required privileges. Earlier password visibility control remains available. |
+| Facebook Page selection | Existing complete configuration shows disabled saved selection (`Saved: <Page name>` or ID fallback) until fresh discovery. Page ID/name metadata survives restart. A saved label is not a new discovery result; changing the Page ID invalidates a selected discovery credential. |
+| Facebook User access token | Persist independently from Page access token on explicit create/save; restore actual stored value masked on account load; reset on account/platform change and remask on discovery. Eye button toggles visibility; copy enabled only for nonblank, enabled, revealed text. Copy puts the actual token on the system clipboard and shows a checkmark for 1.5 seconds. |
+| Credential semantics | User token is for Page discovery; Page token retrieved through discovery is for publication and verification. Existing Page key remains compatible. Saving blank User token leaves prior token untouched; an old account without that token does not show invented bullet text. Failure to save the optional User token warns without rolling back an otherwise saved account/Page credential. |
+| Verification and renewal | Verify connection reads the saved Page token; access rejection produces actionable reconnect/discover/select/save guidance. Restoring/saving a User token is not verification. No automatic token extension or expiry reminder is implemented. |
+| Publishing | Check Page access with a read-only identity request before text, single-photo or album writes. Stop that account's publication on a failed check; surface sanitized access/permissions guidance in the result and aggregate feedback. Assisted Instagram still depends on a successful Facebook receipt; uncertain final outcomes remain excluded from automatic retry. |
+| Notification appearance | Central severity icon/color mapping used by global NotificationWidget and inline AccountStatus; success uses checkmark, error/warning/info/progress have distinct icons. Both provide clear dismissal controls. |
+| Notification lifetime | Success/info 10s; warning/error 20s; progress has no automatic expiry. Manual dismissal cancels timeout; replacing a message restarts its own timer; inline dismissal clears verification ownership. Hiding messages does not cancel operations or erase publication results. |
+| Credential cleanup | Removal handles both Facebook keys; conversion away from Facebook or Instagram journals obsolete provider credentials in normal composition. Recovery rechecks persisted accounts and preserves active credentials. No plaintext secrets in metadata/journal. |
+
+The persisted User token is intentionally recoverable as the exact stored token (after existing whitespace normalization), not a one-way hash. Store it via the OS credential backend, not account JSON, source control or a database of plaintext secrets. Masking protects against accidental on-screen exposure only; the clipboard may be managed/retained by the desktop or other apps. No automatic clipboard clearing is implemented. WordPress and Facebook use the shared visibility button; the new copy control is integrated into the Facebook User token field, not every sensitive field. Instagram-specific help/copy controls are not claimed.
+
+### Live readiness and remaining limits
+
+- WordPress and Facebook account setup/connection verification were developer-reported successful in the live test environment. The developer also confirmed the revised tooltips, notifications, saved Page display, and restored masked Facebook User token with reveal/copy behavior in the Linux desktop app. These are connection/UI checks, not end-to-end live publication results. No credentials, account-specific identifiers or raw provider responses are recorded here.
+- Facebook access checks run on user-requested Verify connection and as a read-only preflight immediately before Facebook publishing. There is no background token-expiration calendar, proactive days-before-expiry notification, automatic token refresh, or guaranteed permanent token. A successful Page identity check is not proof every publishing permission is available or will remain valid. Discovery validates the User token independently; a saved User token can still be expired even when the Page token works.
+- The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
+- The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
+- Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.
+
+### Controlled live verification — resume sequence
+
+| Checkpoint | Scope/status |
+|---|---|
+| LT-1 | Linux desktop startup, icons and revised account controls have been checked. Finish any outstanding navigation/history/image preview, sanitized diagnostics and safe-shutdown checks. |
+| LT-2 | WordPress/Facebook connection checks reported successful; repeat only as needed for changed credentials. Configure/verify the intended Instagram professional account and required access; record read-only results separately from publishing. |
+| LT-3 | WordPress posts/tags/categories/media and Trash retrieval; reproduce tag issue. With explicit approval, publish a designated test post, verify metadata, edit, trash and restore. |
+| LT-4 | Facebook identity/permissions; with explicit approval, text, single-image and 2–10-image album publication; inspect destination and receipts, including behavior when access is rejected. |
+| LT-5 | Facebook-assisted Instagram: one image and exactly one Facebook account with Instagram; verify receipt, hosted media availability and both destinations. |
+| LT-6 | Multi-account partial success, dependency-aware retry and safe unconfirmed-outcome handling. Never retry a potentially completed remote publication until its destination state is verified. |
+| LT-7 | Local history, image ownership/cleanup, credential persistence, restart and safe shutdown; inspect sanitized logs. Facebook restoration checks are partially completed. |
+| LT-8 | Fix confirmed defects incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
+
+Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations. Never expose tokens, passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.

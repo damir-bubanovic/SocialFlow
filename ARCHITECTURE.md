@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1881,7 +1881,7 @@ Larger total source and test line counts are expected from explicit boundaries, 
 
 ------------------------------------------------------------------------
 
-## 52. December 17, 2026 — Shared icon and reusable widget architecture
+## 52. December 17, 2026 — Shared icon and reusable widget architecture (Historical — superseded by December 18)
 
 ### Verified checkpoint
 
@@ -1925,3 +1925,69 @@ QtAwesome 1.4.2 is a direct runtime dependency pinned in `pyproject.toml`; QtPy 
 - Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
 - No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
 - The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
+
+## 53. December 18, 2026 — Field help, transient feedback and Facebook credential boundaries (Documentation 026)
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`; code commit `dfc5f29` — `feat(accounts): improve credential management and reusable UI feedback`.
+- Developer-reported push advanced `72d3b49` to `dfc5f29`. Subsequent fetch, status and abbreviated SHA checks confirmed matching local/remote HEAD and a clean working tree. Commit scope: 74 files changed, 4,529 insertions and 475 deletions (including the generalized conversion service and its renamed test). Documentation 026 is prepared after this code commit; its own commit/push is pending.
+- Full offline regression: **8,752 passed in 23.40s** with `tests/wordpress_live_test/` excluded; +231 collected cases compared with the Documentation 025 baseline of 8,521. The developer reported clean staged diff checks and no tracked local-only files.
+- Source evidence: `SocialFlow_Python Pycharm(3).zip`, 1,125,043 bytes, 808 entries, CRC clean; 801 Python files (361 under `src/`, 440 under `tests/`), including 397 `test_*.py` files (396 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. Archive inventory is not a Git tracked-file count.
+- This documentation review uses the supplied source and developer-reported tests, GUI checks and Git evidence. It does not rerun tests, independently query GitHub, perform a remote mutation, or certify Windows/release packaging.
+
+### Reusable presentation infrastructure
+
+All paths below are relative to `src/socialflow/`.
+
+| Boundary | Responsibility |
+|---|---|
+| `ui/widgets/field_help.py` | Frozen `FieldHelp` content (tooltip, details, optional documentation URL); `FieldHelpButton` keyboard-focusable info icon and window-modal read-only dialog; `FieldHelpLabel` pairs field label and button. Details are explicitly plain text and selectable; optional documentation action opens a valid HTTPS URL with a host supplied by feature code, not input. |
+| `ui/widgets/styled_tooltip.py` | `set_styled_tooltip(widget, text, *, hint=None)` escapes input before forming Qt rich text and applies palette window/window-text/mid styling once without discarding existing widget stylesheet. Hint is smaller/italic, no extra blank paragraph. Styling is palette-based, not a new dynamic theme engine. |
+| `modules/accounts/views/account_field_help.py` | Owns the nine feature-specific help definitions (shared two, WordPress three, Facebook four). AccountForm uses `FieldHelpLabel` and buddies. Keep help content here, reusable rendering in shared UI; no provider/network or form-specific logic in the shared widget. |
+| `ui/widgets/password_visibility_button.py` | Generalizes the existing masked-input control with configurable `secret_name`, accessible action text, `password_input` access and a `visibility_changed` signal. Reused for WordPress and Facebook User tokens. |
+| `ui/widgets/sensitive_text_copy_button.py` | Observes visibility, text and input enablement; copies only revealed, enabled, nonblank secret; checkmark feedback via a 1,500 ms single-shot timer. `getattr` and Shiboken `isValid` guard partial construction/Qt destruction and queued events; no secret logging. No clipboard timer that overwrites user clipboard content. |
+| `ui/notification_appearance.py` | Immutable `NotificationAppearance` and severity map (foreground/background/border/semantic icon), shared rendering through the existing icon provider. |
+| `ui/notification_dismissal.py` | Single shared severity-to-timeout mapping, `NotificationDismissalTimer` wraps a precise single-shot Qt timer; stops prior timer on restart, progress has no timeout. |
+| `ui/notification_widget.py` | Structured app-wide Notification display: severity icon, title/message and dismiss action; owns its own timer and clear/reset. |
+| `ui/widgets/inline_notification.py` | `InlineNotificationWidget` renders one plain-text message with severity icon, accessible dismiss X and independent shared-policy timer. Clears display non-virtually during construction to avoid invoking partially initialized subclasses. |
+| `modules/accounts/views/account_status.py` | Extends InlineNotificationWidget with domain-specific status messages and `VerificationStatusContext`; increments presentation generation and invalidates prior ownership on presentation or clear, including timer/manual dismissal. |
+| `modules/accounts/views/accounts_page/verification_feedback.py` | Retains account selection, account existence, credential-revision and presentation-generation guards; safe provider-specific messages for rejected Facebook access. Reads authoritative revision instead of trusting queued event revision. |
+
+The shared icon provider supplies semantic `info`, `copy`, `close`, and `status-*` names alongside the existing action icons. No additional runtime dependency was introduced. Qt/PySide/Shiboken integration is verified by the reported offline and Linux GUI checks, not by cross-platform lifecycle certification.
+
+### Facebook credential data and control flow
+
+| Credential | Stable key | Consumer |
+|---|---|---|
+| Page access token | `facebook:<account UUID>:page_access_token` | FacebookConnectionVerifier and FacebookPublisher; selected from discovery result. Existing publishing key remains unchanged. |
+| User access token | `facebook:<account UUID>:user_access_token` | Account form restore and subsequent User-initiated Page discovery. Not substituted for the publishing token. |
+
+`FacebookCredentialKeys`, `GetFacebookCredentials`, `SaveFacebookCredentials` and `DeleteFacebookCredentials` expose separate operations for the two secrets. The existing CredentialStore abstraction and platform keyring implementation remain responsible for actual secrets, with credential revision tracking and guarded pending-cleanup behavior in composed application services. Keys are not token values. Account metadata remains separate; no new secret-bearing JSON fields, database, app secret or OAuth exchange/refresh service was added.
+
+- AccountForm clears transient discovery results/selected token and resets the User token display on selection or platform changes. Saved complete Page metadata produces a disabled `Saved: ...` placeholder, not a fake discovery result. The User token is retained in the form after discovery and is remasked; discovery actions disable both input and reveal/copy interaction while running.
+- `AccountsPage._load_facebook_user_token` reads the saved User token through `GetFacebookCredentials.get_user_access_token`; selection/discovery-context/platform checks and a non-empty-input guard prevent overwriting a newer edit or wrong account. Retrieval failure is a safe inline warning. Restore explicitly remasks the real value.
+- `AccountCreationCoordinator` / `AccountUpdateCoordinator` and `credential_persistence.py` persist a nonblank User token on explicit create/save after metadata and selected Page credential handling. Empty input is a no-op (preserves previous value); no validation that the stored User token is still usable is inferred. Existing Page transaction/rollback behavior is retained. User-token storage failure is reported as partial success with a warning and leaves the saved publishing account intact.
+- Verification revisions remain scoped to the publishing credential, not inferred from the separately stored discovery token. A successful restore of the discovery token does not constitute a verified Page.
+
+### Read-only preflight and publishing outcomes
+
+`modules/facebook/auth/facebook_page_access.py` defines `FacebookPageAccessError` and `require_facebook_page_access`. The helper requires a decimal ASCII Page ID, nonblank token, a dictionary response to `GET /me?fields=id,name`, and exact matching `id`. Token transport uses the existing Graph client and its credential-handling boundary. Both `FacebookConnectionVerifier` and `FacebookPublishingService.require_page_access` delegate to this helper. The verifier distinguishes transient API rejection/unreachable, invalid credentials/permissions and other identity/configuration errors without exposing raw diagnostics.
+
+`FacebookPublisher.publish` performs configuration/post validation and reads the Page key, then invokes the preflight **before** calling text, photo or multiple-photo publishing operations. If preflight fails, no photo upload/feed write occurs for that account. It is an identity/access check, not an introspection of expiry timestamps or guarantee of later write permission. Direct low-level service calls have their own request validation; the application-level publishing adapter is the preflight boundary. Provider version configuration remains `v24.0` in composition; no version bump is implied by the Meta browser tools.
+
+`ErrorClassifier` recognizes `FacebookPageAccessError` as permanent/configuration failure; `PublishingErrorFormatter.credential_message` produces sanitized guidance for confirmed credential failure and Graph codes 190, 10 and 200. `PublishingCoordinator` deduplicates credential guidance in aggregate notifications. Preflight read failures must not be conflated with uncertainty after final write: existing PublicationOutcomeUnknownError and retry eligibility rules preserve the distinction. The Posts result display remains separate from transient notification expiry. Facebook-assisted Instagram dependency/receipt rules and album cleanup behavior are unchanged.
+
+### Recoverable credential lifecycle
+
+- `RemoveAccountWithCredentialCleanup` journals both Facebook keys before metadata removal; deletes credentials and removes each completed journal entry. Startup recovery rechecks account identity/provider before deleting; active credentials are preserved.
+- `UpdateAccountWithCredentialCleanup` replaces `UpdateAccountWithInstagramCleanup`, generalizing conversion cleanup to source Facebook and Instagram. Record obsolete keys before the metadata update; if update raises, inspect persisted metadata before clearing cleanup intent. On successful update, remove obsolete credentials and journal entries; partial cleanup raises `AccountConversionCleanupIncompleteError` and leaves recovery intent. Normal account composition supplies this service; legacy direct-coordinator fallbacks still handle immediate cleanup without identical journaling guarantees. Conversion from WordPress is outside this new generalized source-provider coverage.
+- `JsonPendingCredentialCleanupRepository` accepts both valid Facebook credential key types, continues validating canonical UUID/platform/type, rejects malformed/duplicate entries, and stores only cleanup keys in private JSON (no secrets). Storage lifecycle tests cover failure/recovery and avoid deletion of current-provider credentials. This is recoverable sequencing, not a cross-repository atomic transaction.
+
+### Live readiness and remaining limits
+
+- WordPress and Facebook account setup/connection verification were developer-reported successful in the live test environment. The developer also confirmed the revised tooltips, notifications, saved Page display, and restored masked Facebook User token with reveal/copy behavior in the Linux desktop app. These are connection/UI checks, not end-to-end live publication results. No credentials, account-specific identifiers or raw provider responses are recorded here.
+- Facebook access checks run on user-requested Verify connection and as a read-only preflight immediately before Facebook publishing. There is no background token-expiration calendar, proactive days-before-expiry notification, automatic token refresh, or guaranteed permanent token. A successful Page identity check is not proof every publishing permission is available or will remain valid. Discovery validates the User token independently; a saved User token can still be expired even when the Page token works.
+- The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
+- The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
+- Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.

@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -1672,7 +1672,7 @@ Recommended next sequence: finish documentation commit/push, perform controlled 
 
 ------------------------------------------------------------------------
 
-## 45. December 17, 2026 — UI feature closure and development handoff
+## 45. December 17, 2026 — UI feature closure and development handoff (Historical — superseded by December 18)
 
 ### Verified checkpoint
 
@@ -1796,3 +1796,129 @@ Expected staged paths: the five public Markdown files. Proposed commit message: 
 | LT-8 | Fix confirmed issues incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
+
+## 46. December 18, 2026 — Account UX and credential lifecycle development handoff (Documentation 026)
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`; code commit `dfc5f29` — `feat(accounts): improve credential management and reusable UI feedback`.
+- Developer-reported push advanced `72d3b49` to `dfc5f29`. Subsequent fetch, status and abbreviated SHA checks confirmed matching local/remote HEAD and a clean working tree. Commit scope: 74 files changed, 4,529 insertions and 475 deletions (including the generalized conversion service and its renamed test). Documentation 026 is prepared after this code commit; its own commit/push is pending.
+- Full offline regression: **8,752 passed in 23.40s** with `tests/wordpress_live_test/` excluded; +231 collected cases compared with the Documentation 025 baseline of 8,521. The developer reported clean staged diff checks and no tracked local-only files.
+- Source evidence: `SocialFlow_Python Pycharm(3).zip`, 1,125,043 bytes, 808 entries, CRC clean; 801 Python files (361 under `src/`, 440 under `tests/`), including 397 `test_*.py` files (396 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. Archive inventory is not a Git tracked-file count.
+- This documentation review uses the supplied source and developer-reported tests, GUI checks and Git evidence. It does not rerun tests, independently query GitHub, perform a remote mutation, or certify Windows/release packaging.
+
+### Implementation and reported regression checkpoints
+
+All counts below are developer-reported historical grouped runs during this change; they overlap and must not be added together. The full offline suite is the acceptance baseline.
+
+| Development slice | Reported passing cases |
+|---|---:|
+| Reusable field help / styled tooltip and WordPress field integration | 1,960 |
+| Facebook Page verification, publishing preflight and related publishing/feedback regressions | 2,570 |
+| Inline/global notifications and dismissal with Accounts integration | 2,052 |
+| Facebook credential persistence, cleanup repository, services, Accounts views and main-content integration | 1,937 |
+| Sensitive copy-button lifecycle regression and credential startup tests | 44 |
+| Final combined UI/icons/widgets, account repositories/services/views and main-content credential suite | 2,455 |
+| Final full offline regression | **8,752** |
+
+The broad run initially exposed a Qt teardown `AttributeError` in `SensitiveTextCopyButton.eventFilter` when `_secret_input` was no longer initialized/available. Guards using `getattr` and Shiboken object validity checks fixed the issue; the developer reran the focused suites (44 passed) and combined suites (2,455 passed) before full regression. Preserve the lifecycle tests; a teardown error is a test failure even when assertions passed. The Facebook integration mocks now explicitly return a matching Page identity for successful GET preflight before POST; tests cover both preflight rejection (no write) and POST rejection/uncertainty after good preflight. Multiple-photo cleanup tests retain successful preflight so they actually reach the upload failure being exercised.
+
+### Environment and commands
+
+Linux Mint, PyCharm, Python 3.12.3, project-local `.venv`; no dependency changes in this code checkpoint. Use `python -m socialflow` in a normal desktop environment (unset the offscreen setting for GUI). `pyproject.toml` declares Pillow, PySide6, keyring and QtAwesome; do not install extra tooltip/clipboard/notification packages for this feature.
+
+```bash
+cd ~/Software/SocialFlow
+source .venv/bin/activate
+unset QT_QPA_PLATFORM
+python -m socialflow
+```
+
+Targeted regression (shared UI and Accounts):
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short tests/ui/icons tests/ui/widgets tests/ui/test_notification_dismissal.py tests/ui/test_notification_widget.py tests/ui/test_main_window_notifications.py tests/modules/accounts/views
+```
+
+Credential and Facebook publishing boundary checks:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short tests/modules/accounts/repositories tests/modules/accounts/services tests/ui/test_main_content_credentials.py
+QT_QPA_PLATFORM=offscreen python -m pytest -q --tb=short tests/modules/facebook tests/modules/posts/components/test_publishing_error_formatter.py tests/modules/posts/services/test_error_classifier.py tests/modules/posts/controllers/test_publishing_coordinator.py tests/modules/posts/views/test_posts_page_publishing.py tests/integration/test_facebook*publishing*.py
+```
+
+Full offline checkpoint, explicitly excluding local-only live tests:
+
+```bash
+QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
+```
+
+Expected checkpoint: 8,752 passing collected cases. Test counts may differ with intentional changes; investigate failures/teardown warnings, hangs, unexpected collection losses or local-live-test inclusion. Use a valid `.venv` and `python -m pytest` from the repository root; do not treat offscreen tests as live verification.
+
+### Desktop acceptance and safe live account testing
+
+1. Hover and click WordPress/Facebook help icons. Confirm short vs detailed guidance and compact secondary hint; verify keyboard/accessibility behavior where needed.
+2. Open an existing Facebook account. Confirm saved Page label and metadata without asserting it is a new discovery result. Confirm saved User token loads masked; eye reveals, copy button enabled only while revealed and nonblank, 1.5s checkmark after copy; remask and avoid pasting token into logs/chat. Clipboard exposure is user-controlled; it is not automatically erased.
+3. For renewal, use a valid User token from your registered Meta app; check actual token type/validity in Meta tools, select Discover Pages, choose the intended Page and explicitly save. Page token and User token are separate. Do not expose app secrets or assume permanent tokens; no automated renewal or expiry countdown exists. Use Verify connection for saved Page access. Do not revoke working credentials merely to test error messaging without approval and a recovery plan.
+4. Check success/info and warning/error messages dismiss automatically after their respective timeouts; manual X clears immediately; progress does not time out. Replacing/clearing messages does not cancel network work. Confirm stale verification feedback does not survive account selection or credential revision changes.
+5. On rejected Page access, no write should occur for that account; offline tests cover this and sanitized reconnect/permissions guidance. A connection check may succeed but publication fail for a permission or later revocation. Test real publication only after developer approval, use a designated test destination, inspect result/remote state before retrying uncertain outcomes.
+
+### Documentation 026 synchronization procedure
+
+Replace only the six root Markdown documents with the reviewed files; no Python or local data changes. Code checkpoint `dfc5f29` was already pushed. Check branch, HEAD, scope and diff before staging. Keep `AGENTS.md` and `tests/wordpress_live_test/` local-only.
+
+```bash
+git branch --show-current
+git rev-parse --short HEAD
+git status --short
+git --no-pager diff --check
+git --no-pager diff --stat
+git ls-files -- AGENTS.md tests/wordpress_live_test/
+git check-ignore AGENTS.md tests/wordpress_live_test/
+```
+
+Expected branch `refactor/code-maintainability`, HEAD `dfc5f29` if no other work occurred, five public modified Markdown paths, no output from `git ls-files`. `git check-ignore` should identify the two local-only paths. Stop if unexpected paths are staged/modified or local-only files are tracked. Never use `git add -f` on these files.
+
+```bash
+git add README.md FEATURES.md ARCHITECTURE.md DEVELOPMENT.md DECISIONS.md
+git diff --cached --check
+git --no-pager diff --cached --stat
+git --no-pager diff --cached --name-status
+```
+
+Expected staged paths: the five public docs only. After developer review/approval:
+
+```bash
+git commit -m "docs: update project documentation 026"
+git push origin refactor/code-maintainability
+git fetch origin
+git status
+git rev-parse --short HEAD
+git rev-parse --short origin/refactor/code-maintainability
+git log -1 --oneline
+```
+
+Record the actual documentation commit ID after synchronization; do not predict it. No main integration or branch deletion is authorized by this documentation checkpoint.
+
+### Live readiness and remaining limits
+
+- WordPress and Facebook account setup/connection verification were developer-reported successful in the live test environment. The developer also confirmed the revised tooltips, notifications, saved Page display, and restored masked Facebook User token with reveal/copy behavior in the Linux desktop app. These are connection/UI checks, not end-to-end live publication results. No credentials, account-specific identifiers or raw provider responses are recorded here.
+- Facebook access checks run on user-requested Verify connection and as a read-only preflight immediately before Facebook publishing. There is no background token-expiration calendar, proactive days-before-expiry notification, automatic token refresh, or guaranteed permanent token. A successful Page identity check is not proof every publishing permission is available or will remain valid. Discovery validates the User token independently; a saved User token can still be expired even when the Page token works.
+- The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
+- The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
+- Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.
+
+### Controlled live verification — resume sequence
+
+| Checkpoint | Scope/status |
+|---|---|
+| LT-1 | Linux desktop startup, icons and revised account controls have been checked. Finish any outstanding navigation/history/image preview, sanitized diagnostics and safe-shutdown checks. |
+| LT-2 | WordPress/Facebook connection checks reported successful; repeat only as needed for changed credentials. Configure/verify the intended Instagram professional account and required access; record read-only results separately from publishing. |
+| LT-3 | WordPress posts/tags/categories/media and Trash retrieval; reproduce tag issue. With explicit approval, publish a designated test post, verify metadata, edit, trash and restore. |
+| LT-4 | Facebook identity/permissions; with explicit approval, text, single-image and 2–10-image album publication; inspect destination and receipts, including behavior when access is rejected. |
+| LT-5 | Facebook-assisted Instagram: one image and exactly one Facebook account with Instagram; verify receipt, hosted media availability and both destinations. |
+| LT-6 | Multi-account partial success, dependency-aware retry and safe unconfirmed-outcome handling. Never retry a potentially completed remote publication until its destination state is verified. |
+| LT-7 | Local history, image ownership/cleanup, credential persistence, restart and safe shutdown; inspect sanitized logs. Facebook restoration checks are partially completed. |
+| LT-8 | Fix confirmed defects incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
+
+Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations. Never expose tokens, passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.

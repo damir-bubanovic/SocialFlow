@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2337,7 +2337,7 @@ Recommended next sequence: finish documentation commit/push, perform controlled 
 
 ------------------------------------------------------------------------
 
-## December 17, 2026 — UI icon decisions and live verification handoff
+## December 17, 2026 — UI icon decisions and live verification handoff (Historical — superseded by December 18)
 
 ### Verified checkpoint
 
@@ -2378,3 +2378,49 @@ Native expanded QTabBar separated icon and label; stylesheet text-align and cons
 - Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
 - No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
 - The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
+
+## December 18, 2026 — Account UX, credential separation and transient status decisions (Documentation 026)
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`; code commit `dfc5f29` — `feat(accounts): improve credential management and reusable UI feedback`.
+- Developer-reported push advanced `72d3b49` to `dfc5f29`. Subsequent fetch, status and abbreviated SHA checks confirmed matching local/remote HEAD and a clean working tree. Commit scope: 74 files changed, 4,529 insertions and 475 deletions (including the generalized conversion service and its renamed test). Documentation 026 is prepared after this code commit; its own commit/push is pending.
+- Full offline regression: **8,752 passed in 23.40s** with `tests/wordpress_live_test/` excluded; +231 collected cases compared with the Documentation 025 baseline of 8,521. The developer reported clean staged diff checks and no tracked local-only files.
+- Source evidence: `SocialFlow_Python Pycharm(3).zip`, 1,125,043 bytes, 808 entries, CRC clean; 801 Python files (361 under `src/`, 440 under `tests/`), including 397 `test_*.py` files (396 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. Archive inventory is not a Git tracked-file count.
+- This documentation review uses the supplied source and developer-reported tests, GUI checks and Git evidence. It does not rerun tests, independently query GitHub, perform a remote mutation, or certify Windows/release packaging.
+
+### ADR-102 — Feature-owned field guidance with reusable presentation
+
+**Accepted.** Rather than bespoke tooltips and dialogs for each account field, use immutable FieldHelp content, FieldHelpButton/FieldHelpLabel and an escaped palette-aware tooltip helper. Separate short hover instructions and detailed click-based help; the hint is smaller and italic, with no unnecessary blank line. Keep WordPress/Facebook text in the Accounts module and only allow optional help URLs defined by the feature with valid HTTPS/host. The dialog is readable, selectable and keyboard-accessible; no browser action occurs unless the documentation action is clicked. Benefit: reusable, consistent help and lower duplication; trade-off: provider-specific instructions must be kept current. Extend to other fields when required rather than claiming Instagram onboarding is complete.
+
+### ADR-103 — Store discovery and publishing credentials separately
+
+**Accepted.** The Facebook User access token is for Page discovery and the selected Page access token is for publishing/verification. Preserve the existing Page key and add a separate stable User key tied to the account UUID. Store both through the existing keyring abstraction, not metadata JSON or one-way hashes: bearer secrets must be retrievable for legitimate authorized requests. Restore the actual stored User value masked, allow intentional reveal/copy, and display saved Page metadata without pretending to rediscover it. Nonblank User token is saved only on explicit create/update; blank means preserve. A User-token save failure is a partial-success warning, not reason to undo a saved publishing account. Stored credentials are not necessarily valid; no guaranteed permanence/expiry introspection, scheduled reminder, or automatic refresh is implemented. User-token entry does not replace the Page key or directly establish publication readiness.
+
+### ADR-104 — Verify Page identity before remote Facebook writes
+
+**Accepted.** Use one shared read-only Page identity/access guard for Verify connection and Facebook publishing adapter preflight. Validate the configured decimal Page ID, nonempty token and matching Graph response identity; reject missing/mismatched credentials before any upload/feed write. Explain rejected access and known permission/OAuth codes with safe user guidance instead of raw provider response. The extra read adds request cost and may fail even when a publish could otherwise work; it prevents attempting writes with the wrong identity or known rejected credential but cannot guarantee write authorization or predict token expiry. Keep failure-before-write distinct from an unconfirmed final write; do not relax duplicate-post prevention or dependency-aware retry rules. Preserve per-account results and assisted Instagram receipt constraints.
+
+### ADR-105 — Centralize transient notification appearance and dismissal
+
+**Accepted.** Both global and inline notification presentations use a shared severity icon/color model and a shared timeout policy (10,000 ms success/info; 20,000 ms warning/error; no automatic timeout for progress). Each widget owns an independent restartable single-shot timer; manual clear cancels it. Clearing/replacing inline verification feedback releases its credential revision/presentation ownership so stale events cannot invalidate new messages. Keep provider/domain status mapping in AccountStatus and presenter; generic UI only renders severity/message. Dismissal concerns presentation, not job cancellation or modification of outcome/history. Trade-off: messages are transient, so retain actionable per-account results and do not infer success from disappearing feedback. Existing fixed severity colors and deferred runtime theme refresh remain intentional.
+
+### ADR-106 — Explicit sensitive-text copying and Qt lifecycle guards
+
+**Accepted.** Generalize existing PasswordVisibilityButton to support named sensitive text and visibility notification. Integrate a reusable SensitiveTextCopyButton with the Facebook User field: copy only when revealed, enabled and nonblank; copy actual text to the system clipboard and acknowledge briefly with a checkmark. Never synthesize placeholder secrets. Remask on restoration/discovery, reset on account/platform change. Do not automatically overwrite clipboard contents after a timer; users must handle copied secrets carefully. Guard Qt object lifetime and incomplete Python attributes when event filters/signals/timers fire during construction or teardown. The regression that exposed `_secret_input` AttributeError reinforces that widget tests must include Qt teardown and broader suite lifecycle checks.
+
+### ADR-107 — Recover obsolete Facebook and Instagram credentials uniformly
+
+**Accepted.** Generalize the existing Instagram conversion cleanup use case to `UpdateAccountWithCredentialCleanup` and include both Facebook credential keys in account removal and conversion-away cleanup. Journal cleanup keys prior to metadata mutation, recheck persisted accounts on failure/recovery, delete inactive secrets and remove completed journal intent. Retain active account/provider credentials; partial failures produce actionable warnings and recoverable intent. Use the service in normal composition; legacy fallbacks do not have equivalent crash-recovery guarantees. No raw secrets in the journal and no promise of atomic transactions across the keyring and JSON. WordPress-origin conversion is not newly generalized by this change.
+
+### ADR-108 — Separate account-connection acceptance from live publication and release
+
+**Accepted.** Record full offline regression and developer-confirmed GUI/connection checks separately. Code `dfc5f29` was pushed and synchronized before the requested Documentation 026 update; do not repeat completed refactoring/UI phases absent confirmed defects. No automatic main merge or new provider scope. Complete outstanding controlled live tests on designated accounts, explicitly approve remote writes, preserve sanitized evidence, and request integration approval later. Existing earlier ADRs are retained as historical records; these newly numbered decisions extend the previous maximum ADR-101 (older repeated identifiers are not retroactively renumbered).
+
+### Live readiness and remaining limits
+
+- WordPress and Facebook account setup/connection verification were developer-reported successful in the live test environment. The developer also confirmed the revised tooltips, notifications, saved Page display, and restored masked Facebook User token with reveal/copy behavior in the Linux desktop app. These are connection/UI checks, not end-to-end live publication results. No credentials, account-specific identifiers or raw provider responses are recorded here.
+- Facebook access checks run on user-requested Verify connection and as a read-only preflight immediately before Facebook publishing. There is no background token-expiration calendar, proactive days-before-expiry notification, automatic token refresh, or guaranteed permanent token. A successful Page identity check is not proof every publishing permission is available or will remain valid. Discovery validates the User token independently; a saved User token can still be expired even when the Page token works.
+- The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
+- The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
+- Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.

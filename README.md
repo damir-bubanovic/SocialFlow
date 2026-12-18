@@ -1,6 +1,6 @@
 # SocialFlow
 
-> **Current checkpoint — December 17, 2026 (Documentation 025):** Maintainability refactoring and the approved UI icon feature (UI-1–UI-6) are complete. Code checkpoint `ae984d2` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,521 offline tests passed in 19.50s.** Linux desktop icon verification passed; controlled live integration verification remains open. The December 17 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** WordPress implementation includes category publishing/editing, remote title/excerpt/status/media editing, and Trash/Restore. See the final section for the latest checkpoint and pending live verification; earlier phase summaries below are historical.
 
@@ -201,7 +201,7 @@ remote transaction rollback, or establish live WordPress compatibility.
 
 ## October 31, 2026 — Current WordPress Implementation and Handoff
 
-> **Current checkpoint (supersedes earlier status paragraphs and historical test counts above).** Source baseline: `SocialFlow_Python Pycharm(20261031-223824).zip`. The developer reports that the complete automated test suite passed and that Phase 21.9.72D2-C2 was committed and pushed. Documentation preparation did **not** rerun pytest or perform live API checks.
+> **Historical October 31 checkpoint (superseded by the December 18, 2026 handoff).** Source baseline: `SocialFlow_Python Pycharm(20261031-223824).zip`. The developer reports that the complete automated test suite passed and that Phase 21.9.72D2-C2 was committed and pushed. Documentation preparation did **not** rerun pytest or perform live API checks.
 
 ### Implemented in the desktop application
 
@@ -552,7 +552,7 @@ Recommended next sequence: finish documentation commit/push, perform controlled 
 
 ------------------------------------------------------------------------
 
-## December 17, 2026 — Visual feature completion (Documentation 025)
+## December 17, 2026 — Visual feature completion (Documentation 025) (Historical — superseded by December 18)
 
 ### Verified checkpoint
 
@@ -579,3 +579,37 @@ For developers: install from `pyproject.toml` using `python -m pip install -e ".
 - Existing palette-based icons do not automatically refresh on runtime application palette changes. New icons use the current palette; restart after a system theme change if needed, provided Qt detects the new palette. A dedicated theme manager and dynamic icon refresh are deferred. Windows runtime, DPI/style differences and packaging/license-notice verification remain open.
 - No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
 - The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
+
+## December 18, 2026 — Account setup, credential safety and reusable feedback (Documentation 026)
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`; code commit `dfc5f29` — `feat(accounts): improve credential management and reusable UI feedback`.
+- Developer-reported push advanced `72d3b49` to `dfc5f29`. Subsequent fetch, status and abbreviated SHA checks confirmed matching local/remote HEAD and a clean working tree. Commit scope: 74 files changed, 4,529 insertions and 475 deletions (including the generalized conversion service and its renamed test). Documentation 026 is prepared after this code commit; its own commit/push is pending.
+- Full offline regression: **8,752 passed in 23.40s** with `tests/wordpress_live_test/` excluded; +231 collected cases compared with the Documentation 025 baseline of 8,521. The developer reported clean staged diff checks and no tracked local-only files.
+- Source evidence: `SocialFlow_Python Pycharm(3).zip`, 1,125,043 bytes, 808 entries, CRC clean; 801 Python files (361 under `src/`, 440 under `tests/`), including 397 `test_*.py` files (396 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. Archive inventory is not a Git tracked-file count.
+- This documentation review uses the supplied source and developer-reported tests, GUI checks and Git evidence. It does not rerun tests, independently query GitHub, perform a remote mutation, or certify Windows/release packaging.
+
+### What's new
+
+- **Guided setup:** information icons beside Name, Platform, WordPress site URL/username/application password, and Facebook User token/Page selection/Page ID/Page name. Hover for a short palette-styled explanation; click for detailed instructions and, where provided, an official-documentation link.
+- **Facebook accounts:** the saved Page is displayed as `Saved: <Page name>` on reopening even without fresh discovery. Enter a User access token for discovery; select a Page to obtain its separate publishing credential. Both tokens are stored through the existing per-account keyring credential service on explicit create/save; the User token can now be restored masked and deliberately revealed/copied. Blank User token on save preserves a previously saved value.
+- **Connection and publishing safety:** verify the Page credential against the configured identity before publishing; clear, sanitized recovery guidance for invalid/expired credentials, missing/mismatched identity and rejected permissions. No final publication request is attempted after a failed preflight. Existing unknown-outcome protections remain.
+- **Notifications:** shared severity icons/colors, dismiss X controls and automatic expiry for transient application and inline messages (10 seconds for success/info; 20 seconds for warning/error; progress has no automatic timeout). Dismissal is a presentation action, not cancellation or a change to the publication result.
+- **Credential lifecycle:** account removal and provider conversions away from Facebook clean up both stored tokens; normal application composition journals recoverable cleanup of obsolete Facebook/Instagram credentials. No secrets are added to account JSON or cleanup journal.
+
+### Account setup in the desktop app
+
+WordPress: enter the site's HTTPS base URL, actual login username (not display name), and a generated WordPress application password from the matching user's profile, not the normal login password. The built-in help explains these fields.
+
+Facebook: use the appropriate registered Meta app in Graph API Explorer, obtain the User access token with required Page access, inspect it in Access Token Debugger and extend it if available. The built-in help lists `pages_show_list`, `pages_read_engagement`, and `pages_manage_posts` for the discovery/publishing workflow. Paste the User token, choose Discover Pages, select the intended Page, then Create account or Save changes. Verify connection uses the saved Page token, not the text in the User token field. To renew, use a fresh valid User token, rediscover/select the Page and save. A restored User token is not automatically revalidated by loading the account. Reveal/copy only when needed; the system clipboard can retain the secret.
+
+For developers: existing dependencies in `pyproject.toml` are unchanged. Launch via `python -m socialflow`; full offline regression: `QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short`. See DEVELOPMENT.md and ARCHITECTURE.md for workflow and boundaries.
+
+### Live readiness and remaining limits
+
+- WordPress and Facebook account setup/connection verification were developer-reported successful in the live test environment. The developer also confirmed the revised tooltips, notifications, saved Page display, and restored masked Facebook User token with reveal/copy behavior in the Linux desktop app. These are connection/UI checks, not end-to-end live publication results. No credentials, account-specific identifiers or raw provider responses are recorded here.
+- Facebook access checks run on user-requested Verify connection and as a read-only preflight immediately before Facebook publishing. There is no background token-expiration calendar, proactive days-before-expiry notification, automatic token refresh, or guaranteed permanent token. A successful Page identity check is not proof every publishing permission is available or will remain valid. Discovery validates the User token independently; a saved User token can still be expired even when the Page token works.
+- The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
+- The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
+- Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.
