@@ -215,7 +215,11 @@ def test_legacy_removal_cleans_only_matching_credentials(
         service = getattr(deps, f"delete_{name}")
 
         if name == provider:
-            assert resolver.call_count == 2
+            expected_calls = (
+                1 if name == "facebook" else 2
+            )
+
+            assert resolver.call_count == expected_calls
             service.execute.assert_called_once_with(account)
         else:
             resolver.assert_not_called()
@@ -229,6 +233,13 @@ def test_legacy_removal_cleans_only_matching_credentials(
     assert deps.mock_calls.index(
         call.remove.execute(account)
     ) < deps.mock_calls.index(deletion)
+
+    if destination == PublishingDestination.FACEBOOK:
+        deps.delete_facebook.delete_user_access_token.assert_called_once_with(
+            account
+        )
+    else:
+        deps.delete_facebook.delete_user_access_token.assert_not_called()
 
     assert_success(deps)
 

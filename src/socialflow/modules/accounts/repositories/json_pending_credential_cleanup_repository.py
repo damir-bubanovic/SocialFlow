@@ -74,12 +74,18 @@ class JsonPendingCredentialCleanupRepository:
             platform, account_id, credential_type = parts
 
             expected_types = {
-                "wordpress": "application_password",
-                "facebook": "page_access_token",
-                "instagram": "access_token",
+                "wordpress": ("application_password",),
+                "facebook": (
+                    "page_access_token",
+                    "user_access_token",
+                ),
+                "instagram": ("access_token",),
             }
 
-            if expected_types.get(platform) != credential_type:
+            if credential_type not in expected_types.get(
+                    platform,
+                    (),
+            ):
                 return False
 
         elif len(parts) == 4:

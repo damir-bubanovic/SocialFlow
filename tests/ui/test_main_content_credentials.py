@@ -677,16 +677,16 @@ def test_main_content_preserves_credentials_for_existing_account(
 
 
 def test_main_content_wires_instagram_conversion_cleanup(qtbot) -> None:
-    from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-        UpdateAccountWithInstagramCleanup,
+    from socialflow.modules.accounts.services.update_account_with_credential_cleanup import (
+        UpdateAccountWithCredentialCleanup,
     )
 
     content = MainContent()
     qtbot.addWidget(content)
 
     assert isinstance(
-        content.accounts_page._update_account_with_instagram_cleanup,
-        UpdateAccountWithInstagramCleanup,
+        content.accounts_page._update_account_with_credential_cleanup,
+        UpdateAccountWithCredentialCleanup,
     )
 
 

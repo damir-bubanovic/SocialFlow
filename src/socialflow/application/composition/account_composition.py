@@ -9,8 +9,8 @@ from socialflow.modules.accounts.services.update_account import UpdateAccount
 from socialflow.modules.accounts.services.update_instagram_account_identity import (
     UpdateInstagramAccountIdentity,
 )
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-    UpdateAccountWithInstagramCleanup,
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import (
+    UpdateAccountWithCredentialCleanup,
 )
 from socialflow.infrastructure.storage.app_paths import AppPaths
 from socialflow.modules.accounts.services.migrate_instagram_credentials import (
@@ -40,7 +40,7 @@ class AccountComposition:
     remove_account_with_credential_cleanup: RemoveAccountWithCredentialCleanup
     update_account: UpdateAccount
     update_instagram_account_identity: UpdateInstagramAccountIdentity
-    update_account_with_instagram_cleanup: UpdateAccountWithInstagramCleanup
+    update_account_with_credential_cleanup: UpdateAccountWithCredentialCleanup
 
 
 def build_account_composition(
@@ -97,8 +97,8 @@ def build_account_composition(
         )
     )
 
-    update_account_with_instagram_cleanup = (
-        UpdateAccountWithInstagramCleanup(
+    update_account_with_credential_cleanup = (
+        UpdateAccountWithCredentialCleanup(
             update_account=update_account,
             cleanup_repository=cleanup_repository,
             credential_store=credential_store,
@@ -113,5 +113,5 @@ def build_account_composition(
         remove_account_with_credential_cleanup=remove_account_with_credential_cleanup,
         update_account=update_account,
         update_instagram_account_identity=update_instagram_account_identity,
-        update_account_with_instagram_cleanup=update_account_with_instagram_cleanup,
+        update_account_with_credential_cleanup=update_account_with_credential_cleanup,
     )

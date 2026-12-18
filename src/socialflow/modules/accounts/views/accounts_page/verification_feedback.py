@@ -12,6 +12,9 @@ from socialflow.modules.accounts.views.account_list import AccountList
 from socialflow.modules.accounts.models.connection_result import (
     ConnectionResult,
 )
+from socialflow.modules.accounts.models.connection_status import (
+    ConnectionStatus,
+)
 from socialflow.modules.accounts.views.account_status import AccountStatus
 
 
@@ -63,6 +66,21 @@ class VerificationFeedbackPresenter:
 
         connected = result.is_connected
 
+        failure_message = (
+            f"The {provider_name} account connection could not be verified."
+        )
+
+        if (
+                destination is PublishingDestination.FACEBOOK
+                and result.status is ConnectionStatus.INVALID_CREDENTIALS
+        ):
+            failure_message = (
+                "Facebook Page access token is missing, expired or invalid, "
+                "or the required permissions are unavailable. "
+                "In Accounts, use a fresh user access token to discover "
+                "and select the Page, then save changes."
+            )
+
         if (
             self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()
@@ -74,10 +92,7 @@ class VerificationFeedbackPresenter:
                     message=(
                         f"The {provider_name} account connection is working."
                         if connected
-                        else (
-                            f"The {provider_name} account connection "
-                            "could not be verified."
-                        )
+                        else failure_message
                     ),
                 )
             )
@@ -97,7 +112,7 @@ class VerificationFeedbackPresenter:
                 message=(
                     f"The {provider_name} account connection was successfully verified."
                     if connected
-                    else f"The {provider_name} account connection could not be verified."
+                    else failure_message
                 ),
                 source="accounts",
             )
@@ -143,7 +158,7 @@ class VerificationFeedbackPresenter:
     def credential_revision_changed(
         self,
         key: str,
-        revision: int,
+        _revision: int,
     ) -> None:
         """Reconcile displayed feedback after a credential mutation."""
         context = self.account_status.verification_context

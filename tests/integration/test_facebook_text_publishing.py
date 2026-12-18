@@ -1,4 +1,4 @@
-
+import pytest
 from unittest.mock import Mock
 from urllib.parse import parse_qs
 
@@ -58,6 +58,10 @@ def test_facebook_text_publishing_end_to_end() -> None:
     credential_store.get.return_value = token
 
     transport = Mock()
+    transport.get.return_value = FacebookHttpResponse(
+        status_code=200,
+        body=b'{"id":"123456789"}',
+    )
     transport.post.return_value = FacebookHttpResponse(
         status_code=200,
         body=b'{"id":"123456789_987654321"}',
@@ -129,7 +133,10 @@ def test_facebook_text_publishing_end_to_end() -> None:
     ) == {"message": [message]}
 
 
-def test_facebook_api_rejection_returns_failed_result() -> None:
+@pytest.mark.parametrize("reject_preflight", [True, False])
+def test_facebook_api_rejection_returns_failed_result(
+    reject_preflight: bool,
+) -> None:
     account = Account(
         name="Rejected Facebook Page",
         destination=PublishingDestination.FACEBOOK,
@@ -143,6 +150,10 @@ def test_facebook_api_rejection_returns_failed_result() -> None:
     credential_store.get.return_value = "test-page-access-token"
 
     transport = Mock()
+    transport.get.return_value = FacebookHttpResponse(
+        status_code=200,
+        body=b'{"id":"123456789"}',
+    )
     transport.post.return_value = FacebookHttpResponse(
         status_code=400,
         body=(
@@ -150,6 +161,9 @@ def test_facebook_api_rejection_returns_failed_result() -> None:
             b'"type":"OAuthException","code":190}}'
         ),
     )
+
+    if reject_preflight:
+        transport.get.return_value = transport.post.return_value
 
     graph_client = FacebookGraphClient(
         api_version="v24.0",
@@ -198,7 +212,12 @@ def test_facebook_api_rejection_returns_failed_result() -> None:
     assert result.outcome_unknown is False
     assert result.retry_eligible is True
 
-    transport.post.assert_called_once()
+    transport.get.assert_called_once()
+
+    if reject_preflight:
+        transport.post.assert_not_called()
+    else:
+        transport.post.assert_called_once()
     credential_store.get.assert_called_once_with(
         FacebookCredentialKeys.page_access_token(account)
     )
@@ -218,6 +237,10 @@ def test_facebook_transient_api_failure_returns_unconfirmed_result() -> None:
     credential_store.get.return_value = "test-page-access-token"
 
     transport = Mock()
+    transport.get.return_value = FacebookHttpResponse(
+        status_code=200,
+        body=b'{"id":"123456789"}',
+    )
     transport.post.return_value = FacebookHttpResponse(
         status_code=503,
         body=(

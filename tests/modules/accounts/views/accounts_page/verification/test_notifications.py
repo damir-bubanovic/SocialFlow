@@ -258,6 +258,10 @@ def test_facebook_verification_result_emits_safe_notification(
     assert "secret-facebook-token-123" not in received[0].message
     assert received[0].technical_details is None
 
+    if status is ConnectionStatus.INVALID_CREDENTIALS:
+        assert "expired or invalid" in received[0].message
+        assert "fresh user access token" in received[0].message
+
 
 def test_facebook_verification_worker_error_emits_safe_notification(
     qtbot,

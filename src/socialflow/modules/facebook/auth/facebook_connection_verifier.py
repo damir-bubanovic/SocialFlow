@@ -24,7 +24,10 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.facebook.api.facebook_graph_client import (
     FacebookGraphClient,
 )
-
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+    require_facebook_page_access,
+)
 
 
 class FacebookConnectionVerifier(ConnectionVerifier):
@@ -68,10 +71,10 @@ class FacebookConnectionVerifier(ConnectionVerifier):
             )
 
         try:
-            response = self._graph_client.get(
-                path=page_id,
+            require_facebook_page_access(
+                self._graph_client,
+                page_id=page_id,
                 access_token=token,
-                params={"fields": "id,name"},
             )
         except FacebookApiError as error:
             if error.is_transient:
@@ -95,24 +98,15 @@ class FacebookConnectionVerifier(ConnectionVerifier):
                 status=ConnectionStatus.ERROR,
                 message="Facebook Page verification failed.",
             )
+        except FacebookPageAccessError:
+            return ConnectionResult(
+                status=ConnectionStatus.ERROR,
+                message="Facebook Page identity could not be verified.",
+            )
         except ValueError:
             return ConnectionResult(
                 status=ConnectionStatus.ERROR,
                 message="Invalid Facebook Page configuration.",
-            )
-
-        if not isinstance(response, dict):
-            return ConnectionResult(
-                status=ConnectionStatus.ERROR,
-                message="Invalid Facebook Page response.",
-            )
-
-        returned_id = response.get("id")
-
-        if not isinstance(returned_id, str) or returned_id != page_id:
-            return ConnectionResult(
-                status=ConnectionStatus.ERROR,
-                message="Facebook returned an unexpected Page ID.",
             )
 
         return ConnectionResult(

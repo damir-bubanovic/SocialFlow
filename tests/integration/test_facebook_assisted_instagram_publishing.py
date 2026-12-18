@@ -274,11 +274,20 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             ).encode("utf-8"),
         )
 
+
     elif failure_stage == "facebook-cdn-empty":
         facebook_transport.get.return_value = FacebookHttpResponse(
             status_code=200,
             body=b'{"images":[]}',
         )
+
+    facebook_transport.get.side_effect = [
+        FacebookHttpResponse(
+            status_code=200,
+            body=b'{"id":"123456789"}',
+        ),
+        facebook_transport.get.return_value,
+    ]
 
     instagram_transport.post.side_effect = [
         InstagramHttpResponse(
@@ -825,16 +834,17 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             call(instagram_result),
         ]
 
-        # Only the failed Facebook upload reaches HTTP transport.
+        # Preflight precedes the failed Facebook upload.
         assert [
-            request[0]
-            for request in http_requests.mock_calls
-        ] == [
-            "facebook.post",
-        ]
+                   request[0]
+                   for request in http_requests.mock_calls
+               ] == [
+                   "facebook.get",
+                   "facebook.post",
+               ]
 
         facebook_transport.post.assert_called_once()
-        facebook_transport.get.assert_not_called()
+        facebook_transport.get.assert_called_once()
         facebook_transport.delete.assert_not_called()
 
         instagram_transport.post.assert_not_called()
@@ -910,17 +920,18 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             call(instagram_result),
         ]
 
-        # Facebook upload and CDN lookup are the only HTTP requests.
+        # Preflight, Facebook upload and CDN lookup are the only requests.
         assert [
                    request[0]
                    for request in http_requests.mock_calls
                ] == [
+                   "facebook.get",
                    "facebook.post",
                    "facebook.get",
                ]
 
         facebook_transport.post.assert_called_once()
-        facebook_transport.get.assert_called_once()
+        assert facebook_transport.get.call_count == 2
 
         # Never delete the successfully published Facebook photo.
         facebook_transport.delete.assert_not_called()
@@ -1017,6 +1028,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ]
 
         expected_requests = [
+            "facebook.get",
             "facebook.post",
             "facebook.get",
             "instagram.post",
@@ -1055,7 +1067,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ] == expected_requests
 
         facebook_transport.post.assert_called_once()
-        facebook_transport.get.assert_called_once()
+        assert facebook_transport.get.call_count == 2
 
         # The visible Facebook publication must remain intact.
         facebook_transport.delete.assert_not_called()
@@ -1169,6 +1181,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
                request[0]
                for request in http_requests.mock_calls
            ] == [
+               "facebook.get",
                "facebook.post",
                "facebook.get",
                "instagram.post",

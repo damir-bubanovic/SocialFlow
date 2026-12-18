@@ -18,7 +18,7 @@ from socialflow.modules.accounts.services.update_account import UpdateAccount
 from socialflow.modules.accounts.services.update_instagram_account_identity import (
     UpdateInstagramAccountIdentity,
 )
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import UpdateAccountWithInstagramCleanup
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import UpdateAccountWithCredentialCleanup
 from socialflow.modules.accounts.services.delete_wordpress_credentials import DeleteWordPressCredentials
 from socialflow.modules.accounts.services.save_wordpress_credentials import SaveWordPressCredentials
 from socialflow.modules.accounts.services.save_facebook_credentials import SaveFacebookCredentials
@@ -56,7 +56,7 @@ class AccountOperationsCoordinator:
         delete_instagram_credentials: Callable[[], DeleteInstagramCredentials | None],
         get_facebook_credentials: Callable[[], GetFacebookCredentials | None],
         remove_account_with_credential_cleanup: Callable[[], RemoveAccountWithCredentialCleanup | None],
-        update_account_with_instagram_cleanup: Callable[[], UpdateAccountWithInstagramCleanup | None],
+        update_account_with_credential_cleanup: Callable[[], UpdateAccountWithCredentialCleanup | None],
         update_instagram_account_identity: Callable[
             [], UpdateInstagramAccountIdentity | None
         ],
@@ -79,7 +79,7 @@ class AccountOperationsCoordinator:
         self._resolve_delete_instagram_credentials = delete_instagram_credentials
         self._resolve_get_facebook_credentials = get_facebook_credentials
         self._resolve_remove_account_with_credential_cleanup = remove_account_with_credential_cleanup
-        self._resolve_update_account_with_instagram_cleanup = update_account_with_instagram_cleanup
+        self._resolve_update_account_with_credential_cleanup = update_account_with_credential_cleanup
         self._resolve_update_instagram_account_identity = (
             update_instagram_account_identity
         )
@@ -109,6 +109,9 @@ class AccountOperationsCoordinator:
             ),
             save_selected_facebook_page_token=lambda account: (
                 self.save_selected_facebook_page_token(account)
+            ),
+            save_facebook_user_access_token=(
+                self._credential_persistence.save_facebook_user_access_token
             ),
             save_instagram_access_token=lambda account, token: (
                 self.save_instagram_access_token(account, token)
@@ -144,14 +147,17 @@ class AccountOperationsCoordinator:
             get_facebook_credentials=lambda: (
                 self._get_facebook_credentials
             ),
-            update_account_with_instagram_cleanup=lambda: (
-                self._update_account_with_instagram_cleanup
+            update_account_with_credential_cleanup=lambda: (
+                self._update_account_with_credential_cleanup
             ),
             update_instagram_account_identity=lambda: (
                 self._update_instagram_account_identity
             ),
             save_selected_facebook_page_token=lambda account: (
                 self.save_selected_facebook_page_token(account)
+            ),
+            save_facebook_user_access_token=(
+                self._credential_persistence.save_facebook_user_access_token
             ),
             save_instagram_access_token=lambda account, token: (
                 self.save_instagram_access_token(account, token)
@@ -246,8 +252,8 @@ class AccountOperationsCoordinator:
         return self._resolve_remove_account_with_credential_cleanup()
 
     @property
-    def _update_account_with_instagram_cleanup(self) -> UpdateAccountWithInstagramCleanup | None:
-        return self._resolve_update_account_with_instagram_cleanup()
+    def _update_account_with_credential_cleanup(self) -> UpdateAccountWithCredentialCleanup | None:
+        return self._resolve_update_account_with_credential_cleanup()
 
     @property
     def _update_instagram_account_identity(

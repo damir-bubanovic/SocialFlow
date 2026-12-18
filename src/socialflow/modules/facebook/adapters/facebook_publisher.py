@@ -20,6 +20,9 @@ from socialflow.modules.posts.services.errors import (
 from socialflow.modules.posts.models.image_attachment import (
     ImageAttachment,
 )
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+)
 
 
 class FacebookPublisher(Publisher):
@@ -103,7 +106,14 @@ class FacebookPublisher(Publisher):
         )
 
         if not isinstance(token, str) or not token.strip():
-            raise ValueError("Facebook Page access token is missing.")
+            raise FacebookPageAccessError(
+                "Facebook Page access token is missing."
+            )
+
+        self._publishing_service.require_page_access(
+            page_id=config.page_id,
+            access_token=token,
+        )
 
         if len(attachments) > 1:
             self._publishing_service.publish_multiple_photos(

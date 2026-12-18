@@ -1,7 +1,6 @@
-
 """Reusable notification display for SocialFlow."""
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
@@ -14,36 +13,30 @@ from PySide6.QtWidgets import (
 
 from socialflow.application.notifications.notification import (
     Notification,
-    NotificationSeverity,
 )
 from socialflow.ui.icons import set_button_icon
+from socialflow.ui.notification_appearance import (
+    get_notification_appearance,
+)
+from socialflow.ui.notification_dismissal import (
+    NotificationDismissalTimer,
+)
 
 
 class NotificationWidget(QFrame):
     """Display one application notification."""
 
-    _COLORS = {
-        NotificationSeverity.SUCCESS: (
-            "#166534", "#dcfce7", "#86efac"
-        ),
-        NotificationSeverity.ERROR: (
-            "#991b1b", "#fee2e2", "#fca5a5"
-        ),
-        NotificationSeverity.WARNING: (
-            "#92400e", "#fef3c7", "#fcd34d"
-        ),
-        NotificationSeverity.INFO: (
-            "#1e40af", "#dbeafe", "#93c5fd"
-        ),
-        NotificationSeverity.PROGRESS: (
-            "#374151", "#f3f4f6", "#d1d5db"
-        ),
-    }
-
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
 
         self._notification: Notification | None = None
+
+        self._dismissal_timer = NotificationDismissalTimer(self)
+        self._dismissal_timer.expired.connect(self.clear_notification)
+
+        self.severity_icon = QLabel(self)
+        self.severity_icon.setObjectName("notification_icon")
+        self.severity_icon.setFixedSize(QSize(20, 20))
 
         self.title_label = QLabel(self)
         self.title_label.setObjectName("notification_title")
@@ -63,6 +56,11 @@ class NotificationWidget(QFrame):
         text_layout.addWidget(self.message_label)
 
         content_layout = QHBoxLayout(self)
+        content_layout.addWidget(
+            self.severity_icon,
+            0,
+            Qt.AlignmentFlag.AlignTop,
+        )
         content_layout.addLayout(text_layout, 1)
         content_layout.addWidget(
             self.dismiss_button,
@@ -83,14 +81,27 @@ class NotificationWidget(QFrame):
         if not isinstance(notification, Notification):
             raise TypeError("notification must be a Notification.")
 
+        self._dismissal_timer.stop()
         self._notification = notification
 
         self.title_label.setText(notification.title)
         self.message_label.setText(notification.message)
 
-        foreground, background, border = self._COLORS[
+        appearance = get_notification_appearance(
             notification.severity
-        ]
+        )
+
+        foreground = appearance.foreground
+        background = appearance.background
+        border = appearance.border
+
+        self.severity_icon.setPixmap(
+            appearance.icon_pixmap(self.severity_icon.size())
+        )
+
+        self.severity_icon.setAccessibleName(
+            f"{notification.severity.value.capitalize()} notification"
+        )
 
         set_button_icon(
             self.dismiss_button,
@@ -105,6 +116,10 @@ class NotificationWidget(QFrame):
                 background-color: {background};
                 border: 1px solid {border};
                 border-radius: 6px;
+            }}
+            QLabel#notification_icon {{
+                border: none;
+                background: transparent;
             }}
             QLabel#notification_title {{
                 color: {foreground};
@@ -126,13 +141,20 @@ class NotificationWidget(QFrame):
             """
         )
 
+        self._dismissal_timer.restart(notification.severity)
         self.setVisible(True)
 
     def clear_notification(self) -> None:
         """Clear and hide the displayed notification."""
+        self._dismissal_timer.stop()
         self._notification = None
+
+        self.severity_icon.clear()
+        self.severity_icon.setAccessibleName("")
+
         self.title_label.clear()
         self.message_label.clear()
+
         self.setStyleSheet("")
         set_button_icon(self.dismiss_button, "close")
         self.hide()

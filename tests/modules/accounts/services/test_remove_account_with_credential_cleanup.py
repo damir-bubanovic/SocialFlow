@@ -1,5 +1,5 @@
 import pytest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from keyring.errors import PasswordDeleteError
 
@@ -64,6 +64,8 @@ def test_successful_facebook_removal_cleans_up_token_and_journal(
     store = FakeCredentialStore()
     key = FacebookCredentialKeys.page_access_token(account)
     store.save(key, "secret-page-token")
+    user_key = FacebookCredentialKeys.user_access_token(account)
+    store.save(user_key, "secret-user-token")
 
     coordinator = RemoveAccountWithCredentialCleanup(
         remove_account=RemoveAccount(repository),
@@ -76,6 +78,7 @@ def test_successful_facebook_removal_cleans_up_token_and_journal(
 
     assert repository.all() == ()
     assert key not in store.secrets
+    assert user_key not in store.secrets
     assert journal.all() == ()
 
 
@@ -121,7 +124,10 @@ def test_failed_account_removal_preserves_credentials(
 
     # A pending entry is safe while the account still exists.
     # Recovery must check account existence before deleting.
-    assert journal.all() in ((), (key,))
+    assert journal.all() == (
+        key,
+        FacebookCredentialKeys.user_access_token(account),
+    )
 
 def test_failed_credential_deletion_retains_pending_cleanup(
     tmp_path,
@@ -163,7 +169,10 @@ def test_failed_credential_deletion_retains_pending_cleanup(
 
     assert repository.all() == ()
     assert store.secrets[key] == "secret-page-token"
-    assert journal.all() == (key,)
+    assert journal.all() == (
+        key,
+        FacebookCredentialKeys.user_access_token(account),
+    )
 
 def test_recovery_preserves_credentials_when_account_still_exists(
     tmp_path,
@@ -368,7 +377,10 @@ def test_failed_journal_clear_retains_recoverable_entry(
 
     assert repository.all() == ()
     assert key not in store.secrets
-    assert journal.all() == (key,)
+    assert journal.all() == (
+        key,
+        FacebookCredentialKeys.user_access_token(account),
+    )
 
     # Restore journal writes and simulate a later recovery attempt.
     monkeypatch.setattr(journal, "remove", original_remove)
@@ -443,13 +455,19 @@ def test_keyring_deletion_failure_preserves_pending_cleanup(
     )
     repository.add(account)
 
-    journal_path = tmp_path / "pending_credential_cleanup.json"
+    journal_path = (
+        tmp_path / "pending_credential_cleanup.json"
+    )
 
     journal = JsonPendingCredentialCleanupRepository(
         journal_path
     )
 
     key = FacebookCredentialKeys.page_access_token(account)
+    user_key = FacebookCredentialKeys.user_access_token(account)
+
+    keys = (key, user_key)
+
     secret = "sensitive-page-token"
 
     deletion_error = PasswordDeleteError(
@@ -486,14 +504,23 @@ def test_keyring_deletion_failure_preserves_pending_cleanup(
                 CredentialStorageError,
             )
             assert storage_error.__cause__ is deletion_error
-            assert journal.all() == (key,)
+            assert journal.all() == keys
         else:
             coordinator.execute(account)
 
             assert journal.all() == ()
 
-        mocked_delete.assert_called_once_with("SocialFlow", key)
-        mocked_get.assert_called_once_with("SocialFlow", key)
+        attempted_keys = (
+            (key,) if credential_remains else keys
+        )
+
+        expected_calls = [
+            call("SocialFlow", credential_key)
+            for credential_key in attempted_keys
+        ]
+
+        assert mocked_delete.call_args_list == expected_calls
+        assert mocked_get.call_args_list == expected_calls
 
     assert repository.all() == ()
 
@@ -502,7 +529,7 @@ def test_keyring_deletion_failure_preserves_pending_cleanup(
     )
 
     assert reloaded_journal.all() == (
-        (key,) if credential_remains else ()
+        keys if credential_remains else ()
     )
 
     if journal_path.exists():
@@ -525,10 +552,10 @@ def test_keyring_deletion_failure_preserves_pending_cleanup(
         recovery.recover_pending()
 
         if credential_remains:
-            mocked_delete.assert_called_once_with(
-                "SocialFlow",
-                key,
-            )
+            assert mocked_delete.call_args_list == [
+                call("SocialFlow", credential_key)
+                for credential_key in keys
+            ]
         else:
             mocked_delete.assert_not_called()
 
@@ -536,3 +563,65 @@ def test_keyring_deletion_failure_preserves_pending_cleanup(
 
     assert repository.all() == ()
     assert reloaded_journal.all() == ()
+
+def test_failed_user_token_deletion_is_recoverable(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    repository = InMemoryAccountRepository()
+
+    account = Account(
+        name="Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    repository.add(account)
+
+    journal = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_credential_cleanup.json"
+    )
+
+    store = FakeCredentialStore()
+
+    page_key = FacebookCredentialKeys.page_access_token(account)
+    user_key = FacebookCredentialKeys.user_access_token(account)
+
+    store.save(page_key, "secret-page-token")
+    store.save(user_key, "secret-user-token")
+
+    coordinator = RemoveAccountWithCredentialCleanup(
+        remove_account=RemoveAccount(repository),
+        account_repository=repository,
+        cleanup_repository=journal,
+        credential_store=store,
+    )
+
+    original_delete = store.delete
+
+    def fail_user_token_delete(key: str) -> None:
+        if key == user_key:
+            raise OSError("Simulated User token deletion failure")
+
+        original_delete(key)
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            store,
+            "delete",
+            fail_user_token_delete,
+        )
+
+        with pytest.raises(
+            AccountCredentialCleanupIncompleteError
+        ):
+            coordinator.execute(account)
+
+    assert repository.all() == ()
+    assert page_key not in store.secrets
+    assert store.secrets[user_key] == "secret-user-token"
+    assert journal.all() == (user_key,)
+
+    coordinator.recover_pending()
+
+    assert store.secrets == {}
+    assert journal.all() == ()

@@ -24,8 +24,8 @@ from socialflow.modules.accounts.services.update_account import UpdateAccount
 from socialflow.modules.accounts.services.update_instagram_account_identity import (
     UpdateInstagramAccountIdentity,
 )
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-    UpdateAccountWithInstagramCleanup,
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import (
+    UpdateAccountWithCredentialCleanup,
 )
 from socialflow.modules.accounts.services.connection_verifier import (
     ConnectionVerifier,
@@ -121,8 +121,8 @@ class AccountsPage(QWidget):
         save_instagram_credentials: SaveInstagramCredentials | None = None,
         get_instagram_credentials: GetInstagramCredentials | None = None,
         delete_instagram_credentials: DeleteInstagramCredentials | None = None,
-        update_account_with_instagram_cleanup: (
-                UpdateAccountWithInstagramCleanup | None
+        update_account_with_credential_cleanup: (
+                UpdateAccountWithCredentialCleanup | None
         ) = None,
         update_instagram_account_identity: (
                 UpdateInstagramAccountIdentity | None
@@ -160,8 +160,8 @@ class AccountsPage(QWidget):
         self._save_instagram_credentials = save_instagram_credentials
         self._get_instagram_credentials = get_instagram_credentials
         self._delete_instagram_credentials = delete_instagram_credentials
-        self._update_account_with_instagram_cleanup = (
-            update_account_with_instagram_cleanup
+        self._update_account_with_credential_cleanup = (
+            update_account_with_credential_cleanup
         )
         self._update_instagram_account_identity = (
             update_instagram_account_identity
@@ -368,7 +368,7 @@ class AccountsPage(QWidget):
             delete_instagram_credentials=lambda: self._delete_instagram_credentials,
             get_facebook_credentials=lambda: self._get_facebook_credentials,
             remove_account_with_credential_cleanup=lambda: self._remove_account_with_credential_cleanup,
-            update_account_with_instagram_cleanup=lambda: self._update_account_with_instagram_cleanup,
+            update_account_with_credential_cleanup=lambda: self._update_account_with_credential_cleanup,
             update_instagram_account_identity=(
                 lambda: self._update_instagram_account_identity
             ),
@@ -635,6 +635,9 @@ class AccountsPage(QWidget):
             return
 
         self.account_form.set_account(account)
+        if account.destination == PublishingDestination.FACEBOOK:
+            self._load_facebook_user_token(account)
+            return
 
         if (
                 account.destination != PublishingDestination.WORDPRESS
@@ -652,6 +655,47 @@ class AccountsPage(QWidget):
             self.account_form.wordpress_application_password_input.setText(
                 password
             )
+
+    def _load_facebook_user_token(
+            self,
+            account: Account,
+    ) -> None:
+        """Restore the saved Facebook User access token."""
+        credential_reader = self._get_facebook_credentials
+
+        if credential_reader is None:
+            return
+
+        context = self._current_facebook_discovery_context()
+
+        try:
+            token = credential_reader.get_user_access_token(
+                account
+            )
+
+        except CredentialStorageError:
+            if (
+                    context == self._current_facebook_discovery_context()
+                    and self.account_list.selected_account() == account
+            ):
+                self.account_status.show_warning(
+                    "The saved Facebook User access token "
+                    "could not be retrieved."
+                )
+            return
+
+        if (
+                context != self._current_facebook_discovery_context()
+                or self.account_list.selected_account() != account
+                or self.account_form.selected_destination()
+                != PublishingDestination.FACEBOOK
+                or self.account_form.facebook_user_token_input.text()
+        ):
+            return
+
+        self.account_form.restore_facebook_user_access_token(
+            token or ""
+        )
 
     def _update_account_buttons(self) -> None:
         """Synchronize account action buttons with selection."""

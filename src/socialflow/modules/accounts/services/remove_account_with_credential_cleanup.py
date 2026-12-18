@@ -138,6 +138,7 @@ class RemoveAccountWithCredentialCleanup:
         if account.destination == PublishingDestination.FACEBOOK:
             return (
                 FacebookCredentialKeys.page_access_token(account),
+                FacebookCredentialKeys.user_access_token(account),
             )
 
         if account.destination == PublishingDestination.WORDPRESS:

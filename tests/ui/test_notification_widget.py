@@ -196,3 +196,167 @@ def test_clear_notification_restores_default_icon(qtbot) -> None:
         widget.dismiss_button.icon().pixmap(size).toImage()
         == get_icon("close").pixmap(size).toImage()
     )
+
+@pytest.mark.parametrize(
+    ("severity", "icon_name", "foreground"),
+    [
+        (NotificationSeverity.SUCCESS, "status-success", "#166534"),
+        (NotificationSeverity.ERROR, "status-error", "#991b1b"),
+        (NotificationSeverity.WARNING, "status-warning", "#92400e"),
+        (NotificationSeverity.INFO, "info", "#1e40af"),
+        (NotificationSeverity.PROGRESS, "status-progress", "#374151"),
+    ],
+)
+def test_notification_displays_severity_icon(
+    qtbot,
+    severity: NotificationSeverity,
+    icon_name: str,
+    foreground: str,
+) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(make_notification(severity))
+
+    size = QSize(20, 20)
+    expected = get_icon(
+        icon_name,
+        color=QColor(foreground),
+    ).pixmap(size)
+
+    actual = widget.severity_icon.pixmap()
+
+    assert widget.severity_icon.size() == size
+    assert actual is not None
+    assert not actual.isNull()
+    assert actual.toImage() == expected.toImage()
+
+    assert (
+        widget.severity_icon.accessibleName()
+        == f"{severity.value.capitalize()} notification"
+    )
+
+
+def test_severity_icon_updates_when_notification_changes(qtbot) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.SUCCESS)
+    )
+    success_image = widget.severity_icon.pixmap().toImage()
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.ERROR)
+    )
+    error_image = widget.severity_icon.pixmap().toImage()
+
+    assert success_image != error_image
+
+
+def test_clear_notification_removes_severity_icon(qtbot) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(make_notification())
+    widget.clear_notification()
+
+    pixmap = widget.severity_icon.pixmap()
+
+    assert pixmap is None or pixmap.isNull()
+    assert widget.severity_icon.accessibleName() == ""
+    assert widget.isHidden()
+
+def test_widget_dismisses_notification_automatically(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal.get_notification_timeout_ms",
+        lambda _severity: 25,
+    )
+
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    with qtbot.waitSignal(
+        widget._dismissal_timer.expired,
+        timeout=1000,
+    ):
+        widget.show_notification(
+            make_notification(NotificationSeverity.SUCCESS)
+        )
+
+    assert widget.notification is None
+    assert widget.isHidden()
+    assert not widget._dismissal_timer.is_active
+
+
+def test_manual_dismissal_stops_timer(qtbot) -> None:
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.ERROR)
+    )
+
+    assert widget._dismissal_timer.is_active
+
+    widget.dismiss_button.click()
+
+    assert widget.notification is None
+    assert not widget._dismissal_timer.is_active
+
+
+def test_progress_replaces_timed_notification(qtbot, monkeypatch) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal.get_notification_timeout_ms",
+        lambda severity: (
+            None if severity is NotificationSeverity.PROGRESS else 25
+        ),
+    )
+
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.SUCCESS)
+    )
+
+    progress = make_notification(NotificationSeverity.PROGRESS)
+    widget.show_notification(progress)
+
+    qtbot.wait(75)
+
+    assert widget.notification is progress
+    assert not widget.isHidden()
+    assert not widget._dismissal_timer.is_active
+
+
+def test_replacement_notification_gets_new_timeout(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal.get_notification_timeout_ms",
+        lambda severity: (
+            25 if severity is NotificationSeverity.SUCCESS else 10_000
+        ),
+    )
+
+    widget = NotificationWidget()
+    qtbot.addWidget(widget)
+
+    widget.show_notification(
+        make_notification(NotificationSeverity.SUCCESS)
+    )
+
+    replacement = make_notification(NotificationSeverity.WARNING)
+    widget.show_notification(replacement)
+
+    qtbot.wait(75)
+
+    assert widget.notification is replacement
+    assert widget._dismissal_timer.is_active
+
+    widget.clear_notification()

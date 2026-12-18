@@ -7,6 +7,9 @@ from socialflow.modules.posts.services.errors import (
     PublisherNotConfiguredError,
     PublicationOutcomeUnknownError,
 )
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+)
 
 
 class ErrorCategory(str, Enum):
@@ -40,9 +43,10 @@ class ErrorClassifier:
         if isinstance(
                 error,
                 (
-                        EmptyPostError,
-                        ImagePreparationNotConfiguredError,
-                        PublisherNotConfiguredError,
+                    FacebookPageAccessError,
+                    EmptyPostError,
+                    ImagePreparationNotConfiguredError,
+                    PublisherNotConfiguredError,
                 ),
         ):
             return ErrorCategory.PERMANENT

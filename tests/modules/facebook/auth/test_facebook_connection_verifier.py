@@ -56,7 +56,7 @@ def test_valid_page_connection() -> None:
         FacebookCredentialKeys.page_access_token(account)
     )
     client.get.assert_called_once_with(
-        path="123456789",
+        path="me",
         access_token="test-page-token",
         params={"fields": "id,name"},
     )

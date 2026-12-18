@@ -265,3 +265,168 @@ def test_multiple_facebook_accounts_have_independent_tokens(
 
     assert get.execute(first) is None
     assert get.execute(second) == "second-token"
+
+def test_user_and_page_tokens_are_independent(
+    facebook_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    save = SaveFacebookCredentials(store)
+    get = GetFacebookCredentials(store)
+    delete = DeleteFacebookCredentials(store)
+
+    user_key = FacebookCredentialKeys.user_access_token(
+        facebook_account
+    )
+
+    page_key = FacebookCredentialKeys.page_access_token(
+        facebook_account
+    )
+
+    assert user_key == (
+        f"facebook:{facebook_account.id}:user_access_token"
+    )
+    assert user_key != page_key
+
+    assert save.execute(
+        facebook_account,
+        "page-token",
+    ) is True
+
+    assert save.save_user_access_token(
+        facebook_account,
+        "extended-user-token",
+    ) is True
+
+    assert get.execute(facebook_account) == "page-token"
+
+    assert get.get_user_access_token(
+        facebook_account
+    ) == "extended-user-token"
+
+    delete.delete_user_access_token(facebook_account)
+
+    assert get.get_user_access_token(
+        facebook_account
+    ) is None
+
+    assert get.execute(facebook_account) == "page-token"
+
+
+def test_blank_user_token_preserves_existing_token(
+    facebook_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    save = SaveFacebookCredentials(store)
+    get = GetFacebookCredentials(store)
+
+    assert get.get_user_access_token(
+        facebook_account
+    ) is None
+
+    assert save.save_user_access_token(
+        facebook_account,
+        "  extended-user-token  ",
+    ) is True
+
+    assert save.save_user_access_token(
+        facebook_account,
+        "   ",
+    ) is False
+
+    assert get.get_user_access_token(
+        facebook_account
+    ) == "extended-user-token"
+
+
+def test_multiple_accounts_have_independent_user_tokens(
+    store: FakeCredentialStore,
+) -> None:
+    first = Account(
+        name="First Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    second = Account(
+        name="Second Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    save = SaveFacebookCredentials(store)
+    get = GetFacebookCredentials(store)
+    delete = DeleteFacebookCredentials(store)
+
+    save.save_user_access_token(first, "first-user-token")
+    save.save_user_access_token(second, "second-user-token")
+
+    assert get.get_user_access_token(first) == "first-user-token"
+    assert get.get_user_access_token(second) == "second-user-token"
+
+    delete.delete_user_access_token(first)
+
+    assert get.get_user_access_token(first) is None
+    assert get.get_user_access_token(second) == "second-user-token"
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["save", "get", "delete"],
+)
+def test_user_token_storage_failures_are_wrapped(
+    operation: str,
+    facebook_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    store.fail_operation = operation
+
+    with pytest.raises(CredentialStorageError) as exc_info:
+        if operation == "save":
+            SaveFacebookCredentials(store).save_user_access_token(
+                facebook_account,
+                "sensitive-user-token",
+            )
+        elif operation == "get":
+            GetFacebookCredentials(store).get_user_access_token(
+                facebook_account
+            )
+        else:
+            DeleteFacebookCredentials(store).delete_user_access_token(
+                facebook_account
+            )
+
+    assert isinstance(
+        exc_info.value.__cause__,
+        RuntimeError,
+    )
+
+    assert "sensitive-user-token" not in str(exc_info.value)
+
+
+@pytest.mark.parametrize(
+    "operation",
+    ["save", "get", "delete"],
+)
+def test_user_token_services_reject_non_facebook_accounts(
+    operation: str,
+    store: FakeCredentialStore,
+) -> None:
+    account = Account(
+        name="WordPress Site",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    with pytest.raises(ValueError):
+        if operation == "save":
+            SaveFacebookCredentials(store).save_user_access_token(
+                account,
+                "user-token",
+            )
+        elif operation == "get":
+            GetFacebookCredentials(store).get_user_access_token(
+                account
+            )
+        else:
+            DeleteFacebookCredentials(store).delete_user_access_token(
+                account
+            )
+
+    assert store.secrets == {}

@@ -65,7 +65,16 @@ class RecordingTransport(FacebookHttpTransport):
         headers: Mapping[str, str],
         timeout: float,
     ) -> FacebookHttpResponse:
-        raise AssertionError("Unexpected HTTP GET request.")
+        assert url == (
+            "https://graph.facebook.com/v24.0/"
+            "me?fields=id%2Cname"
+        )
+        assert headers["Authorization"] == "Bearer test-page-token"
+
+        return FacebookHttpResponse(
+            status_code=200,
+            body=b'{"id":"123456789"}',
+        )
 
     def post(
         self,

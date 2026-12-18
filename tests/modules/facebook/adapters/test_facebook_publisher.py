@@ -1,6 +1,6 @@
 from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 from uuid import UUID
 import pytest
 
@@ -28,6 +28,12 @@ from socialflow.modules.posts.models.image_attachment import (
 )
 from socialflow.modules.posts.services.prepared_image import (
     PreparedImage,
+)
+from socialflow.modules.facebook.api.facebook_api_error import (
+    FacebookApiError,
+)
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
 )
 
 
@@ -90,11 +96,17 @@ def test_successful_facebook_publication() -> None:
         )
     )
 
-    service.publish_text.assert_called_once_with(
-        page_id="123456789",
-        access_token="page-secret-token",
-        message="Hello Facebook!",
-    )
+    assert service.method_calls == [
+        call.require_page_access(
+            page_id="123456789",
+            access_token="page-secret-token",
+        ),
+        call.publish_text(
+            page_id="123456789",
+            access_token="page-secret-token",
+            message="Hello Facebook!",
+        ),
+    ]
 
 def test_rejects_missing_facebook_configuration() -> None:
     account = make_account()
@@ -874,3 +886,57 @@ def test_multiple_photo_publishing_error_propagates(
     )
     service.publish_photo.assert_not_called()
     service.publish_text.assert_not_called()
+
+@pytest.mark.parametrize("image_count", [0, 1, 2])
+@pytest.mark.parametrize(
+    "error",
+    [
+        FacebookApiError(
+            message="Expired token",
+            code=190,
+        ),
+        FacebookApiError(
+            message="Network unavailable",
+            is_transient=True,
+        ),
+        FacebookPageAccessError("Page identity mismatch"),
+    ],
+)
+def test_failed_preflight_prevents_all_publication(
+    tmp_path: Path,
+    image_count: int,
+    error: Exception,
+) -> None:
+    publisher, credentials, service = make_publisher()
+    service.require_page_access.side_effect = error
+
+    attachments = []
+
+    for index in range(image_count):
+        path = tmp_path / f"photo-{index}.jpg"
+        path.write_bytes(b"test-image")
+        attachments.append(ImageAttachment(path=path))
+
+    post = PreparedPost(
+        source=Post(
+            text="Test post",
+            language=Language.ENGLISH,
+            images=tuple(attachments),
+        )
+    )
+
+    with pytest.raises(type(error)) as caught:
+        publisher.publish(post)
+
+    assert caught.value is error
+
+    credentials.get.assert_called_once()
+
+    service.require_page_access.assert_called_once_with(
+        page_id="123456789",
+        access_token="page-secret-token",
+    )
+
+    service.publish_text.assert_not_called()
+    service.publish_photo.assert_not_called()
+    service.publish_multiple_photos.assert_not_called()

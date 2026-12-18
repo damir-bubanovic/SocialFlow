@@ -23,9 +23,12 @@ from socialflow.modules.accounts.services.remove_account_with_credential_cleanup
     RemoveAccountWithCredentialCleanup,
 )
 from socialflow.modules.accounts.services.update_account import UpdateAccount
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-    InstagramConversionCleanupIncompleteError,
-    UpdateAccountWithInstagramCleanup,
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import (
+    AccountConversionCleanupIncompleteError,
+    UpdateAccountWithCredentialCleanup,
+)
+from socialflow.modules.accounts.services.facebook_credential_keys import (
+    FacebookCredentialKeys,
 )
 
 
@@ -61,7 +64,7 @@ def setup_conversion(tmp_path):
     key = f"instagram:{current.id}:access_token"
     store.save(key, "secret-instagram-token")
 
-    service = UpdateAccountWithInstagramCleanup(
+    service = UpdateAccountWithCredentialCleanup(
         update_account=UpdateAccount(repository),
         cleanup_repository=journal,
         credential_store=store,
@@ -214,7 +217,7 @@ def test_failed_token_deletion_is_recovered(
 
     store.fail_delete = True
 
-    with pytest.raises(InstagramConversionCleanupIncompleteError):
+    with pytest.raises(AccountConversionCleanupIncompleteError):
         service.execute(
             current,
             Account(
@@ -374,7 +377,7 @@ def test_conversion_recovers_both_credentials_after_failure(
 
     store.fail_delete = True
 
-    with pytest.raises(InstagramConversionCleanupIncompleteError):
+    with pytest.raises(AccountConversionCleanupIncompleteError):
         service.execute(
             current,
             Account(
@@ -542,4 +545,239 @@ def test_conversion_failure_after_metadata_write_is_recoverable(
     recovery.recover_pending()
 
     assert store.secrets == {}
+    assert journal.all() == ()
+
+@pytest.fixture
+def facebook_conversion(tmp_path):
+    repository = InMemoryAccountRepository()
+
+    current = Account(
+        name="Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    repository.add(current)
+
+    journal = JsonPendingCredentialCleanupRepository(
+        tmp_path / "pending_credential_cleanup.json"
+    )
+
+    store = FakeCredentialStore()
+
+    page_key = FacebookCredentialKeys.page_access_token(
+        current
+    )
+
+    user_key = FacebookCredentialKeys.user_access_token(
+        current
+    )
+
+    store.save(page_key, "secret-page-token")
+    store.save(user_key, "secret-user-token")
+
+    service = UpdateAccountWithCredentialCleanup(
+        update_account=UpdateAccount(repository),
+        cleanup_repository=journal,
+        credential_store=store,
+        account_repository=repository,
+    )
+
+    recovery = RemoveAccountWithCredentialCleanup(
+        remove_account=RemoveAccount(repository),
+        account_repository=repository,
+        cleanup_repository=journal,
+        credential_store=store,
+    )
+
+    return (
+        repository,
+        current,
+        journal,
+        store,
+        page_key,
+        user_key,
+        service,
+        recovery,
+    )
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_facebook_conversion_removes_both_tokens(
+    facebook_conversion,
+    destination,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        page_key,
+        user_key,
+        service,
+        _recovery,
+    ) = facebook_conversion
+
+    updated = Account(
+        name="Converted Account",
+        destination=destination,
+    )
+
+    service.execute(current, updated)
+
+    persisted = repository.all()[0]
+
+    assert persisted.id == current.id
+    assert persisted.destination == destination
+    assert page_key not in store.secrets
+    assert user_key not in store.secrets
+    assert journal.all() == ()
+
+
+@pytest.mark.parametrize(
+    "metadata_persisted",
+    [False, True],
+)
+def test_failed_facebook_conversion_recovers_safely(
+    facebook_conversion,
+    metadata_persisted,
+    monkeypatch,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        page_key,
+        user_key,
+        service,
+        recovery,
+    ) = facebook_conversion
+
+    original_update = repository.update
+
+    def fail_update(old, new) -> None:
+        if metadata_persisted:
+            original_update(old, new)
+
+        raise OSError("Simulated account update failure")
+
+    updated = Account(
+        name="Converted Account",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            repository,
+            "update",
+            fail_update,
+        )
+
+        with pytest.raises(OSError):
+            service.execute(current, updated)
+
+    assert store.secrets[page_key] == "secret-page-token"
+    assert store.secrets[user_key] == "secret-user-token"
+
+    if metadata_persisted:
+        assert journal.all() == (page_key, user_key)
+    else:
+        assert journal.all() == ()
+
+    recovery.recover_pending()
+
+    if metadata_persisted:
+        assert page_key not in store.secrets
+        assert user_key not in store.secrets
+    else:
+        assert store.secrets[page_key] == "secret-page-token"
+        assert store.secrets[user_key] == "secret-user-token"
+
+    assert journal.all() == ()
+
+
+def test_failed_facebook_user_token_cleanup_is_recoverable(
+    facebook_conversion,
+    monkeypatch,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        page_key,
+        user_key,
+        service,
+        recovery,
+    ) = facebook_conversion
+
+    original_delete = store.delete
+
+    def fail_user_token_delete(key: str) -> None:
+        if key == user_key:
+            raise OSError("Simulated User token cleanup failure")
+
+        original_delete(key)
+
+    updated = Account(
+        name="Converted Account",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            store,
+            "delete",
+            fail_user_token_delete,
+        )
+
+        with pytest.raises(
+            AccountConversionCleanupIncompleteError
+        ):
+            service.execute(current, updated)
+
+    assert repository.all()[0].destination == (
+        PublishingDestination.WORDPRESS
+    )
+
+    assert page_key not in store.secrets
+    assert store.secrets[user_key] == "secret-user-token"
+    assert journal.all() == (user_key,)
+
+    recovery.recover_pending()
+
+    assert store.secrets == {}
+    assert journal.all() == ()
+
+
+def test_regular_facebook_update_preserves_both_tokens(
+    facebook_conversion,
+) -> None:
+    (
+        repository,
+        current,
+        journal,
+        store,
+        page_key,
+        user_key,
+        service,
+        _recovery,
+    ) = facebook_conversion
+
+    updated = Account(
+        name="Renamed Facebook Page",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    service.execute(current, updated)
+
+    assert repository.all()[0].name == "Renamed Facebook Page"
+    assert store.secrets[page_key] == "secret-page-token"
+    assert store.secrets[user_key] == "secret-user-token"
     assert journal.all() == ()

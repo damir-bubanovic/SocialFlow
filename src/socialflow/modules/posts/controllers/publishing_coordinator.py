@@ -19,6 +19,9 @@ from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.services.build_retry_request import BuildRetryRequest
 from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publish_result import PublishResult
+from socialflow.modules.posts.components.publishing_error_formatter import (
+    PublishingErrorFormatter,
+)
 
 
 class PublishingCoordinator(QObject):
@@ -158,6 +161,19 @@ class PublishingCoordinator(QObject):
                 " Resource cleanup is incomplete "
                 f"for {cleanup_failed} accounts."
             )
+
+        credential_messages: list[str] = []
+
+        for result in results:
+            guidance = PublishingErrorFormatter.credential_message(
+                result
+            )
+
+            if guidance is not None and guidance not in credential_messages:
+                credential_messages.append(guidance)
+
+        if credential_messages:
+            message += " " + " ".join(credential_messages)
 
         if unconfirmed:
             severity = NotificationSeverity.WARNING

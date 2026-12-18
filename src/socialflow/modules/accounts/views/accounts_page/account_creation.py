@@ -40,6 +40,7 @@ class AccountCreationCoordinator:
             [], SaveWordPressCredentials | None
         ],
         save_selected_facebook_page_token: Callable[[Account], None],
+        save_facebook_user_access_token: Callable[[Account, str], bool],
         save_instagram_access_token: Callable[[Account, str], bool],
     ) -> None:
         self.account_form = account_form
@@ -50,6 +51,9 @@ class AccountCreationCoordinator:
         self._resolve_add_account = add_account
         self._resolve_remove_account = remove_account
         self._resolve_save_wordpress_credentials = save_wordpress_credentials
+        self.save_facebook_user_access_token = (
+            save_facebook_user_access_token
+        )
         self.save_selected_facebook_page_token = save_selected_facebook_page_token
         self.save_instagram_access_token = save_instagram_access_token
 
@@ -77,6 +81,11 @@ class AccountCreationCoordinator:
             return
 
         account = self.account_form.account()
+        facebook_user_token = (
+            self.account_form.facebook_user_access_token()
+            if account.destination == PublishingDestination.FACEBOOK
+            else ""
+        )
         password = self.account_form.wordpress_application_password()
         instagram_token = self.account_form.instagram_access_token()
         self.account_form.instagram_access_token_input.clear()
@@ -152,6 +161,29 @@ class AccountCreationCoordinator:
                         else "The account was removed after "
                         "credential storage failed."
                     ),
+                )
+                return
+
+        if (
+            account.destination == PublishingDestination.FACEBOOK
+            and facebook_user_token
+        ):
+            try:
+                self.save_facebook_user_access_token(
+                    account,
+                    facebook_user_token,
+                )
+
+            except CredentialStorageError:
+                # The account and its publishing credential remain intact.
+                self._refresh_accounts()
+                self.account_status.show_error()
+                self._accounts_changed()
+                self._notify_outcome(
+                    NotificationSeverity.WARNING,
+                    "Account added with credential warning",
+                    "The account was added, but the Facebook User "
+                    "access token could not be saved.",
                 )
                 return
 

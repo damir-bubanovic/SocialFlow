@@ -29,6 +29,12 @@ from tests.modules.posts.views.posts_page_helpers import (
     create_publication_id_generator,
     create_tag_services,
 )
+from socialflow.modules.facebook.api.facebook_api_error import (
+    FacebookApiError,
+)
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+)
 
 
 def test_posts_page_delegates_publish_request(qtbot) -> None:
@@ -1357,5 +1363,129 @@ def test_publishing_notification_reports_uncertain_outcomes(
             account.name not in notification.message
             for account in accounts
         )
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize(
+    ("error", "guidance"),
+    [
+        (
+            FacebookApiError(message="secret-token", code=190),
+            "Facebook access token expired or invalid. "
+            "Reconnect the Facebook Page.",
+        ),
+        (
+            FacebookPageAccessError("secret-token"),
+            "Facebook Page credentials could not be verified. "
+            "Reconnect the Facebook Page in Accounts.",
+        ),
+        (
+            FacebookApiError(message="secret-token", code=10),
+            "Facebook Page permissions are insufficient. "
+            "Check the Page access permissions.",
+        ),
+        (
+            FacebookApiError(message="secret-token", code=200),
+            "Facebook Page permissions are insufficient. "
+            "Check the Page access permissions.",
+        ),
+        (
+            FacebookApiError(message="secret-token", code=100),
+            None,
+        ),
+        (
+            FacebookApiError(
+                message="secret-token",
+                is_transient=True,
+            ),
+            None,
+        ),
+        (RuntimeError("secret-token"), None),
+    ],
+)
+@pytest.mark.parametrize("mixed_outcomes", [False, True])
+def test_publishing_notification_includes_safe_credential_guidance(
+    qtbot,
+    error: Exception,
+    guidance: str | None,
+    mixed_outcomes: bool,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    received: list[Notification] = []
+    page.notification_requested.connect(received.append)
+
+    def make_account(index: int) -> Account:
+        return Account(
+            name=f"Private account {index}",
+            destination=PublishingDestination.FACEBOOK,
+        )
+
+    results = [
+        PublishResult(
+            account=make_account(index),
+            succeeded=False,
+            error=error,
+        )
+        for index in range(2)
+    ]
+
+    expected_message = (
+        "Published successfully to 0 of 2 accounts. Failed accounts: 2."
+    )
+
+    if mixed_outcomes:
+        results.extend(
+            [
+                PublishResult(
+                    account=make_account(2),
+                    succeeded=True,
+                ),
+                PublishResult(
+                    account=make_account(3),
+                    succeeded=False,
+                    error=PublicationOutcomeUnknownError("secret-token"),
+                ),
+            ]
+        )
+
+        expected_message = (
+            "Published successfully to 1 of 4 accounts. Failed accounts: 2."
+            " Unconfirmed accounts: 1."
+            " Check the destination accounts before publishing again "
+            "to avoid duplicate posts."
+        )
+
+    if guidance is not None:
+        expected_message += f" {guidance}"
+
+    try:
+        page._publishing._on_publish_results(tuple(results))
+
+        assert len(received) == 1
+        notification = received[0]
+
+        assert notification.source == "publishing"
+        assert notification.technical_details is None
+        assert notification.message == expected_message
+
+        if mixed_outcomes:
+            assert notification.severity is NotificationSeverity.WARNING
+            assert notification.title == "Publishing outcome unconfirmed"
+        else:
+            assert notification.severity is NotificationSeverity.ERROR
+            assert notification.title == "Publishing failed"
+
+        assert "secret-token" not in notification.message
+
+        assert all(
+            result.account.name not in notification.message
+            for result in results
+        )
+
+        if guidance is not None:
+            assert guidance in page.publish_status.text()
+
     finally:
         page.shutdown()

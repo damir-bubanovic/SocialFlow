@@ -8,6 +8,7 @@ from PySide6.QtWidgets import QApplication
 _ICON_NAMES: dict[str, str] = {
     "eye": "fa6.eye",
     "eye-off": "fa6.eye-slash",
+    "copy": "fa6s.copy",
     "search": "fa6s.magnifying-glass",
     "user-plus": "fa6s.user-plus",
     "plus": "fa6s.plus",
@@ -27,6 +28,11 @@ _ICON_NAMES: dict[str, str] = {
     "refresh": "fa6s.arrows-rotate",
     "restore": "fa6s.trash-arrow-up",
     "publish": "fa6s.paper-plane",
+    "info": "fa6s.circle-info",
+    "status-success": "fa6s.circle-check",
+    "status-error": "fa6s.circle-xmark",
+    "status-warning": "fa6s.triangle-exclamation",
+    "status-progress": "fa6s.hourglass-half",
 }
 
 

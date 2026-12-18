@@ -136,3 +136,30 @@ def test_button_is_not_default_action(visibility_controls):
 
     assert not button.autoDefault()
     assert not button.isDefault()
+
+def test_access_token_visibility_uses_token_specific_labels(qtbot):
+    token_input = QLineEdit()
+    token_input.setText("test-token")
+
+    button = PasswordVisibilityButton(
+        token_input,
+        secret_name="access token",
+    )
+
+    qtbot.addWidget(token_input)
+    qtbot.addWidget(button)
+
+    assert button.toolTip() == "Show access token"
+    assert button.accessibleName() == "Show access token"
+
+    button.click()
+
+    assert token_input.echoMode() == QLineEdit.EchoMode.Normal
+    assert button.toolTip() == "Hide access token"
+    assert button.accessibleName() == "Hide access token"
+
+    button.reset_visibility()
+
+    assert token_input.echoMode() == QLineEdit.EchoMode.Password
+    assert token_input.text() == "test-token"
+    assert button.toolTip() == "Show access token"

@@ -446,3 +446,29 @@ def test_journal_rejects_fifo(
     assert stat.S_ISFIFO(path.lstat().st_mode)
     assert stat.S_IMODE(path.lstat().st_mode) == 0o600
     assert list(tmp_path.iterdir()) == [path]
+
+def test_journal_accepts_facebook_user_access_token_key(
+    tmp_path,
+) -> None:
+    path = tmp_path / "pending_credential_cleanup.json"
+
+    repository = JsonPendingCredentialCleanupRepository(
+        path
+    )
+
+    key = (
+        "facebook:12345678-1234-5678-1234-567812345678"
+        ":user_access_token"
+    )
+
+    repository.add(key)
+
+    reloaded = JsonPendingCredentialCleanupRepository(
+        path
+    )
+
+    assert reloaded.all() == (key,)
+
+    reloaded.remove(key)
+
+    assert repository.all() == ()

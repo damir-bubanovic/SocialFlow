@@ -1,6 +1,8 @@
-
 from socialflow.modules.facebook.api.facebook_api_error import (
     FacebookApiError,
+)
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
 )
 from socialflow.modules.posts.services.error_classifier import (
     ErrorCategory,
@@ -12,15 +14,17 @@ class PublishingErrorFormatter:
     """Convert publishing failures into user-friendly messages."""
 
     @staticmethod
-    def format(result: PublishResult) -> str:
-        """Return a safe message for a publishing result."""
+    def credential_message(result: PublishResult) -> str | None:
+        """Return safe credential guidance for a confirmed failure."""
+        if result.succeeded or result.outcome_unknown:
+            return None
+
         error = result.error
 
-        if result.outcome_unknown:
+        if isinstance(error, FacebookPageAccessError):
             return (
-                "Publication could not be confirmed. "
-                "Check the destination account before publishing again "
-                "to avoid duplicate posts."
+                "Facebook Page credentials could not be verified. "
+                "Reconnect the Facebook Page in Accounts."
             )
 
         if isinstance(error, FacebookApiError):
@@ -35,6 +39,25 @@ class PublishingErrorFormatter:
                     "Facebook Page permissions are insufficient. "
                     "Check the Page access permissions."
                 )
+
+        return None
+
+    @staticmethod
+    def format(result: PublishResult) -> str:
+        """Return a safe message for a publishing result."""
+        if result.outcome_unknown:
+            return (
+                "Publication could not be confirmed. "
+                "Check the destination account before publishing again "
+                "to avoid duplicate posts."
+            )
+
+        credential_message = PublishingErrorFormatter.credential_message(
+            result
+        )
+
+        if credential_message is not None:
+            return credential_message
 
         if result.error_category is ErrorCategory.TRANSIENT:
             return "Connection problem. Check your connection before retrying."

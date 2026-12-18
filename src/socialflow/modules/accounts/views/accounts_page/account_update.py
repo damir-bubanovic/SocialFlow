@@ -12,7 +12,7 @@ from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.update_account import UpdateAccount
 from socialflow.modules.accounts.services.update_instagram_account_identity import InstagramIdentityCleanupIncompleteError, UpdateInstagramAccountIdentity
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import InstagramConversionCleanupIncompleteError, UpdateAccountWithInstagramCleanup
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import AccountConversionCleanupIncompleteError, UpdateAccountWithCredentialCleanup
 from socialflow.modules.accounts.services.delete_wordpress_credentials import DeleteWordPressCredentials
 from socialflow.modules.accounts.services.credential_errors import CredentialStorageError
 from socialflow.modules.accounts.services.save_wordpress_credentials import SaveWordPressCredentials
@@ -59,13 +59,14 @@ class AccountUpdateCoordinator:
         get_facebook_credentials: Callable[
             [], GetFacebookCredentials | None
         ],
-        update_account_with_instagram_cleanup: Callable[
-            [], UpdateAccountWithInstagramCleanup | None
+        update_account_with_credential_cleanup: Callable[
+            [], UpdateAccountWithCredentialCleanup | None
         ],
         update_instagram_account_identity: Callable[
             [], UpdateInstagramAccountIdentity | None
         ],
         save_selected_facebook_page_token: Callable[[Account], None],
+        save_facebook_user_access_token: Callable[[Account, str], bool],
         save_instagram_access_token: Callable[[Account, str], bool],
     ) -> None:
         self.account_form = account_form
@@ -82,13 +83,16 @@ class AccountUpdateCoordinator:
         self._resolve_delete_facebook_credentials = delete_facebook_credentials
         self._resolve_delete_instagram_credentials = delete_instagram_credentials
         self._resolve_get_facebook_credentials = get_facebook_credentials
-        self._resolve_update_account_with_instagram_cleanup = (
-            update_account_with_instagram_cleanup
+        self._resolve_update_account_with_credential_cleanup = (
+            update_account_with_credential_cleanup
         )
         self._resolve_update_instagram_account_identity = (
             update_instagram_account_identity
         )
         self.save_selected_facebook_page_token = save_selected_facebook_page_token
+        self.save_facebook_user_access_token = (
+            save_facebook_user_access_token
+        )
         self.save_instagram_access_token = save_instagram_access_token
 
         self._facebook_transaction = FacebookCredentialTransaction(
@@ -141,8 +145,8 @@ class AccountUpdateCoordinator:
         return self._resolve_get_facebook_credentials()
 
     @property
-    def _update_account_with_instagram_cleanup(self) -> UpdateAccountWithInstagramCleanup | None:
-        return self._resolve_update_account_with_instagram_cleanup()
+    def _update_account_with_credential_cleanup(self) -> UpdateAccountWithCredentialCleanup | None:
+        return self._resolve_update_account_with_credential_cleanup()
 
     @property
     def _update_instagram_account_identity(
@@ -216,6 +220,11 @@ class AccountUpdateCoordinator:
             return
 
         updated = self.account_form.account()
+        facebook_user_token = (
+            self.account_form.facebook_user_access_token()
+            if updated.destination == PublishingDestination.FACEBOOK
+            else ""
+        )
         password = self.account_form.wordpress_application_password()
         instagram_token = self.account_form.instagram_access_token()
         self.account_form.instagram_access_token_input.clear()
@@ -246,6 +255,7 @@ class AccountUpdateCoordinator:
             updated,
             password,
             instagram_token,
+            facebook_user_token,
         ):
             return
 
@@ -270,6 +280,7 @@ class AccountUpdateCoordinator:
         updated: Account,
         password: str,
         instagram_token: str,
+        facebook_user_token: str,
     ) -> bool:
         """Persist credentials after account metadata is updated."""
         # Save credentials when the updated account is WordPress.
@@ -302,6 +313,35 @@ class AccountUpdateCoordinator:
                     NotificationSeverity.WARNING,
                     'Account updated with credential warning',
                     'The account was updated, but credentials could not be saved.',
+                )
+                return False
+
+        if (
+            updated.destination == PublishingDestination.FACEBOOK
+            and facebook_user_token
+        ):
+            facebook_account = Account(
+                name=updated.name.strip(),
+                destination=PublishingDestination.FACEBOOK,
+                id=current.id,
+                facebook_config=updated.facebook_config,
+            )
+
+            try:
+                self.save_facebook_user_access_token(
+                    facebook_account,
+                    facebook_user_token,
+                )
+
+            except CredentialStorageError:
+                self._refresh_accounts()
+                self.account_status.show_error()
+                self._accounts_changed()
+                self._notify_outcome(
+                    NotificationSeverity.WARNING,
+                    "Account updated with credential warning",
+                    "The account was updated, but the Facebook User "
+                    "access token could not be saved.",
                 )
                 return False
 
@@ -361,27 +401,34 @@ class AccountUpdateCoordinator:
         if (
                 current.destination == PublishingDestination.FACEBOOK
                 and updated.destination != PublishingDestination.FACEBOOK
-                and self._delete_facebook_credentials is not None
+                and self._update_account_with_credential_cleanup is None
         ):
-            try:
-                self._delete_facebook_credentials.execute(current)
-            except CredentialStorageError:
-                self._refresh_accounts()
-                self.account_status.show_error()
-                self._accounts_changed()
-                self._notify_outcome(
-                    NotificationSeverity.WARNING,
-                    'Account updated with cleanup warning',
-                    'The account was updated, but credential cleanup is incomplete.',
-                )
-                return False
+            delete_credentials = self._delete_facebook_credentials
+
+            if delete_credentials is not None:
+                try:
+                    delete_credentials.execute(current)
+                    delete_credentials.delete_user_access_token(
+                        current
+                    )
+
+                except CredentialStorageError:
+                    self._refresh_accounts()
+                    self.account_status.show_error()
+                    self._accounts_changed()
+                    self._notify_outcome(
+                        NotificationSeverity.WARNING,
+                        'Account updated with cleanup warning',
+                        'The account was updated, but credential cleanup is incomplete.',
+                    )
+                    return False
 
         # Legacy fallback for callers without the crash-safe
         # Instagram conversion service.
         if (
                 current.destination == PublishingDestination.INSTAGRAM
                 and updated.destination != PublishingDestination.INSTAGRAM
-                and self._update_account_with_instagram_cleanup is None
+                and self._update_account_with_credential_cleanup is None
         ):
             if self._delete_instagram_credentials is None:
                 self._refresh_accounts()
@@ -473,11 +520,14 @@ class AccountUpdateCoordinator:
         """Persist account metadata and handle credential rollback."""
         try:
             if (
-                    current.destination == PublishingDestination.INSTAGRAM
-                    and updated.destination != PublishingDestination.INSTAGRAM
-                    and self._update_account_with_instagram_cleanup is not None
+                current.destination in (
+                PublishingDestination.FACEBOOK,
+                PublishingDestination.INSTAGRAM,
+            )
+                and updated.destination != current.destination
+                and self._update_account_with_credential_cleanup is not None
             ):
-                self._update_account_with_instagram_cleanup.execute(
+                self._update_account_with_credential_cleanup.execute(
                     current,
                     updated,
                 )
@@ -486,9 +536,9 @@ class AccountUpdateCoordinator:
                     current,
                     updated,
                 )
-        except InstagramConversionCleanupIncompleteError:
-            # Account metadata was updated, but the obsolete Instagram token
-            # still requires cleanup. Startup recovery will retry it.
+        except AccountConversionCleanupIncompleteError:
+            # Account metadata was updated, but obsolete credentials
+            # still require cleanup. Startup recovery will retry it.
             self._refresh_accounts()
             self.account_status.show_error()
             self._accounts_changed()

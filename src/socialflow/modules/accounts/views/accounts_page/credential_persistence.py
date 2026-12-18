@@ -60,6 +60,30 @@ class AccountCredentialPersistence:
 
         service.execute(account, token)
 
+    def save_facebook_user_access_token(
+        self,
+        account: Account,
+        access_token: str,
+    ) -> bool:
+        """Save the supplied Facebook User token securely."""
+        if account.destination != PublishingDestination.FACEBOOK:
+            return False
+
+        if not access_token.strip():
+            return False
+
+        service = self._save_facebook_credentials
+
+        if service is None:
+            raise CredentialStorageError(
+                "Secure Facebook credential storage is unavailable."
+            )
+
+        return service.save_user_access_token(
+            account,
+            access_token,
+        )
+
     def save_instagram_access_token(
         self,
         account: Account,

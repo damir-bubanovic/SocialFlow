@@ -6,23 +6,42 @@ from socialflow.modules.accounts.models.account import Account
 from .helpers import FakeCredentialStore, create_page, select_platform, create_facebook_account
 
 
-def test_converting_facebook_to_wordpress_deletes_token(qtbot) -> None:
+def test_converting_facebook_to_wordpress_deletes_token(
+    qtbot,
+) -> None:
     store = FakeCredentialStore()
     page, repository = create_page(store)
     qtbot.addWidget(page)
 
     create_facebook_account(page)
+
     original = repository.all()[0]
-    key = FacebookCredentialKeys.page_access_token(original)
+
+    page_key = FacebookCredentialKeys.page_access_token(
+        original
+    )
+
+    user_key = FacebookCredentialKeys.user_access_token(
+        original
+    )
+
+    store.save(user_key, "secret-user-token")
 
     page.account_list.setCurrentRow(0)
-    select_platform(page, PublishingDestination.WORDPRESS)
+
+    select_platform(
+        page,
+        PublishingDestination.WORDPRESS,
+    )
+
     page.update_button.click()
 
     assert repository.all()[0].destination == (
         PublishingDestination.WORDPRESS
     )
-    assert key not in store.secrets
+
+    assert page_key not in store.secrets
+    assert user_key not in store.secrets
 
 
 def test_removing_facebook_account_deletes_token(qtbot) -> None:
@@ -31,14 +50,25 @@ def test_removing_facebook_account_deletes_token(qtbot) -> None:
     qtbot.addWidget(page)
 
     create_facebook_account(page)
+
     account = repository.all()[0]
-    key = FacebookCredentialKeys.page_access_token(account)
+
+    page_key = FacebookCredentialKeys.page_access_token(
+        account
+    )
+
+    user_key = FacebookCredentialKeys.user_access_token(
+        account
+    )
+
+    store.save(user_key, "secret-user-token")
 
     page.account_list.setCurrentRow(0)
     page.remove_button.click()
 
     assert repository.all() == ()
-    assert key not in store.secrets
+    assert page_key not in store.secrets
+    assert user_key not in store.secrets
 
 
 def test_failed_facebook_account_removal_preserves_token(

@@ -109,7 +109,10 @@ def test_facebook_verification_invalid_credentials(qtbot) -> None:
     verifier.verify.assert_called_once_with(account)
     assert page.account_status.property("status") == "error"
     assert page.account_status.text() == (
-        "The Facebook account connection could not be verified."
+         "Facebook Page access token is missing, expired or invalid, "
+        "or the required permissions are unavailable. "
+        "In Accounts, use a fresh user access token to discover "
+        "and select the Page, then save changes."
     )
     assert page.verify_button.isEnabled()
 

@@ -12,6 +12,7 @@ pytestmark = pytest.mark.usefixtures("qapp")
 ICON_NAMES = (
     "eye",
     "eye-off",
+    "copy",
     "search",
     "user-plus",
     "plus",
@@ -31,6 +32,11 @@ ICON_NAMES = (
     "refresh",
     "restore",
     "publish",
+    "info",
+    "status-success",
+    "status-error",
+    "status-warning",
+    "status-progress",
 )
 
 

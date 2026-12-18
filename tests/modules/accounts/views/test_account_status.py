@@ -540,3 +540,146 @@ def test_account_status_rejected_invalidation_preserves_generation(
     assert status.presentation_generation == generation
     assert status.text() == "Account updated."
     assert status.property("status") == "success"
+
+def test_manual_dismissal_releases_verification_ownership(
+    qtbot,
+) -> None:
+    status = AccountStatus()
+    qtbot.addWidget(status)
+
+    status.show_connection_error("Connection failed.")
+
+    generation = status.presentation_generation
+
+    presentation_id = status.bind_verification_context(
+        "account-key",
+        3,
+        expected_generation=generation,
+    )
+
+    status.dismiss_button.click()
+
+    assert status.text() == ""
+    assert status.property("status") == ""
+    assert status.isHidden()
+    assert status.verification_context is None
+    assert status.presentation_generation == generation + 1
+    assert not status._dismissal_timer.is_active
+
+    assert status.invalidate_verification_context(
+        presentation_id
+    ) is False
+
+
+def test_automatic_dismissal_releases_verification_ownership(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal."
+        "get_notification_timeout_ms",
+        lambda _severity: 25,
+    )
+
+    status = AccountStatus()
+    qtbot.addWidget(status)
+
+    with qtbot.waitSignal(
+        status._dismissal_timer.expired,
+        timeout=1000,
+    ):
+        status.show_connection_error(
+            "Connection failed."
+        )
+
+        generation = status.presentation_generation
+
+        status.bind_verification_context(
+            "account-key",
+            3,
+            expected_generation=generation,
+        )
+
+    assert status.text() == ""
+    assert status.verification_context is None
+    assert status.presentation_generation == generation + 1
+
+    assert status.bind_verification_context(
+        "account-key",
+        3,
+        expected_generation=generation,
+    ) is None
+
+
+def test_replacement_timer_preserves_newer_verification_ownership(
+    qtbot,
+    monkeypatch,
+) -> None:
+    from socialflow.application.notifications.notification import (
+        NotificationSeverity,
+    )
+
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal."
+        "get_notification_timeout_ms",
+        lambda severity: (
+            25
+            if severity is NotificationSeverity.SUCCESS
+            else 10_000
+        ),
+    )
+
+    status = AccountStatus()
+    qtbot.addWidget(status)
+
+    status.show_success()
+
+    status.show_connection_error(
+        "New verification feedback."
+    )
+
+    generation = status.presentation_generation
+
+    status.bind_verification_context(
+        "new-account-key",
+        7,
+        expected_generation=generation,
+    )
+
+    context = status.verification_context
+
+    qtbot.wait(75)
+
+    assert context is not None
+    assert status.verification_context == context
+    assert status.presentation_generation == generation
+    assert status.text() == "New verification feedback."
+    assert status._dismissal_timer.is_active
+
+    status.clear_status()
+
+
+def test_invalidation_cancels_inline_dismissal_timer(
+    qtbot,
+) -> None:
+    status = AccountStatus()
+    qtbot.addWidget(status)
+
+    status.show_connection_error(
+        "Old verification feedback."
+    )
+
+    presentation_id = status.bind_verification_context(
+        "account-key",
+        3,
+    )
+
+    assert status._dismissal_timer.is_active
+
+    assert status.invalidate_verification_context(
+        presentation_id
+    ) is True
+
+    assert status.text() == ""
+    assert status.verification_context is None
+    assert not status._dismissal_timer.is_active

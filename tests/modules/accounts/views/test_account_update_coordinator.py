@@ -38,6 +38,7 @@ def workflow():
     deps.form.account.return_value = updated
     deps.form.wordpress_application_password.return_value = "test-password"
     deps.form.instagram_access_token.return_value = "test-token"
+    deps.form.facebook_user_access_token.return_value = ""
     deps.form.selected_facebook_page_token.return_value = ""
 
     deps.resolve_list.return_value = deps.list_accounts
@@ -69,9 +70,10 @@ def workflow():
         delete_facebook_credentials=deps.resolve_delete_facebook,
         delete_instagram_credentials=deps.resolve_delete_instagram,
         get_facebook_credentials=deps.resolve_get_facebook,
-        update_account_with_instagram_cleanup=deps.resolve_conversion,
+        update_account_with_credential_cleanup=deps.resolve_conversion,
         update_instagram_account_identity=deps.resolve_identity,
         save_selected_facebook_page_token=deps.save_selected_facebook,
+        save_facebook_user_access_token=deps.save_facebook_user,
         save_instagram_access_token=deps.save_instagram,
     )
 
@@ -371,16 +373,33 @@ def test_unchanged_instagram_identity_uses_regular_update(workflow):
     assert_success(deps)
 
 
-def test_instagram_conversion_uses_crash_safe_service(workflow):
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.FACEBOOK,
+        PublishingDestination.INSTAGRAM,
+    ],
+)
+def test_provider_conversion_uses_crash_safe_service(
+    workflow,
+    destination,
+):
     coordinator, deps, current, updated = workflow
 
-    current.destination = PublishingDestination.INSTAGRAM
+    current.destination = destination
 
     coordinator.update()
 
-    deps.conversion.execute.assert_called_once_with(current, updated)
+    deps.conversion.execute.assert_called_once_with(
+        current,
+        updated,
+    )
+
     deps.update.execute.assert_not_called()
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_facebook.execute.assert_not_called()
+
+    deps.delete_facebook.delete_user_access_token.assert_not_called()
 
     assert_success(deps)
 

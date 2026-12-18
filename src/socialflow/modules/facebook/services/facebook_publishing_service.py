@@ -26,6 +26,9 @@ from socialflow.modules.posts.models.image_attachment import (
 from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
     is_trusted_facebook_cdn_url,
 )
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    require_facebook_page_access,
+)
 
 
 class FacebookPublishingService:
@@ -41,6 +44,19 @@ class FacebookPublishingService:
             )
 
         self._client = client
+
+    def require_page_access(
+        self,
+        *,
+        page_id: str,
+        access_token: str,
+    ) -> None:
+        """Verify access before starting publication."""
+        require_facebook_page_access(
+            self._client,
+            page_id=page_id,
+            access_token=access_token,
+        )
 
     @staticmethod
     def _is_publication_outcome_unknown(

@@ -1,4 +1,4 @@
-
+from PySide6.QtWidgets import QLineEdit
 from threading import Event, Thread
 from unittest.mock import Mock
 
@@ -89,7 +89,12 @@ def test_discovery_populates_accounts_page(qtbot) -> None:
     assert page.account_form.facebook_page_selector.itemText(1) == (
         "First Page"
     )
-    assert page.account_form.facebook_user_token_input.text() == ""
+    assert page.account_form.facebook_user_token_input.text() == USER_TOKEN
+    assert (
+            page.account_form.facebook_user_token_input.echoMode()
+            == QLineEdit.EchoMode.Password
+    )
+    assert page.account_form.facebook_user_token_visibility_button.isEnabled()
     assert page.account_form.facebook_discover_button.isEnabled()
 
     page.account_form.facebook_page_selector.setCurrentIndex(1)
@@ -130,7 +135,12 @@ def test_discovery_api_error_restores_button(qtbot) -> None:
         page.account_form.facebook_discover_button.click()
 
     assert page.account_form.facebook_discover_button.isEnabled()
-    assert page.account_form.facebook_user_token_input.text() == ""
+    assert page.account_form.facebook_user_token_input.text() == USER_TOKEN
+    assert (
+            page.account_form.facebook_user_token_input.echoMode()
+            == QLineEdit.EchoMode.Password
+    )
+    assert page.account_form.facebook_user_token_visibility_button.isEnabled()
     assert page.account_form.facebook_page_selector.count() == 1
     expected_message = (
         "Facebook Pages could not be retrieved. "
@@ -174,7 +184,12 @@ def test_discovery_without_service_reports_error(qtbot) -> None:
     assert page._facebook_discovery_controller is None
     assert page.account_form.facebook_discover_button.isEnabled()
     assert page.account_status.property("status") == "error"
-    assert page.account_form.facebook_user_token_input.text() == ""
+    assert page.account_form.facebook_user_token_input.text() == USER_TOKEN
+    assert (
+            page.account_form.facebook_user_token_input.echoMode()
+            == QLineEdit.EchoMode.Password
+    )
+    assert page.account_form.facebook_user_token_visibility_button.isEnabled()
 
 
 def test_discovery_ignores_overlapping_requests(qtbot) -> None:

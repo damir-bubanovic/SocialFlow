@@ -133,15 +133,18 @@ class AccountRemovalCoordinator:
                 self._report_cleanup_warning()
                 return
 
-        if (
-                account.destination == PublishingDestination.FACEBOOK
-                and self._delete_facebook_credentials is not None
-        ):
-            try:
-                self._delete_facebook_credentials.execute(account)
-            except CredentialStorageError:
-                self._report_cleanup_warning()
-                return
+        if account.destination == PublishingDestination.FACEBOOK:
+            delete_credentials = self._delete_facebook_credentials
+
+            if delete_credentials is not None:
+                try:
+                    delete_credentials.execute(account)
+                    delete_credentials.delete_user_access_token(
+                        account
+                    )
+                except CredentialStorageError:
+                    self._report_cleanup_warning()
+                    return
 
         if (
             account.destination == PublishingDestination.INSTAGRAM

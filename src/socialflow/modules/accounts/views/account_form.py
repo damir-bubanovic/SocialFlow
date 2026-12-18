@@ -9,7 +9,22 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Signal
 
-from socialflow.ui.widgets import PasswordVisibilityButton
+from socialflow.ui.widgets import (
+    FieldHelpLabel,
+    PasswordVisibilityButton,
+    SensitiveTextCopyButton,
+)
+from socialflow.modules.accounts.views.account_field_help import (
+    ACCOUNT_NAME_HELP,
+    PLATFORM_HELP,
+    FACEBOOK_USER_TOKEN_HELP,
+    FACEBOOK_PAGE_SELECTOR_HELP,
+    FACEBOOK_PAGE_ID_HELP,
+    FACEBOOK_PAGE_NAME_HELP,
+    WORDPRESS_SITE_URL_HELP,
+    WORDPRESS_USERNAME_HELP,
+    WORDPRESS_PASSWORD_HELP,
+)
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.models.facebook_page_config import (
     FacebookPageConfig,
@@ -56,10 +71,30 @@ class AccountForm(QWidget):
         )
         self.facebook_user_token_input = QLineEdit(self)
         self.facebook_user_token_input.setPlaceholderText(
-            "Temporary Facebook user access token"
+            "Facebook user access token"
         )
-        self.facebook_user_token_input.setEchoMode(
-            QLineEdit.EchoMode.Password
+        self.facebook_user_token_visibility_button = PasswordVisibilityButton(
+            self.facebook_user_token_input,
+            self,
+            secret_name="access token",
+        )
+        self.facebook_user_token_copy_button = SensitiveTextCopyButton(
+            self.facebook_user_token_visibility_button,
+            self,
+        )
+
+        self.facebook_user_token_layout = QHBoxLayout()
+        self.facebook_user_token_layout.setContentsMargins(0, 0, 0, 0)
+        self.facebook_user_token_layout.setSpacing(6)
+
+        self.facebook_user_token_layout.addWidget(
+            self.facebook_user_token_input
+        )
+        self.facebook_user_token_layout.addWidget(
+            self.facebook_user_token_visibility_button
+        )
+        self.facebook_user_token_layout.addWidget(
+            self.facebook_user_token_copy_button
         )
 
         self.facebook_discover_button = QPushButton(
@@ -141,21 +176,67 @@ class AccountForm(QWidget):
         set_button_icon(self.add_button, "user-plus")
 
         layout = QFormLayout()
-        layout.addRow("Name", self.name_input)
-        layout.addRow("Platform", self.destination_input)
 
-        self.facebook_page_id_label = QLabel("Page ID", self)
-        self.facebook_page_name_label = QLabel("Page name", self)
-        self.facebook_user_token_label = QLabel(
-            "User access token", self
+        self.name_label = FieldHelpLabel(
+            "Name",
+            ACCOUNT_NAME_HELP,
+            self,
         )
-        self.facebook_page_selector_label = QLabel(
-            "Discovered Pages", self
+        self.platform_label = FieldHelpLabel(
+            "Platform",
+            PLATFORM_HELP,
+            self,
+        )
+
+        self.name_label.label.setBuddy(self.name_input)
+        self.platform_label.label.setBuddy(self.destination_input)
+
+        layout.addRow(self.name_label, self.name_input)
+        layout.addRow(self.platform_label, self.destination_input)
+
+        self.facebook_page_id_label = FieldHelpLabel(
+            "Page ID",
+            FACEBOOK_PAGE_ID_HELP,
+            self,
+        )
+
+        self.facebook_page_name_label = FieldHelpLabel(
+            "Page name",
+            FACEBOOK_PAGE_NAME_HELP,
+            self,
+        )
+
+        self.facebook_user_token_label = FieldHelpLabel(
+            "User access token",
+            FACEBOOK_USER_TOKEN_HELP,
+            self,
+        )
+
+        self.facebook_page_selector_label = FieldHelpLabel(
+            "Page selection",
+            FACEBOOK_PAGE_SELECTOR_HELP,
+            self,
+        )
+
+        self.facebook_page_id_label.label.setBuddy(
+            self.facebook_page_id_input
+        )
+
+        self.facebook_page_name_label.label.setBuddy(
+            self.facebook_page_name_input
+        )
+
+        self.facebook_user_token_label.label.setBuddy(
+            self.facebook_user_token_input
+        )
+
+        self.facebook_page_selector_label.label.setBuddy(
+            self.facebook_page_selector
         )
 
         layout.addRow(
             self.facebook_user_token_label,
-            self.facebook_user_token_input,
+            self.facebook_user_token_layout,
         )
         layout.addRow(self.facebook_discover_button)
         layout.addRow(
@@ -195,10 +276,34 @@ class AccountForm(QWidget):
             self.instagram_access_token_input,
         )
 
-        self.wordpress_site_url_label = QLabel("Site URL", self)
-        self.wordpress_username_label = QLabel("Username", self)
-        self.wordpress_password_label = QLabel(
-            "Application password", self
+        self.wordpress_site_url_label = FieldHelpLabel(
+            "Site URL",
+            WORDPRESS_SITE_URL_HELP,
+            self,
+        )
+
+        self.wordpress_username_label = FieldHelpLabel(
+            "Username",
+            WORDPRESS_USERNAME_HELP,
+            self,
+        )
+
+        self.wordpress_password_label = FieldHelpLabel(
+            "Application password",
+            WORDPRESS_PASSWORD_HELP,
+            self,
+        )
+
+        self.wordpress_site_url_label.label.setBuddy(
+            self.wordpress_site_url_input
+        )
+
+        self.wordpress_username_label.label.setBuddy(
+            self.wordpress_username_input
+        )
+
+        self.wordpress_password_label.label.setBuddy(
+            self.wordpress_application_password_input
         )
 
         layout.addRow(
@@ -268,7 +373,7 @@ class AccountForm(QWidget):
     def set_account(self, account: Account) -> None:
         """Populate the form with an existing account."""
         self.clear_discovered_facebook_pages()
-        self.facebook_user_token_input.clear()
+        self._reset_facebook_user_token()
         self.set_facebook_discovery_running(False)
 
         self.name_input.setText(account.name)
@@ -300,6 +405,17 @@ class AccountForm(QWidget):
                 account.facebook_config.page_name
             )
 
+            if account.facebook_config.is_complete():
+                display_name = (
+                        account.facebook_config.page_name.strip()
+                        or account.facebook_config.page_id.strip()
+                )
+
+                self.facebook_page_selector.setItemText(
+                    0,
+                    f"Saved: {display_name}",
+                )
+
         if (
             account.destination == PublishingDestination.INSTAGRAM
             and account.instagram_config is not None
@@ -330,7 +446,7 @@ class AccountForm(QWidget):
     def clear(self) -> None:
         """Reset the account form."""
         self.clear_discovered_facebook_pages()
-        self.facebook_user_token_input.clear()
+        self._reset_facebook_user_token()
         self.set_facebook_discovery_running(False)
 
         self.name_input.clear()
@@ -357,12 +473,14 @@ class AccountForm(QWidget):
         )
 
         if not is_facebook:
-            self.facebook_user_token_input.clear()
+            self._reset_facebook_user_token()
             self.clear_discovered_facebook_pages()
 
         for widget in (
                 self.facebook_user_token_label,
                 self.facebook_user_token_input,
+                self.facebook_user_token_visibility_button,
+                self.facebook_user_token_copy_button,
                 self.facebook_discover_button,
                 self.facebook_page_selector_label,
                 self.facebook_page_selector,
@@ -441,22 +559,41 @@ class AccountForm(QWidget):
         """Return the application password entered by the user."""
         return self.wordpress_application_password_input.text()
 
+    def facebook_user_access_token(self) -> str:
+        """Return the User access token entered in the form."""
+        return self.facebook_user_token_input.text().strip()
+
+    def restore_facebook_user_access_token(
+            self,
+            access_token: str,
+    ) -> None:
+        """Restore a saved User token in its masked state."""
+        self.facebook_user_token_visibility_button.reset_visibility()
+        self.facebook_user_token_input.setText(access_token)
+
+    def _reset_facebook_user_token(self) -> None:
+        """Clear the displayed token and restore its masked state."""
+        self.restore_facebook_user_access_token("")
 
     def _request_facebook_discovery(self) -> None:
         """Request Page discovery using the temporary user token."""
         token = self.facebook_user_token_input.text().strip()
-        self.facebook_user_token_input.clear()
+        self.facebook_user_token_visibility_button.reset_visibility()
 
         if not token:
             return
 
         self.clear_discovered_facebook_pages()
-        self.facebook_discover_button.setEnabled(False)
+        self.set_facebook_discovery_running(True)
         self.facebook_discovery_requested.emit(token)
 
     def set_facebook_discovery_running(self, running: bool) -> None:
-        """Update the discovery button state."""
-        self.facebook_discover_button.setEnabled(not running)
+        """Update discovery controls while the request is in progress."""
+        enabled = not running
+
+        self.facebook_discover_button.setEnabled(enabled)
+        self.facebook_user_token_input.setEnabled(enabled)
+        self.facebook_user_token_visibility_button.setEnabled(enabled)
 
     def set_discovered_facebook_pages(
         self,

@@ -17,6 +17,9 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.instagram.api.instagram_api_error import (
     InstagramApiError,
 )
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+)
 
 
 @pytest.mark.parametrize(
@@ -33,6 +36,7 @@ def test_classifies_transient_errors(error: Exception) -> None:
 @pytest.mark.parametrize(
     "error",
     [
+        FacebookPageAccessError("Page identity mismatch"),
         EmptyPostError("Post is empty."),
         PublisherNotConfiguredError("Publisher missing."),
         ImagePreparationNotConfiguredError("Image preparation missing."),

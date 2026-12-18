@@ -200,6 +200,17 @@ def test_verification_inline_status_respects_account_context(
             )
         )
 
+        if (
+                destination is PublishingDestination.FACEBOOK
+                and status is ConnectionStatus.INVALID_CREDENTIALS
+        ):
+            expected_message = (
+                "Facebook Page access token is missing, expired or invalid, "
+                "or the required permissions are unavailable. "
+                "In Accounts, use a fresh user access token to discover "
+                "and select the Page, then save changes."
+            )
+
     if context_state == "unchanged":
         assert secret not in page.account_status.text()
         assert page.account_status.text() == expected_message

@@ -33,8 +33,8 @@ from socialflow.modules.accounts.services.update_instagram_account_identity impo
 from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_repository import (
     JsonPendingCredentialCleanupRepository,
 )
-from socialflow.modules.accounts.services.update_account_with_instagram_cleanup import (
-    UpdateAccountWithInstagramCleanup,
+from socialflow.modules.accounts.services.update_account_with_credential_cleanup import (
+    UpdateAccountWithCredentialCleanup,
 )
 from socialflow.modules.accounts.views.accounts_page import AccountsPage
 
@@ -112,8 +112,8 @@ def create_page_with_conversion_cleanup(
         save_facebook_credentials=SaveFacebookCredentials(store),
         get_facebook_credentials=GetFacebookCredentials(store),
         delete_facebook_credentials=DeleteFacebookCredentials(store),
-        update_account_with_instagram_cleanup=(
-            UpdateAccountWithInstagramCleanup(
+        update_account_with_credential_cleanup=(
+            UpdateAccountWithCredentialCleanup(
                 update_account=update_account,
                 cleanup_repository=journal,
                 credential_store=store,

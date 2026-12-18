@@ -66,6 +66,10 @@ def test_multiple_photo_publishing_uses_two_uploads_and_one_feed_post(
     credentials.get.return_value = "test-page-token"
 
     transport = Mock()
+    transport.get.return_value = FacebookHttpResponse(
+        status_code=200,
+        body=b'{"id":"123456789"}',
+    )
     transport.post.side_effect = [
         FacebookHttpResponse(
             status_code=200,
@@ -191,6 +195,10 @@ def test_failed_third_upload_cleans_up_previous_photos(
     credentials.get.return_value = "test-page-token"
 
     transport = Mock()
+    transport.get.return_value = FacebookHttpResponse(
+        status_code=200,
+        body=b'{"id":"123456789"}',
+    )
     transport.post.side_effect = [
         FacebookHttpResponse(
             status_code=200,

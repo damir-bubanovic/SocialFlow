@@ -1,6 +1,6 @@
 """Reusable visibility toggle for sensitive text fields."""
 
-from PySide6.QtCore import QSize
+from PySide6.QtCore import QSize, Signal
 from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
 
 from socialflow.ui.icons import get_icon
@@ -9,14 +9,19 @@ from socialflow.ui.icons import get_icon
 class PasswordVisibilityButton(QPushButton):
     """Toggle a sensitive text field between masked and visible."""
 
+    visibility_changed = Signal(bool)
+
     def __init__(
         self,
         password_input: QLineEdit,
         parent: QWidget | None = None,
+        *,
+        secret_name: str = "password",
     ) -> None:
         super().__init__(parent)
 
         self._password_input = password_input
+        self._secret_name = secret_name
 
         self.setFixedWidth(32)
         self.setIconSize(QSize(16, 16))
@@ -26,6 +31,16 @@ class PasswordVisibilityButton(QPushButton):
         self.clicked.connect(self.toggle_visibility)
 
         self.reset_visibility()
+
+    @property
+    def password_input(self) -> QLineEdit:
+        """Return the associated sensitive text field."""
+        return self._password_input
+
+    @property
+    def secret_name(self) -> str:
+        """Return the descriptive name of the credential."""
+        return self._secret_name
 
     def toggle_visibility(self) -> None:
         """Toggle the current visibility state."""
@@ -46,10 +61,13 @@ class PasswordVisibilityButton(QPushButton):
             get_icon("eye" if visible else "eye-off")
         )
 
-        description = "Hide password" if visible else "Show password"
+        action = "Hide" if visible else "Show"
+        description = f"{action} {self._secret_name}"
 
         self.setToolTip(description)
         self.setAccessibleName(description)
+
+        self.visibility_changed.emit(visible)
 
     def reset_visibility(self) -> None:
         """Restore the secure masked state."""

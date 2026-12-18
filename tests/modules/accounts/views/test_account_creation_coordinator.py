@@ -31,6 +31,7 @@ def workflow():
     deps.form.account.return_value = account
     deps.form.wordpress_application_password.return_value = "test-password"
     deps.form.instagram_access_token.return_value = "test-token"
+    deps.form.facebook_user_access_token.return_value = "test-user-token"
 
     coordinator = AccountCreationCoordinator(
         account_form=deps.form,
@@ -42,6 +43,7 @@ def workflow():
         remove_account=deps.resolve_remove,
         save_wordpress_credentials=deps.resolve_wordpress,
         save_selected_facebook_page_token=deps.save_facebook,
+        save_facebook_user_access_token=deps.save_facebook_user,
         save_instagram_access_token=deps.save_instagram,
     )
 
@@ -100,8 +102,14 @@ def test_successful_creation(workflow, destination):
 
     if destination == PublishingDestination.FACEBOOK:
         deps.save_facebook.assert_called_once_with(account)
+
+        deps.save_facebook_user.assert_called_once_with(
+            account,
+            "test-user-token",
+        )
     else:
         deps.save_facebook.assert_not_called()
+        deps.save_facebook_user.assert_not_called()
 
     if destination == PublishingDestination.INSTAGRAM:
         deps.save_instagram.assert_called_once_with(
@@ -333,4 +341,40 @@ def test_instagram_token_is_cleared_before_account_persistence(
     deps.save_instagram.assert_called_once_with(
         account,
         "test-token",
+    )
+
+def test_user_token_save_failure_preserves_created_account(
+    workflow,
+):
+    coordinator, deps, account = workflow
+
+    account.destination = PublishingDestination.FACEBOOK
+
+    deps.form.selected_destination.return_value = (
+        PublishingDestination.FACEBOOK
+    )
+
+    deps.save_facebook_user.side_effect = CredentialStorageError(
+        "Sensitive storage diagnostic"
+    )
+
+    coordinator.create()
+
+    deps.save_facebook.assert_called_once_with(account)
+
+    deps.save_facebook_user.assert_called_once_with(
+        account,
+        "test-user-token",
+    )
+
+    deps.resolve_remove.assert_not_called()
+
+    deps.status.show_error.assert_called_once_with()
+    deps.status.show_success.assert_not_called()
+
+    deps.notify.assert_called_once_with(
+        NotificationSeverity.WARNING,
+        "Account added with credential warning",
+        "The account was added, but the Facebook User "
+        "access token could not be saved.",
     )

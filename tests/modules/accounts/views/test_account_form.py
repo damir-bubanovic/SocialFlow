@@ -343,3 +343,94 @@ def test_account_form_action_button_icons(
         button.icon().pixmap(expected_size).toImage()
         == get_icon(icon_name).pixmap(expected_size).toImage()
     )
+
+def test_common_account_help_is_available_for_all_platforms(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+    form.show()
+
+    for index in range(form.destination_input.count()):
+        form.destination_input.setCurrentIndex(index)
+
+        assert form.name_label.help_button.isVisible()
+        assert form.platform_label.help_button.isVisible()
+
+
+def test_wordpress_help_follows_platform_visibility_and_edit_mode(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+    form.show()
+
+    labels = (
+        form.wordpress_site_url_label,
+        form.wordpress_username_label,
+        form.wordpress_password_label,
+    )
+
+    for index in range(form.destination_input.count()):
+        form.destination_input.setCurrentIndex(index)
+
+        is_wordpress = (
+            form.selected_destination()
+            == PublishingDestination.WORDPRESS
+        )
+
+        for label in labels:
+            assert label.help_button.isVisible() == is_wordpress
+            assert label.help_button.toolTip()
+
+    form.set_account(
+        Account(
+            name="My WordPress",
+            destination=PublishingDestination.WORDPRESS,
+        )
+    )
+
+    assert all(
+        label.help_button.isVisible()
+        for label in labels
+    )
+
+    form.clear()
+
+    assert all(
+        not label.help_button.isVisible()
+        for label in labels
+    )
+
+
+def test_wordpress_password_help_does_not_change_credentials(qtbot):
+    from PySide6.QtWidgets import QDialog, QLabel
+
+    form = AccountForm()
+    qtbot.addWidget(form)
+    form.show()
+
+    form.destination_input.setCurrentIndex(
+        form.destination_input.findData(
+            PublishingDestination.WORDPRESS
+        )
+    )
+
+    form.wordpress_application_password_input.setText("test-secret")
+
+    button = form.wordpress_password_label.help_button
+    button.click()
+
+    dialog = button.findChild(QDialog)
+    assert dialog is not None
+
+    details = dialog.findChild(QLabel).text()
+
+    assert "Add New Application Password" in details
+    assert "Do not enter your normal WordPress login password" in details
+    assert "test-secret" not in details
+
+    dialog.reject()
+
+    assert form.wordpress_application_password() == "test-secret"
+
+    assert (
+        form.wordpress_application_password_input.echoMode()
+        == QLineEdit.EchoMode.Password
+    )

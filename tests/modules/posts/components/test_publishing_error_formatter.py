@@ -15,6 +15,9 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.posts.services.errors import (
     PublicationOutcomeUnknownError,
 )
+from socialflow.modules.facebook.auth.facebook_page_access import (
+    FacebookPageAccessError,
+)
 
 
 @pytest.mark.parametrize(
@@ -35,6 +38,11 @@ from socialflow.modules.posts.services.errors import (
         (
             RuntimeError("Internal diagnostic information."),
             "Publishing failed. Please check the details.",
+        ),
+        (
+            FacebookPageAccessError("Sensitive diagnostic"),
+            "Facebook Page credentials could not be verified. "
+            "Reconnect the Facebook Page in Accounts.",
         ),
     ],
 )

@@ -266,3 +266,32 @@ def test_main_window_receives_publishing_notification(qtbot) -> None:
     assert window.notification_widget.message_label.text() == (
         "Published successfully to 0 of 1 accounts."
     )
+
+def test_automatic_dismissal_preserves_notification_history(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal.get_notification_timeout_ms",
+        lambda _severity: 25,
+    )
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+
+    notification = Notification(
+        severity=NotificationSeverity.SUCCESS,
+        title="Connection verified",
+        message="The account connection is working.",
+        source="accounts",
+    )
+
+    with qtbot.waitSignal(
+        window.notification_widget._dismissal_timer.expired,
+        timeout=3000,
+    ):
+        window.notification_manager.publish(notification)
+
+    assert window.notification_widget.notification is None
+    assert window.notification_widget.isHidden()
+    assert window.notification_manager.history == (notification,)

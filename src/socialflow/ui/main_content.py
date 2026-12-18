@@ -139,7 +139,7 @@ class MainContent(QWidget):
         remove_account_with_credential_cleanup = accounts.remove_account_with_credential_cleanup
         update_account = accounts.update_account
         update_instagram_account_identity = accounts.update_instagram_account_identity
-        update_account_with_instagram_cleanup = accounts.update_account_with_instagram_cleanup
+        update_account_with_credential_cleanup = accounts.update_account_with_credential_cleanup
 
         wordpress_taxonomy = build_wordpress_taxonomy_composition(
             credential_store=credential_store,
@@ -270,8 +270,8 @@ class MainContent(QWidget):
                 save_instagram_credentials=save_instagram_credentials,
                 get_instagram_credentials=get_instagram_credentials,
                 delete_instagram_credentials=delete_instagram_credentials,
-                update_account_with_instagram_cleanup=(
-                    update_account_with_instagram_cleanup
+                update_account_with_credential_cleanup=(
+                    update_account_with_credential_cleanup
                 ),
                 update_instagram_account_identity=(
                     update_instagram_account_identity
