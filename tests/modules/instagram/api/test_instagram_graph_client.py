@@ -55,11 +55,16 @@ def test_get_uses_versioned_instagram_url() -> None:
     transport = FakeInstagramTransport()
     client = InstagramGraphClient("v24.0", transport=transport)
 
-    result = client.get("me", "test-token")
+    result = client.get(
+        "123",
+        "test-token",
+        params={"fields": "id,username"},
+    )
 
     assert result["id"] == "123"
+    assert result["username"] == "test_account"
     assert transport.get_requests[0][0] == (
-        "https://graph.instagram.com/v24.0/me"
+        "https://graph.facebook.com/v24.0/123?fields=id%2Cusername"
     )
 
 
@@ -112,7 +117,7 @@ def test_post_sends_form_encoded_body() -> None:
 
     url, headers, body, timeout = transport.post_requests[0]
 
-    assert url == "https://graph.instagram.com/v24.0/123/media"
+    assert url == "https://graph.facebook.com/v24.0/123/media"
     assert urlsplit(url).query == ""
     assert headers["Authorization"] == "Bearer secret-token"
     assert headers["Content-Type"] == (

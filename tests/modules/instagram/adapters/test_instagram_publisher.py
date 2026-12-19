@@ -1,4 +1,4 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 from pathlib import Path
@@ -16,6 +16,12 @@ from socialflow.modules.posts.services.errors import (
 )
 from socialflow.modules.instagram.adapters.instagram_publisher import (
     InstagramPublisher,
+)
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
 )
 
 
@@ -180,12 +186,16 @@ def test_instagram_publisher_rejects_missing_access_token(
     post.source.images = (Mock(),)
     post.images = ()
 
-    with pytest.raises(ValueError, match="access token"):
+    with pytest.raises(
+            InstagramAccountAccessError,
+            match="access token",
+    ):
         publisher.publish(post)
 
     credentials.get.assert_called_once_with(
         InstagramCredentialKeys.identity_bound_access_token(account)
     )
+    publishing_service.require_account_access.assert_not_called()
     publishing_service.publish_image.assert_not_called()
 
 
@@ -810,3 +820,128 @@ def test_instagram_publisher_does_not_fallback_after_prepared_image_failure() ->
     )
 
     publishing_service.publish_image.assert_not_called()
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        InstagramApiError(
+            message="Expired access token",
+            code=190,
+        ),
+        InstagramApiError(
+            message="Permission denied",
+            code=10,
+        ),
+        InstagramApiError(
+            message="Permission denied",
+            code=200,
+        ),
+        InstagramApiError(
+            message="Temporary network failure",
+            is_transient=True,
+        ),
+        InstagramAccountAccessError(
+            "Instagram account identity mismatch."
+        ),
+    ],
+)
+def test_failed_preflight_prevents_instagram_publication(
+    error: Exception,
+) -> None:
+    account = make_instagram_account()
+
+    credentials = Mock()
+    credentials.get.return_value = "test-access-token"
+
+    publishing_service = Mock()
+    publishing_service.require_account_access.side_effect = error
+
+    image_url_provider = Mock()
+
+    publisher = InstagramPublisher(
+        account=account,
+        credential_store=credentials,
+        publishing_service=publishing_service,
+        image_url_provider=image_url_provider,
+    )
+
+    source_image = Mock()
+    source_image.path = Path("/tmp/instagram-photo.jpg")
+
+    post = Mock()
+    post.source.text = "Instagram test caption"
+    post.source.tags = ()
+    post.source.images = (source_image,)
+    post.images = ()
+
+    with pytest.raises(type(error)) as caught:
+        publisher.publish(post)
+
+    assert caught.value is error
+
+    credentials.get.assert_called_once_with(
+        InstagramCredentialKeys.identity_bound_access_token(account)
+    )
+
+    publishing_service.require_account_access.assert_called_once_with(
+        instagram_user_id="17841400000000000",
+        access_token="test-access-token",
+    )
+
+    image_url_provider.get_public_url.assert_not_called()
+    publishing_service.publish_image.assert_not_called()
+
+def test_instagram_preflight_runs_before_hosting_and_publication() -> None:
+    account = make_instagram_account()
+
+    credentials = Mock()
+    credentials.get.return_value = "test-access-token"
+
+    publishing_service = Mock()
+
+    image_url_provider = Mock()
+    image_url_provider.get_public_url.return_value = (
+        "https://example.com/photo.jpg"
+    )
+
+    operations = Mock()
+    operations.attach_mock(credentials, "credentials")
+    operations.attach_mock(publishing_service, "publishing_service")
+    operations.attach_mock(image_url_provider, "image_url_provider")
+
+    publisher = InstagramPublisher(
+        account=account,
+        credential_store=credentials,
+        publishing_service=publishing_service,
+        image_url_provider=image_url_provider,
+    )
+
+    source_image = Mock()
+    source_image.path = Path("/tmp/instagram-photo.jpg")
+
+    post = Mock()
+    post.source.text = "Instagram test caption"
+    post.source.tags = ()
+    post.source.images = (source_image,)
+    post.images = ()
+
+    publisher.publish(post)
+
+    assert operations.mock_calls == [
+        call.credentials.get(
+            InstagramCredentialKeys.identity_bound_access_token(account)
+        ),
+        call.publishing_service.require_account_access(
+            instagram_user_id="17841400000000000",
+            access_token="test-access-token",
+        ),
+        call.image_url_provider.get_public_url(
+            source_image.path,
+        ),
+        call.publishing_service.publish_image(
+            instagram_user_id="17841400000000000",
+            access_token="test-access-token",
+            image_url="https://example.com/photo.jpg",
+            caption="Instagram test caption",
+        ),
+    ]

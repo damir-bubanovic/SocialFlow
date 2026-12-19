@@ -18,6 +18,12 @@ from socialflow.modules.posts.services.errors import (
 from socialflow.modules.facebook.auth.facebook_page_access import (
     FacebookPageAccessError,
 )
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 
 
 @pytest.mark.parametrize(
@@ -138,6 +144,8 @@ def test_formats_uncertain_publication_outcome(
         ),
     )
 
+    assert PublishingErrorFormatter.credential_message(result) is None
+
     formatted = PublishingErrorFormatter.format(result)
 
     assert formatted == (
@@ -145,4 +153,109 @@ def test_formats_uncertain_publication_outcome(
         "Check the destination account before publishing again "
         "to avoid duplicate posts."
     )
+    assert "secret-token-123" not in formatted
+
+@pytest.mark.parametrize(
+    ("error", "expected_message"),
+    [
+        (
+            InstagramAccountAccessError("secret-token-123"),
+            "Instagram account credentials could not be verified. "
+            "Reconnect the Instagram account in Accounts.",
+        ),
+        (
+            InstagramApiError(
+                message="secret-token-123",
+                code=190,
+            ),
+            "Instagram access token expired or invalid. "
+            "Reconnect the Instagram account.",
+        ),
+        (
+            InstagramApiError(
+                message="secret-token-123",
+                code=10,
+            ),
+            "Instagram account permissions are insufficient. "
+            "Check the Instagram publishing permissions.",
+        ),
+        (
+            InstagramApiError(
+                message="secret-token-123",
+                code=200,
+            ),
+            "Instagram account permissions are insufficient. "
+            "Check the Instagram publishing permissions.",
+        ),
+        (
+            FacebookApiError(
+                message="secret-token-123",
+                code=190,
+            ),
+            "Facebook access token expired or invalid. "
+            "Reconnect the Facebook Page.",
+        ),
+    ],
+)
+def test_formats_instagram_publication_credential_errors(
+    error: Exception,
+    expected_message: str,
+) -> None:
+    account = Account(
+        name="Main Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=False,
+        error=error,
+    )
+
+    guidance = PublishingErrorFormatter.credential_message(result)
+    formatted = PublishingErrorFormatter.format(result)
+
+    assert guidance == expected_message
+    assert formatted == expected_message
+    assert "secret-token-123" not in formatted
+
+@pytest.mark.parametrize(
+    ("error", "expected_message"),
+    [
+        (
+            InstagramApiError(
+                message="secret-token-123",
+                code=100,
+            ),
+            "Publishing configuration needs attention.",
+        ),
+        (
+            InstagramApiError(
+                message="secret-token-123",
+                is_transient=True,
+            ),
+            "Connection problem. Check your connection before retrying.",
+        ),
+    ],
+)
+def test_formats_non_credential_instagram_api_errors(
+    error: InstagramApiError,
+    expected_message: str,
+) -> None:
+    account = Account(
+        name="Main Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    result = PublishResult(
+        account=account,
+        succeeded=False,
+        error=error,
+    )
+
+    assert PublishingErrorFormatter.credential_message(result) is None
+
+    formatted = PublishingErrorFormatter.format(result)
+
+    assert formatted == expected_message
     assert "secret-token-123" not in formatted

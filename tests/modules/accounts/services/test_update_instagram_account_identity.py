@@ -912,3 +912,25 @@ def test_incomplete_identity_repair_rejects_other_pending_identity(
         pending_key: "pending-token",
     }
     assert journal.all() == (pending_key,)
+
+def test_identity_replacement_preserves_discovery_token(
+    identity_update,
+) -> None:
+    (
+        repository, current, updated, journal, store,
+        old_key, new_key, service, _recovery,
+    ) = identity_update
+
+    user_key = InstagramCredentialKeys.user_access_token(current)
+    store.save(user_key, "discovery-token")
+
+    service.execute(current, updated, "replacement-token")
+
+    assert repository.all() == (
+        replace(updated, id=current.id),
+    )
+
+    assert old_key not in store.secrets
+    assert store.secrets[new_key] == "replacement-token"
+    assert store.secrets[user_key] == "discovery-token"
+    assert journal.all() == ()

@@ -23,6 +23,10 @@ from socialflow.modules.instagram.api.instagram_api_error import (
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+    require_instagram_account_access,
+)
 
 
 class InstagramConnectionVerifier(ConnectionVerifier):
@@ -70,10 +74,10 @@ class InstagramConnectionVerifier(ConnectionVerifier):
             )
 
         try:
-            response = self._graph_client.get(
-                path=instagram_user_id,
-                access_token=token.strip(),
-                params={"fields": "id,username"},
+            require_instagram_account_access(
+                self._graph_client,
+                instagram_user_id=instagram_user_id,
+                access_token=token,
             )
         except InstagramApiError as error:
             if error.is_transient:
@@ -97,27 +101,16 @@ class InstagramConnectionVerifier(ConnectionVerifier):
                 status=ConnectionStatus.ERROR,
                 message="Instagram account verification failed.",
             )
+        except InstagramAccountAccessError:
+            return ConnectionResult(
+                status=ConnectionStatus.ERROR,
+                message="Instagram account identity could not be verified.",
+            )
+
         except ValueError:
             return ConnectionResult(
                 status=ConnectionStatus.ERROR,
                 message="Invalid Instagram account configuration.",
-            )
-
-        if not isinstance(response, dict):
-            return ConnectionResult(
-                status=ConnectionStatus.ERROR,
-                message="Invalid Instagram account response.",
-            )
-
-        returned_id = response.get("id")
-
-        if (
-            not isinstance(returned_id, str)
-            or returned_id != instagram_user_id
-        ):
-            return ConnectionResult(
-                status=ConnectionStatus.ERROR,
-                message="Instagram returned an unexpected account ID.",
             )
 
         return ConnectionResult(

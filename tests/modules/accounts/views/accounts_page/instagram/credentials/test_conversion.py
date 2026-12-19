@@ -1,3 +1,4 @@
+import pytest
 from socialflow.application.notifications.notification import (
     Notification,
     NotificationSeverity,
@@ -91,6 +92,7 @@ def test_gui_conversion_retains_journal_when_token_deletion_fails(
     assert store.secrets[key] == "original-secret-token"
     assert set(journal.all()) == {
         InstagramCredentialKeys.access_token(original),
+        InstagramCredentialKeys.user_access_token(original),
         key,
     }
     assert page.account_status.property("status") == "error"
@@ -293,6 +295,7 @@ def test_gui_conversion_preserves_facebook_token_when_update_persists_then_fails
     assert store.secrets[instagram_key] == "original-secret-token"
     assert set(journal.all()) == {
         InstagramCredentialKeys.access_token(original),
+        InstagramCredentialKeys.user_access_token(original),
         instagram_key,
     }
 
@@ -310,3 +313,72 @@ def test_gui_conversion_preserves_facebook_token_when_update_persists_then_fails
     assert "secret-page-token" not in notification.message
     assert "application-password" not in notification.message
     assert "Simulated" not in notification.message
+
+
+
+@pytest.mark.parametrize(
+    "user_id",
+    ["", "me", "123:456", "１２３"],
+)
+def test_invalid_instagram_conversion_preserves_facebook_credentials(
+    qtbot,
+    tmp_path,
+    user_id: str,
+) -> None:
+    store = FakeCredentialStore()
+    page, repository, journal = create_page_with_conversion_cleanup(
+        store,
+        tmp_path,
+    )
+    qtbot.addWidget(page)
+
+    select_platform(page, PublishingDestination.FACEBOOK)
+
+    form = page.account_form
+    form.name_input.setText("Facebook Account")
+    form.facebook_user_token_input.setText("original-user-token")
+
+    form.set_discovered_facebook_pages(
+        [
+            DiscoveredFacebookPage(
+                page=FacebookPage(
+                    id="12345",
+                    name="Original Facebook Page",
+                ),
+                access_token="original-page-token",
+            )
+        ]
+    )
+    form.facebook_page_selector.setCurrentIndex(1)
+    form.add_button.click()
+
+    original = repository.all()[0]
+
+    original_secrets = {
+        f"facebook:{original.id}:page_access_token":
+            "original-page-token",
+        f"facebook:{original.id}:user_access_token":
+            "original-user-token",
+    }
+
+    assert store.secrets == original_secrets
+
+    page.account_list.setCurrentRow(0)
+    select_platform(page, PublishingDestination.INSTAGRAM)
+
+    form.instagram_user_id_input.setText(user_id)
+    form.instagram_access_token_input.setText(
+        "replacement-instagram-token"
+    )
+    form.instagram_user_token_input.setText(
+        "replacement-discovery-token"
+    )
+
+    page.update_button.click()
+
+    assert repository.all() == (original,)
+    assert store.secrets == original_secrets
+    assert journal.all() == ()
+    assert page.account_status.property("status") == "error"
+    assert form.instagram_access_token_input.text() == ""
+    assert form.instagram_user_token_input.text() == ""

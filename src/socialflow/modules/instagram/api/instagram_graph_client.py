@@ -29,9 +29,9 @@ _GRAPH_VERSION_PATTERN = re.compile(r"v[1-9][0-9]*\.[0-9]+")
 
 
 class InstagramGraphClient:
-    """Versioned Instagram Graph API client."""
+    """Versioned Instagram API client using Facebook Login."""
 
-    BASE_URL = "https://graph.instagram.com"
+    BASE_URL = "https://graph.facebook.com"
 
     def __init__(
         self,

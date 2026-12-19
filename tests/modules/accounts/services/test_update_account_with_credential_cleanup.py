@@ -205,7 +205,10 @@ def test_failed_update_preserves_journal_when_account_state_is_uncertain(
     assert store.secrets[key] == "secret-instagram-token"
 
     # Recovery must retain the opportunity to resolve the operation.
-    assert journal.all() == (key,)
+    assert journal.all() == (
+        key,
+        InstagramCredentialKeys.user_access_token(current),
+    )
 
 
 def test_failed_token_deletion_is_recovered(
@@ -228,7 +231,10 @@ def test_failed_token_deletion_is_recovered(
 
     assert repository.all()[0].destination == PublishingDestination.WORDPRESS
     assert store.secrets[key] == "secret-instagram-token"
-    assert journal.all() == (key,)
+    assert journal.all() == (
+        key,
+        InstagramCredentialKeys.user_access_token(current),
+    )
 
     store.fail_delete = False
     recovery.recover_pending()
@@ -393,6 +399,7 @@ def test_conversion_recovers_both_credentials_after_failure(
     assert set(journal.all()) == {
         legacy_key,
         identity_key,
+        InstagramCredentialKeys.user_access_token(current),
     }
     assert store.secrets == {
         legacy_key: "secret-instagram-token",
@@ -427,6 +434,7 @@ def test_conversion_records_both_keys_before_metadata_update(
         assert set(journal.all()) == {
             legacy_key,
             identity_key,
+            InstagramCredentialKeys.user_access_token(current),
         }
         assert legacy_key in store.secrets
         assert identity_key in store.secrets
@@ -536,6 +544,7 @@ def test_conversion_failure_after_metadata_write_is_recoverable(
     assert set(journal.all()) == {
         legacy_key,
         identity_key,
+        InstagramCredentialKeys.user_access_token(current),
     }
     assert store.secrets == {
         legacy_key: "secret-instagram-token",

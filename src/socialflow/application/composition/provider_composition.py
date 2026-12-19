@@ -17,6 +17,9 @@ from socialflow.modules.instagram.api.instagram_graph_client import (
 from socialflow.modules.instagram.auth.instagram_connection_verifier import (
     InstagramConnectionVerifier,
 )
+from socialflow.modules.instagram.services.instagram_account_discovery_service import (
+    InstagramAccountDiscoveryService,
+)
 from socialflow.modules.facebook.services.facebook_page_discovery_service import (
     FacebookPageDiscoveryService,
 )
@@ -39,6 +42,7 @@ class ProviderComposition:
     facebook_connection_verifier: FacebookConnectionVerifier
     instagram_graph_client: InstagramGraphClient
     instagram_connection_verifier: InstagramConnectionVerifier
+    instagram_account_discovery_service: InstagramAccountDiscoveryService
 
 
 def build_provider_composition(
@@ -78,6 +82,12 @@ def build_provider_composition(
         graph_client=instagram_graph_client,
     )
 
+    instagram_account_discovery_service = (
+        InstagramAccountDiscoveryService(
+            client=instagram_graph_client,
+        )
+    )
+
     return ProviderComposition(
         facebook_page_discovery_service=facebook_page_discovery_service,
         facebook_publishing_service=facebook_publishing_service,
@@ -85,4 +95,7 @@ def build_provider_composition(
         facebook_connection_verifier=facebook_connection_verifier,
         instagram_graph_client=instagram_graph_client,
         instagram_connection_verifier=instagram_connection_verifier,
+        instagram_account_discovery_service=(
+            instagram_account_discovery_service
+        ),
     )

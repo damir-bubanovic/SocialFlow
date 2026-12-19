@@ -1,5 +1,6 @@
+import pytest
 
-from PySide6.QtWidgets import QLineEdit
+from PySide6.QtWidgets import QDialog, QLabel, QLineEdit
 
 from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.models.account import Account
@@ -228,3 +229,95 @@ def test_instagram_config_completeness(qtbot) -> None:
     form.instagram_user_id_input.setText("12345")
 
     assert form.instagram_account_config().is_complete()
+
+def test_instagram_help_follows_platform_visibility(qtbot):
+    form = AccountForm()
+    qtbot.addWidget(form)
+    form.show()
+
+    labels = (
+        form.instagram_user_id_label,
+        form.instagram_username_label,
+        form.instagram_access_token_label,
+    )
+
+    for index in range(form.destination_input.count()):
+        form.destination_input.setCurrentIndex(index)
+
+        is_instagram = (
+            form.selected_destination() == PublishingDestination.INSTAGRAM
+        )
+
+        for label in labels:
+            assert label.help_button.isVisible() == is_instagram
+            assert "Click for details." in label.help_button.toolTip()
+
+    assert labels[0].label.buddy() is form.instagram_user_id_input
+    assert labels[1].label.buddy() is form.instagram_username_input
+    assert labels[2].label.buddy() is form.instagram_access_token_input
+
+
+@pytest.mark.parametrize(
+    ("label_name", "expected"),
+    [
+        (
+            "instagram_user_id_label",
+            ("instagram_business_account", "Facebook Page ID"),
+        ),
+        (
+            "instagram_username_label",
+            ("username", "INSTAGRAM_USER_ID?fields=id,username"),
+        ),
+        (
+            "instagram_access_token_label",
+            (
+                "graph.facebook.com",
+                "instagram_basic",
+                "instagram_content_publish",
+                "pages_show_list",
+                "pages_read_engagement",
+                "business_management",
+                "Page Access Token",
+                "read-only verification",
+            ),
+        ),
+    ],
+)
+def test_instagram_help_preserves_credentials(
+    qtbot,
+    label_name,
+    expected,
+):
+    form = AccountForm()
+    qtbot.addWidget(form)
+    form.show()
+
+    select_platform(form, PublishingDestination.INSTAGRAM)
+
+    form.instagram_user_id_input.setText("12345")
+    form.instagram_username_input.setText("example_user")
+    form.instagram_access_token_input.setText("SECRET_TEST_TOKEN")
+
+    button = getattr(form, label_name).help_button
+    button.click()
+
+    dialog = button.findChild(QDialog)
+    assert dialog is not None
+
+    details = dialog.findChild(QLabel).text()
+
+    for phrase in expected:
+        assert phrase in details
+
+    assert "SECRET_TEST_TOKEN" not in details
+
+    dialog.reject()
+
+    assert form.instagram_user_id_input.text() == "12345"
+    assert form.instagram_username_input.text() == "example_user"
+    assert form.instagram_access_token_input.text() == "SECRET_TEST_TOKEN"
+
+    assert (
+        form.instagram_access_token_input.echoMode()
+        == QLineEdit.EchoMode.Password
+    )

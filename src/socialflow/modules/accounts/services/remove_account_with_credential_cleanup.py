@@ -96,7 +96,8 @@ class RemoveAccountWithCredentialCleanup:
                     continue
 
                 if len(parts) == 3:
-                    # Preserve existing legacy credential behavior.
+                    # Account-scoped credentials remain active while
+                    # the original account and platform still exist.
                     credential_is_active = True
                     break
 
@@ -147,18 +148,8 @@ class RemoveAccountWithCredentialCleanup:
             )
 
         if account.destination == PublishingDestination.INSTAGRAM:
-            legacy_key = InstagramCredentialKeys.access_token(account)
-            config = account.instagram_config
-
-            if config is None or not config.is_complete():
-                return (legacy_key,)
-
-            identity_key = (
-                InstagramCredentialKeys.identity_bound_access_token(
-                    account
-                )
+            return InstagramCredentialKeys.account_cleanup_keys(
+                account
             )
-
-            return legacy_key, identity_key
 
         return ()

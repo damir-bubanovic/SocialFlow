@@ -68,6 +68,7 @@ class AccountUpdateCoordinator:
         save_selected_facebook_page_token: Callable[[Account], None],
         save_facebook_user_access_token: Callable[[Account, str], bool],
         save_instagram_access_token: Callable[[Account, str], bool],
+        save_instagram_user_access_token: Callable[[Account, str], bool],
     ) -> None:
         self.account_form = account_form
         self.account_list = account_list
@@ -94,6 +95,9 @@ class AccountUpdateCoordinator:
             save_facebook_user_access_token
         )
         self.save_instagram_access_token = save_instagram_access_token
+        self.save_instagram_user_access_token = (
+            save_instagram_user_access_token
+        )
 
         self._facebook_transaction = FacebookCredentialTransaction(
             account_form=self.account_form,
@@ -159,6 +163,7 @@ class AccountUpdateCoordinator:
         current: Account,
         updated: Account,
         access_token: str,
+        instagram_user_token: str,
     ) -> None:
         service = self._update_instagram_account_identity
 
@@ -203,6 +208,13 @@ class AccountUpdateCoordinator:
             )
             return
 
+        if not self._persist_instagram_user_token(
+            current,
+            updated,
+            instagram_user_token,
+        ):
+            return
+
         self._refresh_accounts()
         self.account_status.show_updated()
         self._accounts_changed()
@@ -226,13 +238,20 @@ class AccountUpdateCoordinator:
             else ""
         )
         password = self.account_form.wordpress_application_password()
-        instagram_token = self.account_form.instagram_access_token()
-        self.account_form.instagram_access_token_input.clear()
+
+        instagram_user_token = (
+            self.account_form.instagram_user_access_token_for_save()
+            if updated.destination == PublishingDestination.INSTAGRAM
+            else ""
+        )
+
+        instagram_token = self.account_form.take_instagram_access_token()
 
         if self._handle_instagram_identity_change(
-            current,
-            updated,
-            instagram_token,
+                current,
+                updated,
+                instagram_token,
+                instagram_user_token,
         ):
             return
 
@@ -265,6 +284,13 @@ class AccountUpdateCoordinator:
         ):
             return
 
+        if not self._persist_instagram_user_token(
+            current,
+            updated,
+            instagram_user_token,
+        ):
+            return
+
         self._refresh_accounts()
         self.account_status.show_updated()
         self._accounts_changed()
@@ -273,6 +299,46 @@ class AccountUpdateCoordinator:
             'Account updated',
             'The account was updated successfully.',
         )
+
+    def _persist_instagram_user_token(
+        self,
+        current: Account,
+        updated: Account,
+        access_token: str,
+    ) -> bool:
+        """Save a newly supplied discovery credential after updating."""
+        if (
+            updated.destination != PublishingDestination.INSTAGRAM
+            or not access_token.strip()
+        ):
+            return True
+
+        instagram_account = Account(
+            name=updated.name.strip(),
+            destination=PublishingDestination.INSTAGRAM,
+            id=current.id,
+            instagram_config=updated.instagram_config,
+        )
+
+        try:
+            self.save_instagram_user_access_token(
+                instagram_account,
+                access_token,
+            )
+
+        except CredentialStorageError:
+            self._refresh_accounts()
+            self.account_status.show_error()
+            self._accounts_changed()
+            self._notify_outcome(
+                NotificationSeverity.WARNING,
+                "Account updated with credential warning",
+                "The account was updated, but the Instagram User "
+                "access token could not be saved.",
+            )
+            return False
+
+        return True
 
     def _persist_updated_credentials(
         self,
@@ -442,7 +508,9 @@ class AccountUpdateCoordinator:
                 return False
 
             try:
-                self._delete_instagram_credentials.execute(current)
+                self._delete_instagram_credentials.delete_account_credentials(
+                    current
+                )
             except CredentialStorageError:
                 # Account metadata was updated, but token cleanup failed.
                 self._refresh_accounts()
@@ -462,24 +530,32 @@ class AccountUpdateCoordinator:
         current: Account,
         updated: Account,
         instagram_token: str,
+        instagram_user_token: str,
     ) -> bool:
         """Handle Instagram identity validation and replacement."""
         if (
+            updated.destination == PublishingDestination.INSTAGRAM
+            and (
                 current.destination == PublishingDestination.INSTAGRAM
-                and updated.destination == PublishingDestination.INSTAGRAM
-        ):
-            if (
+                or instagram_token.strip()
+            )
+            and (
                 updated.instagram_config is None
                 or not updated.instagram_config.is_complete()
-            ):
-                self.account_status.show_error()
-                self._notify_outcome(
-                    NotificationSeverity.ERROR,
-                    "Account update failed",
-                    "A valid Instagram user ID is required.",
-                )
-                return True
+            )
+        ):
+            self.account_status.show_error()
+            self._notify_outcome(
+                NotificationSeverity.ERROR,
+                "Account update failed",
+                "A valid Instagram user ID is required.",
+            )
+            return True
 
+        if (
+            current.destination == PublishingDestination.INSTAGRAM
+            and updated.destination == PublishingDestination.INSTAGRAM
+        ):
             old_instagram_user_id = (
                 current.instagram_config.instagram_user_id.strip()
                 if current.instagram_config is not None
@@ -506,6 +582,7 @@ class AccountUpdateCoordinator:
                     current,
                     updated,
                     instagram_token,
+                    instagram_user_token,
                 )
                 return True
 

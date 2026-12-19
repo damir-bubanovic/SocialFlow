@@ -72,9 +72,11 @@ from socialflow.modules.accounts.services.credential_errors import (
 from socialflow.modules.accounts.repositories.errors import (
     AccountStorageError,
 )
-
-from tests.ui.main_content_fixtures import (
-    isolate_socialflow_data as isolate_socialflow_data,
+from socialflow.modules.accounts.controllers.instagram_account_discovery_controller import (
+    InstagramAccountDiscoveryController,
+)
+from socialflow.modules.instagram.services.instagram_account_discovery_service import (
+    InstagramAccountDiscoveryService,
 )
 
 
@@ -885,3 +887,28 @@ def test_main_content_aborts_startup_when_instagram_migration_fails(
         legacy_key: "legacy-token",
     }
     assert repository.all() == (account,)
+
+def test_main_content_wires_instagram_discovery(qtbot) -> None:
+    content = MainContent()
+    qtbot.addWidget(content)
+
+    controller = (
+        content.accounts_page._instagram_discovery_controller
+    )
+
+    assert isinstance(
+        controller,
+        InstagramAccountDiscoveryController,
+    )
+
+    assert isinstance(
+        controller._discovery_service,
+        InstagramAccountDiscoveryService,
+    )
+
+    assert (
+        controller._discovery_service._client
+        is content.instagram_connection_verifier._graph_client
+    )
+
+    assert not controller.is_running

@@ -15,6 +15,9 @@ from socialflow.modules.accounts.models.connection_result import (
 from socialflow.modules.accounts.views.accounts_page.verification_feedback import (
     VerificationFeedbackPresenter,
 )
+from socialflow.modules.accounts.models.connection_status import (
+    ConnectionStatus,
+)
 
 
 DESTINATION = PublishingDestination.WORDPRESS
@@ -406,3 +409,43 @@ def test_revision_changed_during_presentation_invalidates_feedback(
     environment.account_status.invalidate_verification_context.assert_called_once_with(
         11,
     )
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        ConnectionStatus.UNREACHABLE,
+        ConnectionStatus.ERROR,
+    ],
+)
+def test_instagram_noncredential_failure_keeps_generic_feedback(
+    environment,
+    status,
+):
+    environment.presenter.present_result(
+        PublishingDestination.INSTAGRAM,
+        "Instagram",
+        ConnectionResult(
+            status=status,
+            message="PRIVATE_PROVIDER_DIAGNOSTIC",
+        ),
+    )
+
+    expected = (
+        "The Instagram account connection could not be verified."
+    )
+
+    environment.notify.assert_called_once()
+
+    notification = environment.notify.call_args.args[0]
+
+    assert notification.severity == NotificationSeverity.ERROR
+    assert notification.message == expected
+    assert "PRIVATE_PROVIDER_DIAGNOSTIC" not in notification.message
+
+    feedback = (
+        environment.account_status
+        .show_connection_result.call_args.args[0]
+    )
+
+    assert feedback.status == status
+    assert feedback.message == expected

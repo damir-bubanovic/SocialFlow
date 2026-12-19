@@ -181,3 +181,58 @@ def test_identity_bound_key_rejects_non_instagram_account(
 
     with pytest.raises(ValueError):
         InstagramCredentialKeys.identity_bound_access_token(account)
+
+def test_user_access_token_key() -> None:
+    account = make_account()
+
+    assert InstagramCredentialKeys.user_access_token(
+        account
+    ) == f"instagram:{account.id}:user_access_token"
+
+
+def test_user_access_token_key_is_independent_of_identity() -> None:
+    original = make_account()
+
+    updated = replace(
+        original,
+        instagram_config=InstagramAccountConfig(
+            instagram_user_id="987654321",
+            username="another_user",
+        ),
+    )
+
+    assert (
+        InstagramCredentialKeys.user_access_token(original)
+        == InstagramCredentialKeys.user_access_token(updated)
+    )
+
+
+def test_user_access_token_key_supports_incomplete_account() -> None:
+    account = replace(make_account(), instagram_config=None)
+
+    assert InstagramCredentialKeys.user_access_token(
+        account
+    ) == f"instagram:{account.id}:user_access_token"
+
+
+def test_user_access_token_key_isolated_by_uuid() -> None:
+    assert (
+        InstagramCredentialKeys.user_access_token(make_account())
+        != InstagramCredentialKeys.user_access_token(make_account())
+    )
+
+
+@pytest.mark.parametrize(
+    "destination",
+    [
+        PublishingDestination.WORDPRESS,
+        PublishingDestination.FACEBOOK,
+    ],
+)
+def test_user_access_token_key_rejects_other_platforms(
+    destination: PublishingDestination,
+) -> None:
+    account = replace(make_account(), destination=destination)
+
+    with pytest.raises(ValueError):
+        InstagramCredentialKeys.user_access_token(account)

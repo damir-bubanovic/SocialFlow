@@ -42,6 +42,7 @@ class AccountCreationCoordinator:
         save_selected_facebook_page_token: Callable[[Account], None],
         save_facebook_user_access_token: Callable[[Account, str], bool],
         save_instagram_access_token: Callable[[Account, str], bool],
+        save_instagram_user_access_token: Callable[[Account, str], bool],
     ) -> None:
         self.account_form = account_form
         self.account_status = account_status
@@ -56,6 +57,9 @@ class AccountCreationCoordinator:
         )
         self.save_selected_facebook_page_token = save_selected_facebook_page_token
         self.save_instagram_access_token = save_instagram_access_token
+        self.save_instagram_user_access_token = (
+            save_instagram_user_access_token
+        )
 
     @property
     def _add_account(self) -> AddAccount:
@@ -87,8 +91,30 @@ class AccountCreationCoordinator:
             else ""
         )
         password = self.account_form.wordpress_application_password()
-        instagram_token = self.account_form.instagram_access_token()
-        self.account_form.instagram_access_token_input.clear()
+
+        instagram_user_token = (
+            self.account_form.instagram_user_access_token_for_save()
+            if account.destination == PublishingDestination.INSTAGRAM
+            else ""
+        )
+
+        instagram_token = self.account_form.take_instagram_access_token()
+
+        if (
+                account.destination == PublishingDestination.INSTAGRAM
+                and instagram_token.strip()
+                and (
+                account.instagram_config is None
+                or not account.instagram_config.is_complete()
+        )
+        ):
+            self.account_status.show_error()
+            self._notify_outcome(
+                NotificationSeverity.ERROR,
+                "Account creation failed",
+                "A valid Instagram user ID is required.",
+            )
+            return
 
         try:
             self._add_account.execute(account)
@@ -202,6 +228,28 @@ class AccountCreationCoordinator:
                     NotificationSeverity.WARNING,
                     'Account added with credential warning',
                     'The account was added, but credentials could not be saved.',
+                )
+                return
+
+        if (
+            account.destination == PublishingDestination.INSTAGRAM
+            and instagram_user_token
+        ):
+            try:
+                self.save_instagram_user_access_token(
+                    account,
+                    instagram_user_token,
+                )
+
+            except CredentialStorageError:
+                self._refresh_accounts()
+                self.account_status.show_error()
+                self._accounts_changed()
+                self._notify_outcome(
+                    NotificationSeverity.WARNING,
+                    "Account added with credential warning",
+                    "The account was added, but the Instagram User "
+                    "access token could not be saved.",
                 )
                 return
 

@@ -122,21 +122,8 @@ class UpdateAccountWithCredentialCleanup:
             )
 
         if account.destination == PublishingDestination.INSTAGRAM:
-            legacy_key = (
-                InstagramCredentialKeys.access_token(account)
+            return InstagramCredentialKeys.account_cleanup_keys(
+                account
             )
-
-            config = account.instagram_config
-
-            if config is None or not config.is_complete():
-                return (legacy_key,)
-
-            identity_key = (
-                InstagramCredentialKeys.identity_bound_access_token(
-                    account
-                )
-            )
-
-            return legacy_key, identity_key
 
         return ()

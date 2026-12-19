@@ -81,6 +81,18 @@ class VerificationFeedbackPresenter:
                 "and select the Page, then save changes."
             )
 
+        elif (
+                destination is PublishingDestination.INSTAGRAM
+                and result.status is ConnectionStatus.INVALID_CREDENTIALS
+        ):
+            failure_message = (
+                "Instagram access token is missing, expired or invalid, "
+                "or the required permissions are unavailable. "
+                "In Accounts, enter a valid Instagram access token "
+                "obtained through Facebook Login, save changes "
+                "and verify again."
+            )
+
         if (
             self.active_verification_account_is_selected()
             and self._active_credential_revision_matches()

@@ -7,6 +7,9 @@ import pytest
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 from socialflow.modules.instagram.services.instagram_publishing_service import (
     InstagramPublishingService,
 )
@@ -413,4 +416,44 @@ def test_create_image_container_rejects_ambiguous_image_urls(
             image_url=image_url,
         )
 
+    client.post.assert_not_called()
+
+def test_require_account_access_verifies_instagram_identity() -> None:
+    client = Mock(spec=InstagramGraphClient)
+    client.get.return_value = {
+        "id": "123456789",
+        "username": "test_account",
+    }
+
+    service = InstagramPublishingService(client)
+
+    service.require_account_access(
+        instagram_user_id="123456789",
+        access_token="test-access-token",
+    )
+
+    client.get.assert_called_once_with(
+        path="123456789",
+        access_token="test-access-token",
+        params={"fields": "id,username"},
+    )
+    client.post.assert_not_called()
+
+
+def test_require_account_access_rejects_identity_mismatch() -> None:
+    client = Mock(spec=InstagramGraphClient)
+    client.get.return_value = {
+        "id": "987654321",
+        "username": "different_account",
+    }
+
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(InstagramAccountAccessError):
+        service.require_account_access(
+            instagram_user_id="123456789",
+            access_token="test-access-token",
+        )
+
+    client.get.assert_called_once()
     client.post.assert_not_called()

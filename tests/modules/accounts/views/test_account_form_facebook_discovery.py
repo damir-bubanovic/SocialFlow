@@ -347,6 +347,9 @@ def test_facebook_user_token_help_preserves_discovered_credentials(qtbot):
 
     assert "long-lived user token" in details
     assert "pages_manage_posts" in details
+    assert "graph.facebook.com" in details
+    assert "User Token" in details
+    assert "both expiration dates" in details
     assert "test-user-secret" not in details
     assert token_before
     assert token_before not in details

@@ -116,6 +116,9 @@ class AccountOperationsCoordinator:
             save_instagram_access_token=lambda account, token: (
                 self.save_instagram_access_token(account, token)
             ),
+            save_instagram_user_access_token=(
+                self._credential_persistence.save_instagram_user_access_token
+            ),
         )
 
         self._update_workflow = AccountUpdateCoordinator(
@@ -161,6 +164,9 @@ class AccountOperationsCoordinator:
             ),
             save_instagram_access_token=lambda account, token: (
                 self.save_instagram_access_token(account, token)
+            ),
+            save_instagram_user_access_token=(
+                self._credential_persistence.save_instagram_user_access_token
             ),
         )
 

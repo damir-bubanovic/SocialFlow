@@ -385,6 +385,15 @@ def test_instagram_verification_result_emits_safe_notification(
     assert "secret-instagram-token-123" not in notification.message
     assert notification.technical_details is None
 
+    if status is ConnectionStatus.INVALID_CREDENTIALS:
+        assert notification.message == (
+            "Instagram access token is missing, expired or invalid, "
+            "or the required permissions are unavailable. "
+            "In Accounts, enter a valid Instagram access token "
+            "obtained through Facebook Login, save changes "
+            "and verify again."
+        )
+
 
 def test_instagram_verification_worker_error_emits_safe_notification(
     qtbot,

@@ -10,6 +10,9 @@ from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.accounts.services.instagram_credential_keys import (
     InstagramCredentialKeys,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 from socialflow.modules.posts.services.errors import (
     PublisherNotConfiguredError,
 )
@@ -94,7 +97,7 @@ class InstagramPublisher(Publisher):
         )
 
         if not isinstance(token, str) or not token.strip():
-            raise ValueError(
+            raise InstagramAccountAccessError(
                 "Instagram access token is missing."
             )
 
@@ -102,6 +105,11 @@ class InstagramPublisher(Publisher):
             raise PublisherNotConfiguredError(
                 "Instagram image URL provider is not configured."
             )
+
+        self._publishing_service.require_account_access(
+            instagram_user_id=config.instagram_user_id.strip(),
+            access_token=token,
+        )
 
         image_path = (
             post.images[0].path

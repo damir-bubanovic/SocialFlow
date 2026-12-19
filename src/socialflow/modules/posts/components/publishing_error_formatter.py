@@ -4,6 +4,12 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.facebook.auth.facebook_page_access import (
     FacebookPageAccessError,
 )
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 from socialflow.modules.posts.services.error_classifier import (
     ErrorCategory,
 )
@@ -38,6 +44,25 @@ class PublishingErrorFormatter:
                 return (
                     "Facebook Page permissions are insufficient. "
                     "Check the Page access permissions."
+                )
+
+        if isinstance(error, InstagramAccountAccessError):
+            return (
+                "Instagram account credentials could not be verified. "
+                "Reconnect the Instagram account in Accounts."
+            )
+
+        if isinstance(error, InstagramApiError):
+            if error.code == 190:
+                return (
+                    "Instagram access token expired or invalid. "
+                    "Reconnect the Instagram account."
+                )
+
+            if error.code in (10, 200):
+                return (
+                    "Instagram account permissions are insufficient. "
+                    "Check the Instagram publishing permissions."
                 )
 
         return None

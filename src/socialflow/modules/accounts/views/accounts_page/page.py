@@ -8,6 +8,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtCore import Slot
 
 from .facebook_discovery import FacebookDiscoveryCoordinator
+from .instagram_discovery import InstagramDiscoveryCoordinator
 from .verification import VerificationCoordinator
 from .operations import AccountOperationsCoordinator
 from .layout import build_accounts_layout
@@ -70,6 +71,15 @@ from socialflow.modules.accounts.controllers.facebook_page_discovery_controller 
 from socialflow.modules.facebook.services.facebook_page_discovery_service import (
     FacebookPageDiscoveryService,
 )
+from socialflow.modules.accounts.controllers.instagram_account_discovery_controller import (
+    InstagramAccountDiscoveryController,
+)
+from socialflow.modules.instagram.services.instagram_account_discovery_service import (
+    InstagramAccountDiscoveryService,
+)
+from socialflow.modules.instagram.models.discovered_instagram_account import (
+    DiscoveredInstagramAccount,
+)
 from socialflow.modules.accounts.services.get_facebook_credentials import (
     GetFacebookCredentials,
 )
@@ -131,7 +141,10 @@ class AccountsPage(QWidget):
             Callable[[str], int | None] | None
         ) = None,
         credential_revision_bridge: (
-            CredentialRevisionBridge | None
+                CredentialRevisionBridge | None
+        ) = None,
+        instagram_account_discovery_service: (
+                InstagramAccountDiscoveryService | None
         ) = None,
     ) -> None:
         super().__init__(parent)
@@ -171,6 +184,9 @@ class AccountsPage(QWidget):
             facebook_connection_verifier=facebook_connection_verifier,
             instagram_connection_verifier=instagram_connection_verifier,
             facebook_page_discovery_service=facebook_page_discovery_service,
+            instagram_account_discovery_service=(
+                instagram_account_discovery_service
+            ),
         )
 
 
@@ -188,6 +204,7 @@ class AccountsPage(QWidget):
         self._connect_verification_signals()
 
         self._connect_facebook_discovery_signals()
+        self._connect_instagram_discovery_signals()
 
         self._refresh_accounts()
 
@@ -298,6 +315,65 @@ class AccountsPage(QWidget):
                 self._handle_facebook_discovery_finished
             )
 
+    def _connect_instagram_discovery_signals(self) -> None:
+        """Connect Instagram discovery requests and outcomes."""
+        self.account_form.instagram_discovery_requested.connect(
+            self._handle_instagram_discovery_requested
+        )
+
+        self.account_form.destination_input.currentIndexChanged.connect(
+            self._invalidate_instagram_discovery
+        )
+
+        controller = self._instagram_discovery_controller
+
+        if controller is not None:
+            controller.result_ready.connect(
+                self._handle_instagram_accounts_discovered
+            )
+
+            controller.error_occurred.connect(
+                self._handle_instagram_discovery_error
+            )
+
+            controller.finished.connect(
+                self._handle_instagram_discovery_finished
+            )
+
+    def _invalidate_instagram_discovery(self, *_args) -> None:
+        """Invalidate results from an earlier form context."""
+        self._instagram_discovery.invalidate_discovery()
+
+    @Slot(str)
+    def _handle_instagram_discovery_requested(
+        self,
+        user_access_token: str,
+    ) -> None:
+        self._instagram_discovery.handle_discovery_requested(
+            user_access_token
+        )
+
+    @Slot(object)
+    def _handle_instagram_accounts_discovered(
+        self,
+        accounts: list[DiscoveredInstagramAccount],
+    ) -> None:
+        self._instagram_discovery.handle_accounts_discovered(
+            accounts
+        )
+
+    @Slot(str)
+    def _handle_instagram_discovery_error(
+        self,
+        message: str,
+    ) -> None:
+        self._instagram_discovery.handle_discovery_error(
+            message
+        )
+
+    @Slot()
+    def _handle_instagram_discovery_finished(self) -> None:
+        self._instagram_discovery.handle_discovery_finished()
 
     def _initialize_provider_controllers(
         self,
@@ -306,6 +382,9 @@ class AccountsPage(QWidget):
         facebook_connection_verifier: ConnectionVerifier | None,
         instagram_connection_verifier: ConnectionVerifier | None,
         facebook_page_discovery_service: FacebookPageDiscoveryService | None,
+        instagram_account_discovery_service: (
+                InstagramAccountDiscoveryService | None
+        ),
     ) -> None:
         """Initialize page-owned provider background controllers."""
         self._verification_controller = (
@@ -344,6 +423,15 @@ class AccountsPage(QWidget):
             else None
         )
 
+        self._instagram_discovery_controller = (
+            InstagramAccountDiscoveryController(
+                instagram_account_discovery_service,
+                parent=self,
+            )
+            if instagram_account_discovery_service is not None
+            else None
+        )
+
     def _initialize_account_workflows(self) -> None:
         """Initialize account widgets and management workflows."""
         self.account_form = AccountForm(self)
@@ -378,6 +466,14 @@ class AccountsPage(QWidget):
             account_form=self.account_form,
             account_status=self.account_status,
             controller=self._facebook_discovery_controller,
+            notify=self.notification_requested.emit,
+        )
+
+        self._instagram_discovery = InstagramDiscoveryCoordinator(
+            account_list=self.account_list,
+            account_form=self.account_form,
+            account_status=self.account_status,
+            controller=self._instagram_discovery_controller,
             notify=self.notification_requested.emit,
         )
 
@@ -463,6 +559,7 @@ class AccountsPage(QWidget):
         self.account_list.clearSelection()
         self.account_list.setCurrentRow(-1)
         self.account_form.clear()
+        self._invalidate_instagram_discovery()
 
         self.details_heading.setText("New account")
         self.account_form.add_button.setVisible(True)
@@ -488,6 +585,7 @@ class AccountsPage(QWidget):
         self.verify_button.setVisible(True)
 
         self._load_selected_account()
+        self._invalidate_instagram_discovery()
         self._update_account_buttons()
 
     def _handle_account_selection_changed(self) -> None:
@@ -627,7 +725,7 @@ class AccountsPage(QWidget):
         return self._verification.handle_verify_connection()
 
     def _load_selected_account(self) -> None:
-        """Load the selected account and its saved WordPress password."""
+        """Load the selected account and its saved credentials."""
         account = self.account_list.selected_account()
 
         if account is None:
@@ -637,6 +735,19 @@ class AccountsPage(QWidget):
         self.account_form.set_account(account)
         if account.destination == PublishingDestination.FACEBOOK:
             self._load_facebook_user_token(account)
+            return
+
+        if account.destination == PublishingDestination.INSTAGRAM:
+            generation = self.account_form.instagram_token_generation
+
+            self._load_instagram_user_token(account)
+
+            if (
+                    generation
+                    == self.account_form.instagram_token_generation
+            ):
+                self._load_instagram_access_token(account)
+
             return
 
         if (
@@ -697,6 +808,120 @@ class AccountsPage(QWidget):
             token or ""
         )
 
+    def _instagram_user_token_load_is_current(
+        self,
+        account: Account,
+        generation: int,
+    ) -> bool:
+        """Confirm the original discovery credential context."""
+        return (
+            self.account_list.selected_account() == account
+            and self.account_form.selected_destination()
+            == PublishingDestination.INSTAGRAM
+            and self.account_form.instagram_discovery_generation
+            == generation
+            and not self.account_form.instagram_user_token_input.text()
+        )
+
+    def _load_instagram_user_token(
+        self,
+        account: Account,
+    ) -> None:
+        """Restore the saved Instagram discovery User token."""
+        credential_reader = self._get_instagram_credentials
+
+        if credential_reader is None:
+            return
+
+        generation = self.account_form.instagram_discovery_generation
+
+        if not self._instagram_user_token_load_is_current(
+            account,
+            generation,
+        ):
+            return
+
+        try:
+            token = credential_reader.get_user_access_token(account)
+
+        except CredentialStorageError:
+            if self._instagram_user_token_load_is_current(
+                account,
+                generation,
+            ):
+                self.account_status.show_warning(
+                    "The saved Instagram User access token "
+                    "could not be retrieved."
+                )
+
+            return
+
+        if not self._instagram_user_token_load_is_current(
+            account,
+            generation,
+        ):
+            return
+
+        self.account_form.restore_instagram_user_access_token(
+            token or ""
+        )
+
+    def _instagram_token_load_is_current(
+        self,
+        account: Account,
+        generation: int,
+    ) -> bool:
+        """Check that the original Instagram credential context is current."""
+        return (
+            self.account_list.selected_account() == account
+            and self.account_form.selected_destination()
+            == PublishingDestination.INSTAGRAM
+            and self.account_form.instagram_token_generation == generation
+            and not self.account_form.instagram_access_token_input.text()
+        )
+
+    def _load_instagram_access_token(
+        self,
+        account: Account,
+    ) -> None:
+        """Restore the saved Instagram access token securely."""
+        credential_reader = self._get_instagram_credentials
+        config = account.instagram_config
+
+        if (
+            credential_reader is None
+            or config is None
+            or not config.is_complete()
+        ):
+            return
+
+        generation = self.account_form.instagram_token_generation
+
+        try:
+            token = credential_reader.execute(account)
+
+        except CredentialStorageError:
+            if self._instagram_token_load_is_current(
+                account,
+                generation,
+            ):
+                self.account_status.show_warning(
+                    "The saved Instagram access token "
+                    "could not be retrieved."
+                )
+
+            return
+
+        if not self._instagram_token_load_is_current(
+            account,
+            generation,
+        ):
+            return
+
+        self.account_form.restore_instagram_access_token(
+            token or ""
+        )
+
     def _update_account_buttons(self) -> None:
         """Synchronize account action buttons with selection."""
         account = self.account_list.selected_account()
@@ -754,6 +979,11 @@ class AccountsPage(QWidget):
 
         if self._facebook_discovery_controller is not None:
             self._facebook_discovery_controller.shutdown()
+
+        self._invalidate_instagram_discovery()
+
+        if self._instagram_discovery_controller is not None:
+            self._instagram_discovery_controller.shutdown()
 
     def closeEvent(self, event) -> None:
         """Finish active verification before closing the page."""

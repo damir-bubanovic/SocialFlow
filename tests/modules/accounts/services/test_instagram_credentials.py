@@ -510,3 +510,212 @@ def test_credentials_are_isolated_after_identity_change(
 
     assert get.execute(instagram_account) is None
     assert get.execute(replacement) == "replacement-token"
+
+def test_discovery_token_is_independent_of_publishing_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    save = SaveInstagramCredentials(store)
+    get = GetInstagramCredentials(store)
+
+    assert save.execute(
+        instagram_account,
+        "publishing-token",
+    )
+
+    assert save.save_user_access_token(
+        instagram_account,
+        "  discovery-token  ",
+    )
+
+    assert get.execute(instagram_account) == "publishing-token"
+
+    assert get.get_user_access_token(
+        instagram_account
+    ) == "discovery-token"
+
+    assert len(store.secrets) == 2
+
+
+def test_blank_discovery_token_preserves_saved_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    save = SaveInstagramCredentials(store)
+
+    save.save_user_access_token(
+        instagram_account,
+        "original-token",
+    )
+
+    assert not save.save_user_access_token(
+        instagram_account,
+        "   ",
+    )
+
+    assert GetInstagramCredentials(store).get_user_access_token(
+        instagram_account
+    ) == "original-token"
+
+
+def test_delete_discovery_token_preserves_publishing_token(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    save = SaveInstagramCredentials(store)
+    get = GetInstagramCredentials(store)
+
+    save.execute(instagram_account, "publishing-token")
+    save.save_user_access_token(
+        instagram_account,
+        "discovery-token",
+    )
+
+    DeleteInstagramCredentials(store).delete_user_access_token(
+        instagram_account
+    )
+
+    assert get.get_user_access_token(instagram_account) is None
+    assert get.execute(instagram_account) == "publishing-token"
+
+
+def test_missing_discovery_token_is_safe(
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    assert GetInstagramCredentials(store).get_user_access_token(
+        instagram_account
+    ) is None
+
+    DeleteInstagramCredentials(store).delete_user_access_token(
+        instagram_account
+    )
+
+    assert store.secrets == {}
+
+
+@pytest.mark.parametrize("operation", ["save", "get", "delete"])
+def test_discovery_token_storage_failures_are_wrapped(
+    operation: str,
+    instagram_account: Account,
+    store: FakeCredentialStore,
+) -> None:
+    store.fail_operation = operation
+
+    with pytest.raises(CredentialStorageError) as exc_info:
+        if operation == "save":
+            SaveInstagramCredentials(store).save_user_access_token(
+                instagram_account,
+                "discovery-token",
+            )
+        elif operation == "get":
+            GetInstagramCredentials(store).get_user_access_token(
+                instagram_account
+            )
+        else:
+            DeleteInstagramCredentials(store).delete_user_access_token(
+                instagram_account
+            )
+
+    assert isinstance(exc_info.value.__cause__, RuntimeError)
+    assert "discovery-token" not in str(exc_info.value)
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        InstagramAccountConfig("123456789", "example_user"),
+        InstagramAccountConfig("me", ""),
+    ],
+)
+def test_delete_all_account_credentials(
+    store: FakeCredentialStore,
+    config: InstagramAccountConfig | None,
+) -> None:
+    account = Account(
+        name="Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=config,
+    )
+
+    other_account = Account(
+        name="Other Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    legacy_key = InstagramCredentialKeys.access_token(account)
+    user_key = InstagramCredentialKeys.user_access_token(account)
+
+    other_key = InstagramCredentialKeys.user_access_token(
+        other_account
+    )
+
+    store.save(legacy_key, "legacy-token")
+    store.save(user_key, "discovery-token")
+    store.save(other_key, "other-account-token")
+
+    if config is not None and config.is_complete():
+        identity_key = (
+            InstagramCredentialKeys.identity_bound_access_token(
+                account
+            )
+        )
+        store.save(identity_key, "publishing-token")
+
+    DeleteInstagramCredentials(store).delete_account_credentials(
+        account
+    )
+
+    assert store.secrets == {
+        other_key: "other-account-token",
+    }
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        None,
+        InstagramAccountConfig("123456789", "example_user"),
+        InstagramAccountConfig("me", ""),
+    ],
+)
+def test_delete_all_account_credentials(
+    store: FakeCredentialStore,
+    config: InstagramAccountConfig | None,
+) -> None:
+    account = Account(
+        name="Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+        instagram_config=config,
+    )
+
+    other_account = Account(
+        name="Other Instagram Account",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    legacy_key = InstagramCredentialKeys.access_token(account)
+    user_key = InstagramCredentialKeys.user_access_token(account)
+
+    other_key = InstagramCredentialKeys.user_access_token(
+        other_account
+    )
+
+    store.save(legacy_key, "legacy-token")
+    store.save(user_key, "discovery-token")
+    store.save(other_key, "other-account-token")
+
+    if config is not None and config.is_complete():
+        identity_key = (
+            InstagramCredentialKeys.identity_bound_access_token(
+                account
+            )
+        )
+        store.save(identity_key, "publishing-token")
+
+    DeleteInstagramCredentials(store).delete_account_credentials(
+        account
+    )
+
+    assert store.secrets == {
+        other_key: "other-account-token",
+    }

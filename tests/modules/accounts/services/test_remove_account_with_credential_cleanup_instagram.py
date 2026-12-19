@@ -105,7 +105,10 @@ def test_instagram_deletion_failure_retains_recovery_intent(
     assert isinstance(exc_info.value.__cause__, CredentialStorageError)
     assert repository.all() == ()
     assert store.secrets[key] == "secret-instagram-token"
-    assert journal.all() == (key,)
+    assert journal.all() == (
+        key,
+        InstagramCredentialKeys.user_access_token(account),
+    )
 
 
 def test_instagram_recovery_deletes_orphaned_token(
@@ -521,6 +524,7 @@ def test_instagram_removal_recovers_both_credentials_after_failure(
     assert set(journal.all()) == {
         legacy_key,
         identity_key,
+        InstagramCredentialKeys.user_access_token(active_account),
     }
     assert store.secrets == {
         legacy_key: "secret-instagram-token",
@@ -566,6 +570,7 @@ def test_instagram_removal_records_all_keys_before_removing_account(
         assert set(journal.all()) == {
             legacy_key,
             identity_key,
+            InstagramCredentialKeys.user_access_token(active_account),
         }
         assert legacy_key in store.secrets
         assert identity_key in store.secrets

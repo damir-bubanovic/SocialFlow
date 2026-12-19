@@ -53,6 +53,9 @@ from socialflow.modules.instagram.api.instagram_http_transport import (
     InstagramHttpResponse,
     InstagramHttpTransport,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 from socialflow.modules.instagram.services.instagram_image_provider_config import (
     InstagramImageProviderConfig,
     InstagramImageProviderType,
@@ -101,6 +104,8 @@ from socialflow.modules.posts.services.uuid_publication_id_generator import (
     [
         None,
         "facebook-upload",
+        "instagram-preflight-expired",
+        "instagram-preflight-mismatch",
         "facebook-cdn-api",
         "facebook-cdn-untrusted",
         "facebook-cdn-empty",
@@ -119,6 +124,8 @@ from socialflow.modules.posts.services.uuid_publication_id_generator import (
     ids=[
         "successful-publishing",
         "facebook-upload-failure",
+        "instagram-preflight-expired-token",
+        "instagram-preflight-identity-mismatch",
         "facebook-cdn-api-failure",
         "facebook-cdn-untrusted-url",
         "facebook-cdn-empty-images",
@@ -300,7 +307,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ),
     ]
 
-    instagram_transport.get.side_effect = [
+    instagram_get_responses = [
         InstagramHttpResponse(
             status_code=200,
             body=b'{"status_code":"FINISHED"}',
@@ -318,7 +325,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     }.get(failure_stage, 0)
 
     if expected_polling_delays:
-        instagram_transport.get.side_effect = [
+        instagram_get_responses = [
             *[
                 InstagramHttpResponse(
                     status_code=200,
@@ -337,7 +344,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ]
 
     if failure_stage == "instagram-polling-exhausted":
-        instagram_transport.get.side_effect = [
+        instagram_get_responses = [
             InstagramHttpResponse(
                 status_code=200,
                 body=b'{"status_code":"IN_PROGRESS"}',
@@ -362,7 +369,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ]
 
     elif failure_stage == "instagram-container-error":
-        instagram_transport.get.side_effect = [
+        instagram_get_responses = [
             InstagramHttpResponse(
                 status_code=200,
                 body=b'{"status_code":"ERROR"}',
@@ -370,7 +377,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ]
 
     elif failure_stage == "instagram-container-expired":
-        instagram_transport.get.side_effect = [
+        instagram_get_responses = [
             InstagramHttpResponse(
                 status_code=200,
                 body=b'{"status_code":"EXPIRED"}',
@@ -385,6 +392,34 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             ),
             instagram_error_response,
         ]
+
+    instagram_preflight_response = InstagramHttpResponse(
+        status_code=200,
+        body=b'{"id":"987654321","username":"test_instagram"}',
+    )
+
+    if failure_stage == "instagram-preflight-expired":
+        instagram_preflight_response = InstagramHttpResponse(
+            status_code=400,
+            body=(
+                b'{"error":{'
+                b'"message":"Sensitive Instagram token error",'
+                b'"type":"OAuthException",'
+                b'"code":190'
+                b'}}'
+            ),
+        )
+
+    elif failure_stage == "instagram-preflight-mismatch":
+        instagram_preflight_response = InstagramHttpResponse(
+            status_code=200,
+            body=b'{"id":"111222333","username":"different_account"}',
+        )
+
+    instagram_transport.get.side_effect = [
+        instagram_preflight_response,
+        *instagram_get_responses,
+    ]
 
     facebook_service = FacebookPublishingService(
         client=FacebookGraphClient(
@@ -866,6 +901,90 @@ def test_facebook_assisted_instagram_publishing_pipeline(
 
         return
 
+    # Every Instagram attempt begins with an account identity check.
+    instagram_preflight = (
+        instagram_transport.get.call_args_list[0].kwargs
+    )
+
+    assert instagram_preflight["url"] == (
+        "https://graph.facebook.com/"
+        "v24.0/987654321?fields=id%2Cusername"
+    )
+
+    assert instagram_preflight["headers"]["Authorization"] == (
+        f"Bearer {instagram_token}"
+    )
+
+    assert instagram_token not in instagram_preflight["url"]
+
+    if failure_stage in {
+        "instagram-preflight-expired",
+        "instagram-preflight-mismatch",
+    }:
+        instagram_result = results[0]
+        facebook_result = results[1]
+
+        # A failed Instagram preflight must preserve Facebook success.
+        assert facebook_result.succeeded is True
+        assert facebook_result.error is None
+        assert facebook_result.retry_eligible is False
+
+        assert instagram_result.succeeded is False
+        assert instagram_result.outcome_unknown is False
+        assert instagram_result.retry_eligible is True
+
+        if failure_stage == "instagram-preflight-expired":
+            assert isinstance(
+                instagram_result.error,
+                InstagramApiError,
+            )
+            assert instagram_result.error.status_code == 400
+            assert instagram_result.error.code == 190
+        else:
+            assert isinstance(
+                instagram_result.error,
+                InstagramAccountAccessError,
+            )
+
+        error_text = str(instagram_result.error)
+
+        assert "Sensitive Instagram token error" not in error_text
+        assert instagram_token not in error_text
+        assert facebook_token not in error_text
+
+        for result in results:
+            assert result.cleanup_error is None
+            assert result.persistence_error is None
+
+        assert progress.call_args_list == [
+            call(facebook_result),
+            call(instagram_result),
+        ]
+
+        # No CDN lookup or Instagram write may follow a failed preflight.
+        assert [
+            request[0]
+            for request in http_requests.mock_calls
+        ] == [
+            "facebook.get",
+            "facebook.post",
+            "instagram.get",
+        ]
+
+        facebook_transport.get.assert_called_once()
+        facebook_transport.post.assert_called_once()
+        facebook_transport.delete.assert_not_called()
+
+        instagram_transport.get.assert_called_once()
+        instagram_transport.post.assert_not_called()
+
+        assert credentials.get.call_args_list == [
+            call(facebook_key),
+            call(instagram_key),
+        ]
+
+        return
+
     if failure_stage in {
         "facebook-cdn-api",
         "facebook-cdn-untrusted",
@@ -920,13 +1039,14 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             call(instagram_result),
         ]
 
-        # Preflight, Facebook upload and CDN lookup are the only requests.
+        # Both account preflights precede the failed CDN lookup.
         assert [
                    request[0]
                    for request in http_requests.mock_calls
                ] == [
                    "facebook.get",
                    "facebook.post",
+                   "instagram.get",
                    "facebook.get",
                ]
 
@@ -936,9 +1056,9 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         # Never delete the successfully published Facebook photo.
         facebook_transport.delete.assert_not_called()
 
-        # No Instagram API requests are permitted.
+        # Only the read-only Instagram preflight is permitted.
         instagram_transport.post.assert_not_called()
-        instagram_transport.get.assert_not_called()
+        instagram_transport.get.assert_called_once()
 
         assert credentials.get.call_args_list == [
             call(facebook_key),
@@ -1030,6 +1150,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         expected_requests = [
             "facebook.get",
             "facebook.post",
+            "instagram.get",
             "facebook.get",
             "instagram.post",
         ]
@@ -1045,7 +1166,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
                 ["instagram.get"] * 3
             )
 
-            assert instagram_transport.get.call_count == 3
+            assert instagram_transport.get.call_count == 4
 
             assert polling_sleep.call_args_list == [
                 call(2.0),
@@ -1077,7 +1198,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         )
 
         assert instagram_create["url"] == (
-            "https://graph.instagram.com/"
+            "https://graph.facebook.com/"
             "v24.0/987654321/media"
         )
 
@@ -1094,7 +1215,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
             )
 
             assert instagram_publish["url"] == (
-                "https://graph.instagram.com/"
+                "https://graph.facebook.com/"
                 "v24.0/987654321/media_publish"
             )
 
@@ -1112,9 +1233,9 @@ def test_facebook_assisted_instagram_publishing_pipeline(
                 f"Bearer {instagram_token}"
             )
 
-        for request in instagram_transport.get.call_args_list:
+        for request in instagram_transport.get.call_args_list[1:]:
             assert request.kwargs["url"] == (
-                "https://graph.instagram.com/"
+                "https://graph.facebook.com/"
                 "v24.0/2001?fields=status_code"
             )
 
@@ -1183,6 +1304,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
            ] == [
                "facebook.get",
                "facebook.post",
+               "instagram.get",
                "facebook.get",
                "instagram.post",
                *(["instagram.get"] * (expected_polling_delays + 2)),
@@ -1190,7 +1312,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
            ]
 
     assert instagram_transport.get.call_count == (
-            expected_polling_delays + 2
+            expected_polling_delays + 3
     )
 
     facebook_upload = facebook_transport.post.call_args.kwargs
@@ -1232,7 +1354,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     )
 
     assert instagram_create["url"] == (
-        "https://graph.instagram.com/"
+        "https://graph.facebook.com/"
         "v24.0/987654321/media"
     )
 
@@ -1243,9 +1365,9 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         "caption": [caption],
     }
 
-    for request in instagram_transport.get.call_args_list:
+    for request in instagram_transport.get.call_args_list[1:]:
         assert request.kwargs["url"] == (
-            "https://graph.instagram.com/"
+            "https://graph.facebook.com/"
             "v24.0/2001?fields=status_code"
         )
 
@@ -1258,7 +1380,7 @@ def test_facebook_assisted_instagram_publishing_pipeline(
     )
 
     assert instagram_publish["url"] == (
-        "https://graph.instagram.com/"
+        "https://graph.facebook.com/"
         "v24.0/987654321/media_publish"
     )
 

@@ -10,6 +10,9 @@ from socialflow.modules.posts.services.errors import (
 from socialflow.modules.facebook.auth.facebook_page_access import (
     FacebookPageAccessError,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 
 
 class ErrorCategory(str, Enum):
@@ -44,6 +47,7 @@ class ErrorClassifier:
                 error,
                 (
                     FacebookPageAccessError,
+                    InstagramAccountAccessError,
                     EmptyPostError,
                     ImagePreparationNotConfiguredError,
                     PublisherNotConfiguredError,

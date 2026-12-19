@@ -8,6 +8,9 @@ from socialflow.application.notifications.notification import (
     NotificationSeverity,
 )
 from socialflow.core.destination import PublishingDestination
+from socialflow.modules.accounts.models.instagram_account_config import (
+    InstagramAccountConfig,
+)
 from socialflow.modules.accounts.repositories.errors import AccountStorageError
 from socialflow.modules.accounts.services.credential_errors import CredentialStorageError
 from socialflow.modules.accounts.services.errors import (
@@ -37,8 +40,9 @@ def workflow():
     deps.account_list.selected_account.return_value = current
     deps.form.account.return_value = updated
     deps.form.wordpress_application_password.return_value = "test-password"
-    deps.form.instagram_access_token.return_value = "test-token"
+    deps.form.take_instagram_access_token.return_value = "test-token"
     deps.form.facebook_user_access_token.return_value = ""
+    deps.form.instagram_user_access_token_for_save.return_value = ""
     deps.form.selected_facebook_page_token.return_value = ""
 
     deps.resolve_list.return_value = deps.list_accounts
@@ -75,6 +79,7 @@ def workflow():
         save_selected_facebook_page_token=deps.save_selected_facebook,
         save_facebook_user_access_token=deps.save_facebook_user,
         save_instagram_access_token=deps.save_instagram,
+        save_instagram_user_access_token=deps.save_instagram_user,
     )
 
     return coordinator, deps, current, updated
@@ -134,7 +139,7 @@ def test_missing_selection_has_no_side_effects(workflow):
     coordinator.update()
 
     deps.form.account.assert_not_called()
-    deps.form.instagram_access_token_input.clear.assert_not_called()
+    deps.form.take_instagram_access_token.assert_not_called()
     deps.resolve_update.assert_not_called()
     deps.refresh.assert_not_called()
     deps.changed.assert_not_called()
@@ -156,7 +161,7 @@ def test_wordpress_update_preserves_uuid_and_operation_order(workflow):
     assert account.destination == PublishingDestination.WORDPRESS
     assert password == "test-password"
 
-    deps.form.instagram_access_token_input.clear.assert_called_once_with()
+    deps.form.take_instagram_access_token.assert_called_once_with()
 
     assert_success(deps)
 
@@ -219,6 +224,7 @@ def test_metadata_failure_stops_post_update_operations(
     deps.delete_wordpress.execute.assert_not_called()
     deps.delete_facebook.execute.assert_not_called()
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_instagram.delete_account_credentials.assert_not_called()
     deps.refresh.assert_not_called()
     deps.changed.assert_not_called()
 
@@ -267,7 +273,7 @@ def test_instagram_identity_change_requires_replacement_token(workflow):
     coordinator, deps, current, updated = workflow
 
     configure_instagram_identity(current, updated)
-    deps.form.instagram_access_token.return_value = "   "
+    deps.form.take_instagram_access_token.return_value = "   "
 
     coordinator.update()
 
@@ -298,7 +304,7 @@ def test_instagram_identity_change_uses_dedicated_service(workflow):
 
     deps.update.execute.assert_not_called()
     deps.save_instagram.assert_not_called()
-    deps.form.instagram_access_token_input.clear.assert_called_once_with()
+    deps.form.take_instagram_access_token.assert_called_once_with()
 
     assert_success(deps)
 
@@ -397,6 +403,7 @@ def test_provider_conversion_uses_crash_safe_service(
 
     deps.update.execute.assert_not_called()
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_instagram.delete_account_credentials.assert_not_called()
     deps.delete_facebook.execute.assert_not_called()
 
     deps.delete_facebook.delete_user_access_token.assert_not_called()
@@ -414,7 +421,10 @@ def test_instagram_conversion_preserves_legacy_cleanup(workflow):
 
     deps.conversion.execute.assert_not_called()
     deps.update.execute.assert_called_once_with(current, updated)
-    deps.delete_instagram.execute.assert_called_once_with(current)
+    deps.delete_instagram.delete_account_credentials.assert_called_once_with(
+        current
+    )
+    deps.delete_instagram.execute.assert_not_called()
 
     assert_success(deps)
 
@@ -432,6 +442,7 @@ def test_legacy_instagram_conversion_reports_missing_cleanup_service(
 
     deps.update.execute.assert_called_once_with(current, updated)
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_instagram.delete_account_credentials.assert_not_called()
 
     assert_warning(
         deps,
@@ -463,15 +474,29 @@ def test_provider_conversion_reports_cleanup_failure(
         else PublishingDestination.WORDPRESS
     )
 
+    if updated.destination == PublishingDestination.INSTAGRAM:
+        updated.instagram_config = InstagramAccountConfig(
+            instagram_user_id="12345",
+            username="test_instagram",
+        )
+
     deps.resolve_conversion.return_value = None
 
     service = getattr(deps, service_name)
-    service.execute.side_effect = CredentialStorageError("cleanup failure")
+
+    method_name = (
+        "delete_account_credentials"
+        if destination == PublishingDestination.INSTAGRAM
+        else "execute"
+    )
+
+    operation = getattr(service, method_name)
+    operation.side_effect = CredentialStorageError("cleanup failure")
 
     coordinator.update()
 
     deps.update.execute.assert_called_once_with(current, updated)
-    service.execute.assert_called_once_with(current)
+    operation.assert_called_once_with(current)
 
     assert_warning(
         deps,
@@ -556,3 +581,85 @@ def test_update_resolves_services_at_operation_time(workflow):
     replacement.execute.assert_called_once_with(current, updated)
 
     assert_success(deps)
+
+@pytest.mark.parametrize("identity_changes", [False, True])
+def test_instagram_update_saves_discovery_token(
+    workflow,
+    identity_changes,
+):
+    coordinator, deps, current, updated = workflow
+
+    configure_instagram_identity(current, updated)
+
+    if not identity_changes:
+        updated.instagram_config.instagram_user_id = (
+            current.instagram_config.instagram_user_id
+        )
+
+    deps.form.instagram_user_access_token_for_save.return_value = (
+        "discovery-token"
+    )
+
+    coordinator.update()
+
+    deps.save_instagram_user.assert_called_once()
+
+    account, token = deps.save_instagram_user.call_args.args
+
+    assert account.id == current.id
+    assert account.destination == PublishingDestination.INSTAGRAM
+    assert token == "discovery-token"
+
+    assert_success(deps)
+
+
+@pytest.mark.parametrize("identity_changes", [False, True])
+def test_instagram_discovery_save_failure_reports_warning(
+    workflow,
+    identity_changes,
+):
+    coordinator, deps, current, updated = workflow
+
+    configure_instagram_identity(current, updated)
+
+    if not identity_changes:
+        updated.instagram_config.instagram_user_id = (
+            current.instagram_config.instagram_user_id
+        )
+
+    deps.form.instagram_user_access_token_for_save.return_value = (
+        "discovery-token"
+    )
+
+    deps.save_instagram_user.side_effect = CredentialStorageError(
+        "Sensitive storage failure"
+    )
+
+    coordinator.update()
+
+    assert_warning(
+        deps,
+        "Account updated with credential warning",
+        "The account was updated, but the Instagram User "
+        "access token could not be saved.",
+    )
+
+
+def test_failed_instagram_identity_update_does_not_save_discovery_token(
+    workflow,
+):
+    coordinator, deps, current, updated = workflow
+
+    configure_instagram_identity(current, updated)
+
+    deps.form.instagram_user_access_token_for_save.return_value = (
+        "discovery-token"
+    )
+
+    deps.identity.execute.side_effect = CredentialStorageError(
+        "Identity replacement failed"
+    )
+
+    coordinator.update()
+
+    deps.save_instagram_user.assert_not_called()

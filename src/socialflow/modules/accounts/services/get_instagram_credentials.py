@@ -12,17 +12,31 @@ from socialflow.modules.accounts.services.instagram_credential_keys import (
 
 
 class GetInstagramCredentials:
-    """Retrieve an Instagram access token from secure storage."""
+    """Retrieve Instagram access tokens from secure storage."""
 
     def __init__(self, credential_store: CredentialStore) -> None:
         self._credential_store = credential_store
 
     def execute(self, account: Account) -> str | None:
+        """Retrieve the identity-bound publishing access token."""
         if account.destination != PublishingDestination.INSTAGRAM:
             raise ValueError("Account must be an Instagram account.")
 
-        key = InstagramCredentialKeys.identity_bound_access_token(account)
+        return self._get(
+            InstagramCredentialKeys.identity_bound_access_token(account)
+        )
 
+    def get_user_access_token(
+        self,
+        account: Account,
+    ) -> str | None:
+        """Retrieve the saved Meta User discovery token."""
+        return self._get(
+            InstagramCredentialKeys.user_access_token(account)
+        )
+
+    def _get(self, key: str) -> str | None:
+        """Retrieve an Instagram credential."""
         try:
             return self._credential_store.get(key)
         except Exception as exc:

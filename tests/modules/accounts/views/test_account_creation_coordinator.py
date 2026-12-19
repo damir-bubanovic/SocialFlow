@@ -30,8 +30,9 @@ def workflow():
     deps.form.selected_destination.return_value = account.destination
     deps.form.account.return_value = account
     deps.form.wordpress_application_password.return_value = "test-password"
-    deps.form.instagram_access_token.return_value = "test-token"
+    deps.form.take_instagram_access_token.return_value = "test-token"
     deps.form.facebook_user_access_token.return_value = "test-user-token"
+    deps.form.instagram_user_access_token_for_save.return_value = ""
 
     coordinator = AccountCreationCoordinator(
         account_form=deps.form,
@@ -45,6 +46,7 @@ def workflow():
         save_selected_facebook_page_token=deps.save_facebook,
         save_facebook_user_access_token=deps.save_facebook_user,
         save_instagram_access_token=deps.save_instagram,
+        save_instagram_user_access_token=deps.save_instagram_user,
     )
 
     return coordinator, deps, account
@@ -90,7 +92,7 @@ def test_successful_creation(workflow, destination):
         account
     )
 
-    deps.form.instagram_access_token_input.clear.assert_called_once_with()
+    deps.form.take_instagram_access_token.assert_called_once_with()
 
     if destination == PublishingDestination.WORDPRESS:
         deps.resolve_wordpress.return_value.execute.assert_called_once_with(
@@ -159,7 +161,7 @@ def test_creation_failure_prevents_credential_persistence(
     deps.refresh.assert_not_called()
     deps.changed.assert_not_called()
 
-    deps.form.instagram_access_token_input.clear.assert_called_once_with()
+    deps.form.take_instagram_access_token.assert_called_once_with()
     deps.status.show_error.assert_called_once_with()
 
     deps.notify.assert_called_once_with(
@@ -329,7 +331,7 @@ def test_instagram_token_is_cleared_before_account_persistence(
 
     def execute(candidate):
         assert candidate is account
-        deps.form.instagram_access_token_input.clear.assert_called_once_with()
+        deps.form.take_instagram_access_token.assert_called_once_with()
 
     deps.resolve_add.return_value.execute.side_effect = execute
 
@@ -376,5 +378,67 @@ def test_user_token_save_failure_preserves_created_account(
         NotificationSeverity.WARNING,
         "Account added with credential warning",
         "The account was added, but the Facebook User "
+        "access token could not be saved.",
+    )
+
+def test_instagram_creation_saves_discovery_token(workflow):
+    coordinator, deps, account = workflow
+
+    account.destination = PublishingDestination.INSTAGRAM
+    deps.form.selected_destination.return_value = account.destination
+
+    deps.form.instagram_user_access_token_for_save.return_value = (
+        "discovery-token"
+    )
+
+    coordinator.create()
+
+    deps.save_instagram.assert_called_once_with(
+        account,
+        "test-token",
+    )
+
+    deps.save_instagram_user.assert_called_once_with(
+        account,
+        "discovery-token",
+    )
+
+    assert deps.mock_calls.index(
+        call.form.instagram_user_access_token_for_save()
+    ) < deps.mock_calls.index(
+        call.form.take_instagram_access_token()
+    )
+
+
+def test_instagram_discovery_save_failure_preserves_created_account(
+    workflow,
+):
+    coordinator, deps, account = workflow
+
+    account.destination = PublishingDestination.INSTAGRAM
+    deps.form.selected_destination.return_value = account.destination
+
+    deps.form.instagram_user_access_token_for_save.return_value = (
+        "discovery-token"
+    )
+
+    deps.save_instagram_user.side_effect = CredentialStorageError(
+        "Sensitive storage failure"
+    )
+
+    coordinator.create()
+
+    deps.save_instagram.assert_called_once_with(
+        account,
+        "test-token",
+    )
+
+    deps.resolve_remove.assert_not_called()
+    deps.status.show_success.assert_not_called()
+
+    deps.notify.assert_called_once_with(
+        NotificationSeverity.WARNING,
+        "Account added with credential warning",
+        "The account was added, but the Instagram User "
         "access token could not be saved.",
     )

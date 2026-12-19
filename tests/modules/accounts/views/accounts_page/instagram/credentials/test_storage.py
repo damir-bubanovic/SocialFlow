@@ -1,9 +1,15 @@
 import pytest
 
+from socialflow.core.destination import PublishingDestination
 from socialflow.modules.accounts.services.instagram_credential_keys import (
     InstagramCredentialKeys,
 )
-from .helpers import FakeCredentialStore, create_page, create_instagram_account
+from .helpers import (
+    FakeCredentialStore,
+    create_page,
+    create_instagram_account,
+    select_platform,
+)
 
 
 def test_create_instagram_account_saves_token(qtbot, tmp_path) -> None:
@@ -95,6 +101,7 @@ def test_edit_instagram_account_with_blank_token_preserves_existing(
     create_instagram_account(page)
 
     page.account_list.setCurrentRow(0)
+    page.account_form.instagram_access_token_input.clear()
     page.account_form.name_input.setText("Renamed Instagram")
     page.update_button.click()
 
@@ -303,3 +310,34 @@ def test_edit_instagram_account_reports_save_failure(qtbot, tmp_path) -> None:
     assert updated.name == "Updated Instagram"
     assert store.secrets[key] == "original-secret-token"
     assert page.account_status.property("status") == "error"
+
+
+
+@pytest.mark.parametrize(
+    "user_id",
+    ["", "me", "123:456", "１２３"],
+)
+def test_create_instagram_account_rejects_invalid_id_with_token(
+    qtbot,
+    tmp_path,
+    user_id: str,
+) -> None:
+    store = FakeCredentialStore()
+    page, repository = create_page(store, tmp_path)
+    qtbot.addWidget(page)
+
+    select_platform(page, PublishingDestination.INSTAGRAM)
+
+    form = page.account_form
+    form.name_input.setText("Instagram Account")
+    form.instagram_user_id_input.setText(user_id)
+    form.instagram_access_token_input.setText("test-publishing-token")
+    form.instagram_user_token_input.setText("test-discovery-token")
+
+    form.add_button.click()
+
+    assert repository.all() == ()
+    assert store.secrets == {}
+    assert page.account_status.property("status") == "error"
+    assert form.instagram_access_token_input.text() == ""
+    assert form.instagram_user_token_input.text() == ""

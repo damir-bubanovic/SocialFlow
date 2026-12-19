@@ -151,7 +151,9 @@ class AccountRemovalCoordinator:
             and self._delete_instagram_credentials is not None
         ):
             try:
-                self._delete_instagram_credentials.execute(account)
+                self._delete_instagram_credentials.delete_account_credentials(
+                    account
+                )
             except CredentialStorageError:
                 self._report_cleanup_warning()
                 return

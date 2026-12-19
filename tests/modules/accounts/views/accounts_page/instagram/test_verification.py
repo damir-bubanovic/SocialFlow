@@ -106,7 +106,11 @@ def test_instagram_verification_invalid_credentials(qtbot) -> None:
     verifier.verify.assert_called_once_with(account)
     assert page.account_status.property("status") == "error"
     assert page.account_status.text() == (
-        "The Instagram account connection could not be verified."
+        "Instagram access token is missing, expired or invalid, "
+        "or the required permissions are unavailable. "
+        "In Accounts, enter a valid Instagram access token "
+        "obtained through Facebook Login, save changes "
+        "and verify again."
     )
     assert page.verify_button.isEnabled()
 

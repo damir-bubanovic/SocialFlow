@@ -5,7 +5,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QWidget,
-    QLabel,
 )
 from PySide6.QtCore import Signal
 
@@ -21,6 +20,11 @@ from socialflow.modules.accounts.views.account_field_help import (
     FACEBOOK_PAGE_SELECTOR_HELP,
     FACEBOOK_PAGE_ID_HELP,
     FACEBOOK_PAGE_NAME_HELP,
+    INSTAGRAM_USER_ID_HELP,
+    INSTAGRAM_USERNAME_HELP,
+    INSTAGRAM_ACCESS_TOKEN_HELP,
+    INSTAGRAM_DISCOVERY_USER_TOKEN_HELP,
+    INSTAGRAM_ACCOUNT_SELECTOR_HELP,
     WORDPRESS_SITE_URL_HELP,
     WORDPRESS_USERNAME_HELP,
     WORDPRESS_PASSWORD_HELP,
@@ -41,12 +45,16 @@ from socialflow.core.destination import (
 from socialflow.modules.facebook.models.discovered_facebook_page import (
     DiscoveredFacebookPage,
 )
+from socialflow.modules.instagram.models.discovered_instagram_account import (
+    DiscoveredInstagramAccount,
+)
 from socialflow.ui.icons import set_button_icon
 
 
 class AccountForm(QWidget):
     """Form for entering a publishing account."""
     facebook_discovery_requested = Signal(str)
+    instagram_discovery_requested = Signal(str)
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -138,8 +146,57 @@ class AccountForm(QWidget):
         self.instagram_access_token_input.setPlaceholderText(
             "Instagram access token"
         )
-        self.instagram_access_token_input.setEchoMode(
-            QLineEdit.EchoMode.Password
+        self.instagram_access_token_visibility_button = (
+            PasswordVisibilityButton(
+                self.instagram_access_token_input,
+                self,
+                secret_name="access token",
+            )
+        )
+
+        self.instagram_access_token_copy_button = SensitiveTextCopyButton(
+            self.instagram_access_token_visibility_button,
+            self,
+        )
+
+        self.instagram_access_token_layout = QHBoxLayout()
+        self.instagram_access_token_layout.setContentsMargins(0, 0, 0, 0)
+        self.instagram_access_token_layout.setSpacing(6)
+
+        self.instagram_access_token_layout.addWidget(
+            self.instagram_access_token_input
+        )
+        self.instagram_access_token_layout.addWidget(
+            self.instagram_access_token_visibility_button
+        )
+        self.instagram_access_token_layout.addWidget(
+            self.instagram_access_token_copy_button
+        )
+
+        self._instagram_token_generation = 0
+        self._restored_instagram_user_id: str | None = None
+        self._discovered_instagram_user_id: str | None = None
+        self._applying_instagram_discovery = False
+
+        self._instagram_discovery_generation = 0
+        self._instagram_discovery_running = False
+        self._instagram_user_token_restored = False
+        self._saved_instagram_config: InstagramAccountConfig | None = None
+
+        self._discovered_instagram_accounts: list[
+            DiscoveredInstagramAccount
+        ] = []
+
+        self._setup_instagram_discovery_fields()
+
+        self.instagram_access_token_input.textChanged.connect(
+            self._handle_instagram_token_changed
+        )
+        self.instagram_user_id_input.textChanged.connect(
+            self._handle_instagram_user_id_changed
+        )
+        self.instagram_username_input.textChanged.connect(
+            self._update_instagram_account_selector_label
         )
 
         self.wordpress_site_url_input = QLineEdit(self)
@@ -253,14 +310,46 @@ class AccountForm(QWidget):
             self.facebook_page_name_input,
         )
 
-        self.instagram_user_id_label = QLabel(
-            "Instagram User ID", self
+        self.instagram_user_id_label = FieldHelpLabel(
+            "Instagram User ID",
+            INSTAGRAM_USER_ID_HELP,
+            self,
         )
-        self.instagram_username_label = QLabel(
-            "Instagram username", self
+
+        self.instagram_username_label = FieldHelpLabel(
+            "Instagram username",
+            INSTAGRAM_USERNAME_HELP,
+            self,
         )
-        self.instagram_access_token_label = QLabel(
-            "Access token", self
+
+        self.instagram_access_token_label = FieldHelpLabel(
+            "Access token",
+            INSTAGRAM_ACCESS_TOKEN_HELP,
+            self,
+        )
+
+        self.instagram_user_id_label.label.setBuddy(
+            self.instagram_user_id_input
+        )
+
+        self.instagram_username_label.label.setBuddy(
+            self.instagram_username_input
+        )
+
+        self.instagram_access_token_label.label.setBuddy(
+            self.instagram_access_token_input
+        )
+
+        layout.addRow(
+            self.instagram_user_token_label,
+            self.instagram_user_token_layout,
+        )
+
+        layout.addRow(self.instagram_discover_button)
+
+        layout.addRow(
+            self.instagram_account_selector_label,
+            self.instagram_account_selector,
         )
 
         layout.addRow(
@@ -273,7 +362,7 @@ class AccountForm(QWidget):
         )
         layout.addRow(
             self.instagram_access_token_label,
-            self.instagram_access_token_input,
+            self.instagram_access_token_layout,
         )
 
         self.wordpress_site_url_label = FieldHelpLabel(
@@ -372,9 +461,11 @@ class AccountForm(QWidget):
 
     def set_account(self, account: Account) -> None:
         """Populate the form with an existing account."""
+        self._saved_instagram_config = None
         self.clear_discovered_facebook_pages()
         self._reset_facebook_user_token()
         self.set_facebook_discovery_running(False)
+        self._reset_instagram_discovery()
 
         self.name_input.setText(account.name)
 
@@ -392,7 +483,7 @@ class AccountForm(QWidget):
         self.facebook_page_name_input.clear()
         self.instagram_user_id_input.clear()
         self.instagram_username_input.clear()
-        self.instagram_access_token_input.clear()
+        self._reset_instagram_access_token()
 
         if (
                 account.destination == PublishingDestination.FACEBOOK
@@ -427,6 +518,11 @@ class AccountForm(QWidget):
                 account.instagram_config.username
             )
 
+            self._saved_instagram_config = (
+                account.instagram_config.normalized()
+            )
+            self._update_instagram_account_selector_label()
+
         # Restore saved WordPress connection settings.
         if (
                 account.destination == PublishingDestination.WORDPRESS
@@ -445,9 +541,11 @@ class AccountForm(QWidget):
 
     def clear(self) -> None:
         """Reset the account form."""
+        self._saved_instagram_config = None
         self.clear_discovered_facebook_pages()
         self._reset_facebook_user_token()
         self.set_facebook_discovery_running(False)
+        self._reset_instagram_discovery()
 
         self.name_input.clear()
         self.destination_input.setCurrentIndex(0)
@@ -458,7 +556,7 @@ class AccountForm(QWidget):
         self.facebook_page_name_input.clear()
         self.instagram_user_id_input.clear()
         self.instagram_username_input.clear()
-        self.instagram_access_token_input.clear()
+        self._reset_instagram_access_token()
         self.wordpress_application_password_input.clear()
         self.wordpress_application_password_input.setEchoMode(
             QLineEdit.EchoMode.Password
@@ -502,15 +600,26 @@ class AccountForm(QWidget):
         )
 
         if not is_instagram:
-            self.instagram_access_token_input.clear()
+            self._saved_instagram_config = None
+            self._reset_instagram_access_token()
+            self._reset_instagram_discovery()
 
         for widget in (
+            self.instagram_user_token_label,
+            self.instagram_user_token_input,
+            self.instagram_user_token_visibility_button,
+            self.instagram_user_token_copy_button,
+            self.instagram_discover_button,
+            self.instagram_account_selector_label,
+            self.instagram_account_selector,
             self.instagram_user_id_label,
             self.instagram_user_id_input,
             self.instagram_username_label,
             self.instagram_username_input,
             self.instagram_access_token_label,
             self.instagram_access_token_input,
+            self.instagram_access_token_visibility_button,
+            self.instagram_access_token_copy_button,
         ):
             widget.setVisible(is_instagram)
 
@@ -545,6 +654,78 @@ class AccountForm(QWidget):
     def instagram_access_token(self) -> str:
         """Return the access token entered in the form."""
         return self.instagram_access_token_input.text()
+
+    @property
+    def instagram_token_generation(self) -> int:
+        """Identify the current Instagram credential form context."""
+        return self._instagram_token_generation
+
+    def _handle_instagram_token_changed(self, _text: str) -> None:
+        """Treat changed input as a new credential."""
+        self._instagram_token_generation += 1
+        self._restored_instagram_user_id = None
+        self._discovered_instagram_user_id = None
+
+        if not self._applying_instagram_discovery:
+            self._reset_instagram_account_selection()
+
+    def _handle_instagram_user_id_changed(self, user_id: str) -> None:
+        """Discard an identity-bound token if its account ID changes."""
+        self._instagram_token_generation += 1
+
+        bound_user_id = (
+                self._restored_instagram_user_id
+                or self._discovered_instagram_user_id
+        )
+
+        if (
+            bound_user_id is not None
+            and user_id.strip() != bound_user_id
+        ):
+            self._reset_instagram_access_token()
+
+        self._update_instagram_account_selector_label()
+
+    def _reset_instagram_access_token(self) -> None:
+        """Clear the displayed token and restore its masked state."""
+        self._instagram_token_generation += 1
+        self._restored_instagram_user_id = None
+        self._discovered_instagram_user_id = None
+
+        self.instagram_access_token_visibility_button.reset_visibility()
+        self.instagram_access_token_input.clear()
+
+        if not self._applying_instagram_discovery:
+            self._reset_instagram_account_selection()
+
+    def restore_instagram_access_token(self, access_token: str) -> None:
+        """Display a saved token without treating it as a replacement."""
+        self._reset_instagram_access_token()
+
+        config = self.instagram_account_config()
+
+        if (
+                self.selected_destination() != PublishingDestination.INSTAGRAM
+                or not config.is_complete()
+                or not access_token.strip()
+        ):
+            return
+
+        self.instagram_access_token_input.setText(access_token)
+        self._restored_instagram_user_id = config.instagram_user_id
+
+    def take_instagram_access_token(self) -> str:
+        """Return only a supplied replacement and clear sensitive input."""
+        token = (
+            self.instagram_access_token()
+            if self._restored_instagram_user_id is None
+            else ""
+        )
+
+        self._reset_instagram_access_token()
+        self._reset_instagram_discovery()
+
+        return token
 
     def wordpress_connection_config(
         self,
@@ -661,3 +842,334 @@ class AccountForm(QWidget):
             page_id=self.facebook_page_id_input.text(),
             page_name=self.facebook_page_name_input.text(),
         ).normalized()
+
+    def _setup_instagram_discovery_fields(self) -> None:
+        """Create Instagram account discovery controls."""
+        self.instagram_user_token_input = QLineEdit(self)
+        self.instagram_user_token_input.setPlaceholderText(
+            "Meta User Access Token"
+        )
+
+        self.instagram_user_token_visibility_button = (
+            PasswordVisibilityButton(
+                self.instagram_user_token_input,
+                self,
+                secret_name="User access token",
+            )
+        )
+
+        self.instagram_user_token_copy_button = (
+            SensitiveTextCopyButton(
+                self.instagram_user_token_visibility_button,
+                self,
+            )
+        )
+
+        self.instagram_user_token_layout = QHBoxLayout()
+        self.instagram_user_token_layout.setContentsMargins(
+            0, 0, 0, 0
+        )
+        self.instagram_user_token_layout.setSpacing(6)
+
+        self.instagram_user_token_layout.addWidget(
+            self.instagram_user_token_input
+        )
+        self.instagram_user_token_layout.addWidget(
+            self.instagram_user_token_visibility_button
+        )
+        self.instagram_user_token_layout.addWidget(
+            self.instagram_user_token_copy_button
+        )
+
+        self.instagram_discover_button = QPushButton(
+            "Discover Accounts",
+            self,
+        )
+
+        set_button_icon(
+            self.instagram_discover_button,
+            "search",
+        )
+
+        self.instagram_discover_button.clicked.connect(
+            self._request_instagram_discovery
+        )
+
+        self.instagram_account_selector = QComboBox(self)
+
+        self.instagram_account_selector.addItem(
+            "Select discovered account...",
+            None,
+        )
+
+        self.instagram_account_selector.setEnabled(False)
+
+        self.instagram_account_selector.currentIndexChanged.connect(
+            self._select_discovered_instagram_account
+        )
+
+        self.instagram_user_token_label = FieldHelpLabel(
+            "User access token",
+            INSTAGRAM_DISCOVERY_USER_TOKEN_HELP,
+            self,
+        )
+
+        self.instagram_account_selector_label = FieldHelpLabel(
+            "Account selection",
+            INSTAGRAM_ACCOUNT_SELECTOR_HELP,
+            self,
+        )
+
+        self.instagram_user_token_label.label.setBuddy(
+            self.instagram_user_token_input
+        )
+
+        self.instagram_account_selector_label.label.setBuddy(
+            self.instagram_account_selector
+        )
+
+        self.instagram_user_token_input.textChanged.connect(
+            self._handle_instagram_user_token_changed
+        )
+
+    def instagram_user_access_token(self) -> str:
+        """Return the Meta User token entered in the form."""
+        return self.instagram_user_token_input.text().strip()
+
+    def instagram_user_access_token_for_save(self) -> str:
+        """Return only a newly supplied discovery credential."""
+        if self._instagram_user_token_restored:
+            return ""
+
+        return self.instagram_user_access_token()
+
+    def restore_instagram_user_access_token(
+        self,
+        access_token: str,
+    ) -> None:
+        """Restore the saved discovery token in its masked state."""
+        if (
+            self.selected_destination()
+            != PublishingDestination.INSTAGRAM
+        ):
+            return
+
+        self.instagram_user_token_visibility_button.reset_visibility()
+        self.instagram_user_token_input.setText(access_token)
+
+        self._instagram_user_token_restored = bool(
+            access_token.strip()
+        )
+
+    @property
+    def instagram_discovery_generation(self) -> int:
+        """Identify the current Instagram discovery context."""
+        return self._instagram_discovery_generation
+
+    def _handle_instagram_user_token_changed(
+            self,
+            _text: str,
+    ) -> None:
+        """Invalidate results obtained with an earlier User token."""
+        self._instagram_user_token_restored = False
+        self._instagram_discovery_generation += 1
+
+        if self._discovered_instagram_user_id is not None:
+            self._reset_instagram_access_token()
+
+        self.clear_discovered_instagram_accounts()
+
+    def _request_instagram_discovery(self) -> None:
+        """Request discovery using the temporary Meta User token."""
+        if (
+            self.selected_destination()
+            != PublishingDestination.INSTAGRAM
+            or self._instagram_discovery_running
+        ):
+            return
+
+        token = self.instagram_user_token_input.text().strip()
+
+        self.instagram_user_token_visibility_button.reset_visibility()
+
+        if not token:
+            return
+
+        self._instagram_discovery_generation += 1
+        self.clear_discovered_instagram_accounts()
+
+        self.set_instagram_discovery_running(True)
+        self.instagram_discovery_requested.emit(token)
+
+    def set_instagram_discovery_running(
+        self,
+        running: bool,
+    ) -> None:
+        """Update discovery controls during a request."""
+        self._instagram_discovery_running = running
+
+        enabled = not running
+
+        self.instagram_discover_button.setEnabled(enabled)
+        self.instagram_user_token_input.setEnabled(enabled)
+
+        self.instagram_user_token_visibility_button.setEnabled(
+            enabled
+        )
+
+        self.instagram_account_selector.setEnabled(
+            enabled and bool(self._discovered_instagram_accounts)
+        )
+
+    def set_discovered_instagram_accounts(
+        self,
+        accounts: list[DiscoveredInstagramAccount],
+    ) -> None:
+        """Populate discovery choices without changing publishing fields."""
+        if (
+            self.selected_destination()
+            != PublishingDestination.INSTAGRAM
+        ):
+            return
+
+        self.clear_discovered_instagram_accounts()
+
+        self._discovered_instagram_accounts = list(accounts)
+
+        for discovered in accounts:
+            self.instagram_account_selector.addItem(
+                (
+                    f"@{discovered.username} "
+                    f"({discovered.facebook_page_name})"
+                ),
+                discovered.instagram_user_id,
+            )
+
+        self.instagram_account_selector.setEnabled(
+            not self._instagram_discovery_running
+            and bool(accounts)
+        )
+
+    def _select_discovered_instagram_account(
+        self,
+        index: int,
+    ) -> None:
+        """Populate publishing fields after explicit account selection."""
+        if (
+            self.selected_destination()
+            != PublishingDestination.INSTAGRAM
+            or self._instagram_discovery_running
+        ):
+            return
+
+        if index <= 0:
+            if self._discovered_instagram_user_id is not None:
+                self._reset_instagram_access_token()
+
+            return
+
+        account_index = index - 1
+
+        if account_index >= len(self._discovered_instagram_accounts):
+            return
+
+        discovered = self._discovered_instagram_accounts[
+            account_index
+        ]
+
+        self._applying_instagram_discovery = True
+
+        try:
+            self.instagram_user_id_input.setText(
+                discovered.instagram_user_id
+            )
+
+            self.instagram_username_input.setText(
+                discovered.username
+            )
+
+            self._reset_instagram_access_token()
+
+            self.instagram_access_token_input.setText(
+                discovered.access_token
+            )
+
+            self._discovered_instagram_user_id = (
+                discovered.instagram_user_id
+            )
+
+        finally:
+            self._applying_instagram_discovery = False
+
+    def _instagram_account_selector_label(self) -> str:
+        """Describe the saved Instagram account when unchanged."""
+        config = self._saved_instagram_config
+
+        if (
+                config is not None
+                and config.is_complete()
+                and self.instagram_account_config() == config
+        ):
+            display_name = (
+                    config.username or config.instagram_user_id
+            )
+            return f"Saved: {display_name}"
+
+        return "Select discovered account..."
+
+    def _update_instagram_account_selector_label(
+            self,
+            _text: str = "",
+    ) -> None:
+        """Refresh the saved account label without selecting a credential."""
+        if self.instagram_account_selector.count() > 0:
+            self.instagram_account_selector.setItemText(
+                0,
+                self._instagram_account_selector_label(),
+            )
+
+    def _reset_instagram_account_selection(self) -> None:
+        """Reset the selector without applying another credential."""
+        previous_state = (
+            self.instagram_account_selector.blockSignals(True)
+        )
+
+        try:
+            self.instagram_account_selector.setCurrentIndex(0)
+        finally:
+            self.instagram_account_selector.blockSignals(
+                previous_state
+            )
+
+    def clear_discovered_instagram_accounts(self) -> None:
+        """Discard temporary discovery results."""
+        self._discovered_instagram_accounts.clear()
+
+        previous_state = (
+            self.instagram_account_selector.blockSignals(True)
+        )
+
+        try:
+            self.instagram_account_selector.clear()
+
+            self.instagram_account_selector.addItem(
+                self._instagram_account_selector_label(),
+                None,
+            )
+        finally:
+            self.instagram_account_selector.blockSignals(
+                previous_state
+            )
+
+        self.instagram_account_selector.setEnabled(False)
+
+    def _reset_instagram_discovery(self) -> None:
+        """Reset discovery state and remove its temporary credentials."""
+        self._instagram_discovery_generation += 1
+        self._instagram_user_token_restored = False
+
+        self.instagram_user_token_visibility_button.reset_visibility()
+        self.instagram_user_token_input.clear()
+
+        self.clear_discovered_instagram_accounts()
+        self.set_instagram_discovery_running(False)

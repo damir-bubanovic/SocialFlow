@@ -101,6 +101,7 @@ def assert_no_legacy_cleanup(deps):
     deps.delete_wordpress.execute.assert_not_called()
     deps.delete_facebook.execute.assert_not_called()
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_instagram.delete_account_credentials.assert_not_called()
 
 
 def test_missing_selection_has_no_side_effects(workflow):
@@ -214,21 +215,37 @@ def test_legacy_removal_cleans_only_matching_credentials(
         resolver = getattr(deps, f"resolve_{name}")
         service = getattr(deps, f"delete_{name}")
 
+        method_name = (
+            "delete_account_credentials"
+            if name == "instagram"
+            else "execute"
+        )
+
+        operation = getattr(service, method_name)
+
         if name == provider:
             expected_calls = (
                 1 if name == "facebook" else 2
             )
 
             assert resolver.call_count == expected_calls
-            service.execute.assert_called_once_with(account)
+            operation.assert_called_once_with(account)
         else:
             resolver.assert_not_called()
-            service.execute.assert_not_called()
+            operation.assert_not_called()
+
+    method_name = (
+        "delete_account_credentials"
+        if provider == "instagram"
+        else "execute"
+    )
 
     deletion = getattr(
         getattr(call, f"delete_{provider}"),
-        "execute",
+        method_name,
     )(account)
+
+    deps.delete_instagram.execute.assert_not_called()
 
     assert deps.mock_calls.index(
         call.remove.execute(account)
@@ -261,14 +278,23 @@ def test_legacy_cleanup_failure_reports_warning(
     account.destination = destination
 
     service = getattr(deps, f"delete_{provider}")
-    service.execute.side_effect = CredentialStorageError(
+
+    method_name = (
+        "delete_account_credentials"
+        if provider == "instagram"
+        else "execute"
+    )
+
+    operation = getattr(service, method_name)
+
+    operation.side_effect = CredentialStorageError(
         "credential deletion failed"
     )
 
     coordinator.remove()
 
     deps.remove.execute.assert_called_once_with(account)
-    service.execute.assert_called_once_with(account)
+    operation.assert_called_once_with(account)
 
     assert_cleanup_warning(deps)
 
@@ -301,6 +327,7 @@ def test_missing_optional_legacy_cleanup_service(
     deps.delete_wordpress.execute.assert_not_called()
     deps.delete_facebook.execute.assert_not_called()
     deps.delete_instagram.execute.assert_not_called()
+    deps.delete_instagram.delete_account_credentials.assert_not_called()
 
     assert_success(deps)
 

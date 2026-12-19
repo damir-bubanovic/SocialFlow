@@ -79,7 +79,10 @@ class JsonPendingCredentialCleanupRepository:
                     "page_access_token",
                     "user_access_token",
                 ),
-                "instagram": ("access_token",),
+                "instagram": (
+                    "access_token",
+                    "user_access_token",
+                ),
             }
 
             if credential_type not in expected_types.get(

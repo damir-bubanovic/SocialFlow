@@ -20,6 +20,9 @@ from socialflow.modules.instagram.api.instagram_api_error import (
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    require_instagram_account_access,
+)
 from socialflow.modules.posts.services.errors import (
     PublicationOutcomeUnknownError,
 )
@@ -30,6 +33,19 @@ class InstagramPublishingService:
 
     def __init__(self, graph_client: InstagramGraphClient) -> None:
         self._graph_client = graph_client
+
+    def require_account_access(
+            self,
+            *,
+            instagram_user_id: str,
+            access_token: str,
+    ) -> None:
+        """Verify account access before starting publication."""
+        require_instagram_account_access(
+            self._graph_client,
+            instagram_user_id=instagram_user_id,
+            access_token=access_token,
+        )
 
     @staticmethod
     def _is_publication_outcome_unknown(

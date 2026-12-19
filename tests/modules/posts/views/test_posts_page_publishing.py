@@ -35,6 +35,12 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.facebook.auth.facebook_page_access import (
     FacebookPageAccessError,
 )
+from socialflow.modules.instagram.api.instagram_api_error import (
+    InstagramApiError,
+)
+from socialflow.modules.instagram.auth.instagram_account_access import (
+    InstagramAccountAccessError,
+)
 
 
 def test_posts_page_delegates_publish_request(qtbot) -> None:
@@ -1366,46 +1372,106 @@ def test_publishing_notification_reports_uncertain_outcomes(
     finally:
         page.shutdown()
 
+
 @pytest.mark.parametrize(
-    ("error", "guidance"),
+    ("destination", "error", "guidance"),
     [
         (
+            PublishingDestination.FACEBOOK,
             FacebookApiError(message="secret-token", code=190),
             "Facebook access token expired or invalid. "
             "Reconnect the Facebook Page.",
         ),
         (
+            PublishingDestination.FACEBOOK,
             FacebookPageAccessError("secret-token"),
             "Facebook Page credentials could not be verified. "
             "Reconnect the Facebook Page in Accounts.",
         ),
         (
+            PublishingDestination.FACEBOOK,
             FacebookApiError(message="secret-token", code=10),
             "Facebook Page permissions are insufficient. "
             "Check the Page access permissions.",
         ),
         (
+            PublishingDestination.FACEBOOK,
             FacebookApiError(message="secret-token", code=200),
             "Facebook Page permissions are insufficient. "
             "Check the Page access permissions.",
         ),
         (
+            PublishingDestination.FACEBOOK,
             FacebookApiError(message="secret-token", code=100),
             None,
         ),
         (
+            PublishingDestination.FACEBOOK,
             FacebookApiError(
                 message="secret-token",
                 is_transient=True,
             ),
             None,
         ),
-        (RuntimeError("secret-token"), None),
+        (
+            PublishingDestination.FACEBOOK,
+            RuntimeError("secret-token"),
+            None,
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramApiError(message="secret-token", code=190),
+            "Instagram access token expired or invalid. "
+            "Reconnect the Instagram account.",
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramAccountAccessError("secret-token"),
+            "Instagram account credentials could not be verified. "
+            "Reconnect the Instagram account in Accounts.",
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramApiError(message="secret-token", code=10),
+            "Instagram account permissions are insufficient. "
+            "Check the Instagram publishing permissions.",
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramApiError(message="secret-token", code=200),
+            "Instagram account permissions are insufficient. "
+            "Check the Instagram publishing permissions.",
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramApiError(message="secret-token", code=100),
+            None,
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            InstagramApiError(
+                message="secret-token",
+                is_transient=True,
+            ),
+            None,
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            FacebookApiError(message="secret-token", code=190),
+            "Facebook access token expired or invalid. "
+            "Reconnect the Facebook Page.",
+        ),
+        (
+            PublishingDestination.INSTAGRAM,
+            RuntimeError("secret-token"),
+            None,
+        ),
     ],
 )
 @pytest.mark.parametrize("mixed_outcomes", [False, True])
 def test_publishing_notification_includes_safe_credential_guidance(
     qtbot,
+    destination: PublishingDestination,
     error: Exception,
     guidance: str | None,
     mixed_outcomes: bool,
@@ -1419,7 +1485,7 @@ def test_publishing_notification_includes_safe_credential_guidance(
     def make_account(index: int) -> Account:
         return Account(
             name=f"Private account {index}",
-            destination=PublishingDestination.FACEBOOK,
+            destination=destination,
         )
 
     results = [

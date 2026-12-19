@@ -103,3 +103,27 @@ class AccountCredentialPersistence:
             )
 
         return service.execute(account, access_token)
+
+    def save_instagram_user_access_token(
+        self,
+        account: Account,
+        access_token: str,
+    ) -> bool:
+        """Save the supplied Instagram discovery User token."""
+        if account.destination != PublishingDestination.INSTAGRAM:
+            return False
+
+        if not access_token.strip():
+            return False
+
+        service = self._save_instagram_credentials
+
+        if service is None:
+            raise CredentialStorageError(
+                "Secure Instagram credential storage is unavailable."
+            )
+
+        return service.save_user_access_token(
+            account,
+            access_token,
+        )

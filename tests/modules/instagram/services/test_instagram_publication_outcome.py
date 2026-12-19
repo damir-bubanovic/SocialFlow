@@ -105,7 +105,7 @@ def assert_single_publication_attempt(
     url, headers, body, _ = transport.post_requests[0]
 
     assert url == (
-        "https://graph.instagram.com/v24.0/"
+        "https://graph.facebook.com/v24.0/"
         "123456789/media_publish"
     )
 

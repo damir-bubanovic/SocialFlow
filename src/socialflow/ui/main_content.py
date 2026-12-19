@@ -1,3 +1,4 @@
+from typing import cast
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
 from socialflow.application.composition.account_composition import (
@@ -13,6 +14,7 @@ from socialflow.application.composition.post_publishing_composition import (
     build_publish_post,
 )
 from socialflow.application.composition.publishing_composition import (
+    InstagramImageProviderResolver,
     build_publishing_composition,
 )
 from socialflow.application.composition.storage_composition import (
@@ -118,6 +120,9 @@ class MainContent(QWidget):
         self.facebook_connection_verifier = providers.facebook_connection_verifier
         instagram_graph_client = providers.instagram_graph_client
         self.instagram_connection_verifier = providers.instagram_connection_verifier
+        instagram_account_discovery_service = (
+            providers.instagram_account_discovery_service
+        )
 
         # Persistent application storage.
         storage = build_storage_composition(paths)
@@ -188,10 +193,9 @@ class MainContent(QWidget):
             wordpress_tag_client=wordpress_tag_client,
             get_instagram_config=lambda: self.instagram_image_provider_config,
             get_instagram_factory=lambda: self.instagram_image_provider_factory,
-            resolve_instagram_image_provider=(
-                lambda **kwargs: self._resolve_instagram_image_provider(
-                    **kwargs
-                )
+            resolve_instagram_image_provider=cast(
+                InstagramImageProviderResolver,
+                self._resolve_instagram_image_provider,
             ),
         )
 
@@ -277,6 +281,9 @@ class MainContent(QWidget):
                     update_instagram_account_identity
                 ),
                 facebook_page_discovery_service=facebook_page_discovery_service,
+                instagram_account_discovery_service=(
+                    instagram_account_discovery_service
+                ),
                 credential_revision_provider=credential_store.stable_revision,
                 credential_revision_bridge=credential_revision_bridge,
             )

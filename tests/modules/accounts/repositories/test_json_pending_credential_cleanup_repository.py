@@ -175,11 +175,21 @@ def test_journal_rejects_malformed_records(
     with pytest.raises(ValueError):
         repository.all()
 
-def test_journal_accepts_instagram_access_token_key(tmp_path) -> None:
+@pytest.mark.parametrize(
+    "credential_type",
+    ["access_token", "user_access_token"],
+)
+def test_journal_accepts_instagram_access_token_key(
+    tmp_path,
+    credential_type: str,
+) -> None:
     path = tmp_path / "pending_credential_cleanup.json"
     repository = JsonPendingCredentialCleanupRepository(path)
 
-    key = "instagram:12345678-1234-5678-1234-567812345678:access_token"
+    key = (
+        "instagram:12345678-1234-5678-1234-567812345678:"
+        f"{credential_type}"
+    )
 
     repository.add(key)
 
