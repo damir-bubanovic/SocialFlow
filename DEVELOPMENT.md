@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -249,21 +249,25 @@ pytest-qt
 
 The testing infrastructure is installed and active.
 
-Run the complete **offline** test suite with:
+Run the complete **offline** suite with a fresh temporary data home:
 
-``` bash
+```bash
+test_data_home=$(mktemp -d) &&
+XDG_DATA_HOME="$test_data_home" \
+LOCALAPPDATA="$test_data_home" \
 QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
 ```
 
-For the bounded diagnostic regression used at the current checkpoint, see the December 16 handoff. Do not include the local live-test tree in offline testing.
+The autouse fixture in `tests/conftest.py` also isolates application data and replaces keyring operations with a per-test in-memory store. Do not include the local live-test tree in offline testing. The environment prefix applies before collection; it is not a network sandbox. See the December 19 handoff for current test and Git procedures.
 
-Run a single test file by passing its path, for example:
+Run a single test file by passing its path under the same protected environment:
 
-``` bash
-python -m pytest tests/ui/test_main_window.py
+```bash
+test_data_home=$(mktemp -d) &&
+XDG_DATA_HOME="$test_data_home" LOCALAPPDATA="$test_data_home" QT_QPA_PLATFORM=offscreen python -m pytest tests/ui/test_main_window.py -q --tb=short
 ```
 
-Run multiple focused test files by passing each path to pytest.
+Run multiple focused test files by passing each path to pytest with the same environment protection.
 
 A feature is not considered complete until its relevant tests pass.
 
@@ -1797,7 +1801,7 @@ Expected staged paths: the five public Markdown files. Proposed commit message: 
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
 
-## 46. December 18, 2026 — Account UX and credential lifecycle development handoff (Documentation 026)
+## 46. December 18, 2026 — Account UX and credential lifecycle development handoff (Documentation 026) (Historical — superseded by December 19)
 
 ### Verified checkpoint
 
@@ -1922,3 +1926,56 @@ Record the actual documentation commit ID after synchronization; do not predict 
 | LT-8 | Fix confirmed defects incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations. Never expose tokens, passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
+
+------------------------------------------------------------------------
+
+## 47. December 19, 2026 — Instagram account validation, protected testing and Git handoff (Documentation 027)
+
+### Verified development checkpoint
+
+- Working branch: `refactor/code-maintainability`. The latest code and Documentation 027 are prepared for review and commit; no new commit SHA, push, clean working-tree state or remote synchronization is claimed.
+- Developer-reported final offline regression: **8,954 passed in 42.51s**, excluding `tests/wordpress_live_test/`, with isolated data directories and headless Qt. `git diff --check` returned no output. The account-view regression passed **1,639 tests in 10.24s** after the final validation fix.
+- Comparison: Documentation 026 recorded 8,752 collected passing cases; this checkpoint records 202 more. The pre-final-review milestone was 8,946 passed in 42.57s; the validation fix added eight cases.
+- Source evidence: the December 19 archive `SocialFlow_Python Pycharm(6).zip` (1,174,089 bytes; 827 entries; CRC clean) contained 820 Python files (372 under `src/`, 448 under `tests/`), including 404 `test_*.py` files (403 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. All Python source in that archive parsed successfully. The final validation fix and its existing-test adjustment were made locally after this archive; their regression results are developer-reported. Archive counts are not Git tracked-file counts.
+- This update uses the reviewed source and developer-reported test and GUI evidence; it does not independently rerun the full suite, query the current remote branch, perform a remote mutation, or certify Windows/release packaging.
+
+### Current development workflow
+
+Linux Mint, PyCharm, Python 3.12.3, project-local `.venv`. The application is started with `python -m socialflow`; no offscreen override should be used for normal GUI startup. The developer edits files manually from exact FIND/REPLACE instructions, using terminal commands for file operations, tests and Git. No runtime dependency change was needed.
+
+### Completed work in this checkpoint
+
+- Instagram live read-only verification and account help/display, masked token reveal/copy, auth/permission recovery feedback and pre-publication identity checks.
+- Discovery service/parser/model, reusable worker/controller infrastructure, contextual UI coordinator, saved label, independent discovery User-token storage/loading and recoverable cleanup.
+- Test isolation after an earlier test-data interference incident: ordinary tests must not use the real app data directory or OS-keyring entries. The developer recovered the three real account configurations and confirmed their connections. This does not claim all historical data were recovered.
+- CR-1 code review: reject invalid target Instagram IDs before metadata or credential mutation when a publishing token is supplied. Regression cases cover empty, nondecimal, path-like and non-ASCII numerical IDs in creation and Facebook conversion. Existing conversion-cleanup failure test data now supplies a valid Instagram configuration. The final full suite passed.
+
+### Protected test workflow (mandatory)
+
+Close the live desktop app for the full regression. Use the existing virtual environment; never put real credentials in tests. Run from repository root:
+
+```bash
+test_data_home=$(mktemp -d) &&
+XDG_DATA_HOME="$test_data_home" \
+LOCALAPPDATA="$test_data_home" \
+QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
+```
+
+For focused regressions, use the same environment prefix and explicitly name the relevant path(s), for example `tests/modules/accounts/views`. A fresh temporary directory is recommended for each run. The root test fixture isolates state per test and patches the keyring API; the external prefix protects early storage resolution. Test isolation is not a general network block. Never include the local WordPress live-test tree in offline collection. Do not launch the live GUI with these temporary environment variables.
+
+### Pre-push review and documentation workflow
+
+1. Confirm the branch, current HEAD and actual changed/new files with `git branch --show-current`, `git log -3 --oneline` and `git status --short`. The most recent recorded predecessor in Documentation 026 is not proof of current HEAD.
+2. Run `git diff --check`; inspect Git diff and all intended new source/test files. The reviewed archive is not the remote Git diff. Do not stage unrelated changes or private data.
+3. Check that the local-only agent instructions and live tests are not tracked/are ignored: `git ls-files -- AGENTS.md tests/wordpress_live_test/` must return no paths, and `git check-ignore -v AGENTS.md tests/wordpress_live_test/wordpress_credentials.py` should confirm exclusions. Stop if that is not true. The live-test credentials file must never be published; do not include it in shared project exports. Rotate any real credentials exposed outside their intended private storage.
+4. Review the five public Documentation 027 Markdown files and local-only AGENTS.md. Stage intended code/tests and the five public docs explicitly, preferably in separate logical code and documentation commits. Do not use blanket or force staging. Inspect `git diff --cached --check`, `git diff --cached --stat`, and `git diff --cached --name-only` before each developer-approved commit.
+5. Push only the reviewed `refactor/code-maintainability` branch after approval. Fetch and verify local/remote HEAD hashes and working-tree status. Record actual commit IDs and synchronization evidence; do not invent them. Main integration, branch deletion and force pushes are outside this checkpoint.
+
+### Live gates and deferred work
+
+- The developer verified WordPress, Facebook and Instagram account connections in the Linux desktop application, including after restarting. Instagram's existing manual configuration, saved-account label and masked publishing token were observed working. The discovery User-token input was empty because the developer had never supplied one; this is expected behavior and is not a failed credential restore.
+- Discovery, separate User-token persistence and restoration have automated coverage. A live discovery/selection/save/restart round-trip with an actual User token is not evidenced. The developer elected to proceed with the code/documentation checkpoint without requiring that live gate or a new live publication first.
+- Successful connection verification is read-only identity/access evidence, not proof of all publishing permissions or future token validity. Credential errors are surfaced during explicit verification, discovery or publishing; no background expiration scheduler, proactive days-before-expiry notification, automatic refresh or permanent-token guarantee is implemented.
+- Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
+- Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
+- The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.

@@ -1,6 +1,6 @@
 # SocialFlow
 
-> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** WordPress implementation includes category publishing/editing, remote title/excerpt/status/media editing, and Trash/Restore. See the final section for the latest checkpoint and pending live verification; earlier phase summaries below are historical.
 
@@ -66,7 +66,7 @@ WordPress publishing and remote post workflows, Facebook Page text/photo/album p
 
 Publishing runs in background Qt workers with guarded startup/shutdown and independent per-account results. Retry Failed excludes unconfirmed final outcomes; assisted Instagram uses the receipt from its required Facebook publication without repeating a successful Facebook post. Local history stores stable publication identity, images, tags and supported WordPress metadata; local persistence errors are distinguished from remote publication success.
 
-The feature-first architecture has been decomposed into focused composition builders, workflow coordinators and shared infrastructure. The completed visual enhancement uses centralized QtAwesome icons and reusable widgets for password visibility, action buttons, primary navigation and notifications. The latest offline regression was **8,521 passed in 19.50s**. Linux GUI icon checks passed; live provider checks and Windows release validation remain pending. See the December 17 section for the current checkpoint, scope and release gates.
+The feature-first architecture has been decomposed into focused composition builders, workflow coordinators and shared infrastructure. The completed visual enhancement uses centralized QtAwesome icons and reusable widgets for password visibility, action buttons, primary navigation and notifications. The latest offline regression was **8,954 passed in 42.51s**. The developer confirmed live connection verification for WordPress, Facebook and Instagram, and the new account controls. Live Instagram discovery with an actual User token and new live publication remain unverified at this checkpoint. Windows release validation remains pending. See the December 19 section for the current checkpoint, scope and release gates.
 
 
 ## Documentation
@@ -580,7 +580,7 @@ For developers: install from `pyproject.toml` using `python -m pip install -e ".
 - No new provider capability, credential storage format, API permissions, publication behavior or remote mutation is implied by visual icon changes. Preserve independent outcomes and never automatically retry an unconfirmed final publication.
 - The earlier transport/storage/security boundaries and deferred limitations remain in force; offline tests are not a security guarantee or live provider sign-off.
 
-## December 18, 2026 — Account setup, credential safety and reusable feedback (Documentation 026)
+## December 18, 2026 — Account setup, credential safety and reusable feedback (Documentation 026) (Historical — superseded by December 19)
 
 ### Verified checkpoint
 
@@ -613,3 +613,46 @@ For developers: existing dependencies in `pyproject.toml` are unchanged. Launch 
 - The current field help covers WordPress credentials and Facebook discovery/renewal for an already registered Meta app. A full app-registration/use-case/permission-review walkthrough and Instagram-specific field help are not completed. Meta UI, token types, lifetimes and permission requirements may vary; consult the provider's tools/documentation and verify the actual token type and validity rather than assume the tokens are interchangeable. No app secret is needed in the SocialFlow account form.
 - The prior WordPress tag retrieval issue remains unresolved; reproduce with sanitized diagnostics before changing code. The empty-catalog header hypothesis is not verified. Instagram professional account configuration/permissions and hosted-media/publication checks remain outstanding. No new live published content is evidenced.
 - Settings still has no dedicated page. Runtime theme refresh, cross-platform runtime/DPI verification, packaging and license notices remain deferred. The established storage, network and publication-outcome safety boundaries remain in force; offline tests are not live-provider sign-off.
+
+------------------------------------------------------------------------
+
+## December 19, 2026 — Instagram account management and safe regression checkpoint (Documentation 027)
+
+### Verified development checkpoint
+
+- Working branch: `refactor/code-maintainability`. The latest code and Documentation 027 are prepared for review and commit; no new commit SHA, push, clean working-tree state or remote synchronization is claimed.
+- Developer-reported final offline regression: **8,954 passed in 42.51s**, excluding `tests/wordpress_live_test/`, with isolated data directories and headless Qt. `git diff --check` returned no output. The account-view regression passed **1,639 tests in 10.24s** after the final validation fix.
+- Comparison: Documentation 026 recorded 8,752 collected passing cases; this checkpoint records 202 more. The pre-final-review milestone was 8,946 passed in 42.57s; the validation fix added eight cases.
+- Source evidence: the December 19 archive `SocialFlow_Python Pycharm(6).zip` (1,174,089 bytes; 827 entries; CRC clean) contained 820 Python files (372 under `src/`, 448 under `tests/`), including 404 `test_*.py` files (403 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. All Python source in that archive parsed successfully. The final validation fix and its existing-test adjustment were made locally after this archive; their regression results are developer-reported. Archive counts are not Git tracked-file counts.
+- This update uses the reviewed source and developer-reported test and GUI evidence; it does not independently rerun the full suite, query the current remote branch, perform a remote mutation, or certify Windows/release packaging.
+
+### What's new
+
+- Instagram-specific field help explains the Facebook Login integration, the professional account and linked Page requirements, manual and discovered account setup, User ID/username, publishing token and optional discovery User token. It uses the same reusable field-help and sensitive-text controls as Facebook.
+- Instagram access tokens can be shown/hidden and copied deliberately; the actual saved token is restored masked. The new optional User token is stored separately from the identity-bound publishing token. Saving unchanged or blank credential fields preserves the previously saved values in the applicable account context.
+- Discover Accounts retrieves linked Instagram accounts for accessible Pages outside the UI thread. Explicit selection fills Instagram User ID, username and the Page-derived publishing credential. A saved account displays `Saved: <username>` (ID fallback) when the metadata matches; a displayed saved label is not a fresh discovery result.
+- Read-only Instagram identity verification is shared with the publishing preflight. Invalid credentials or permissions produce sanitized recovery guidance rather than raw provider diagnostics; no automatic retry of an unconfirmed final publication is introduced.
+- Final review fixed an invalid-ID failure before creation or platform conversion could change persisted metadata or delete obsolete credentials. Existing incomplete-account behavior without a supplied publishing token remains supported; a valid ID and replacement publishing token are required when changing an existing Instagram identity.
+- Automated tests now isolate both application data and OS-keyring access. The ordinary offline run excludes the local live-test directory; real account data and live credentials are not test fixtures.
+
+### Run locally
+
+From the repository root with the existing virtual environment active, launch the desktop with `python -m socialflow`. Do not launch the desktop with the offscreen test environment.
+
+Run the protected offline suite:
+
+```bash
+test_data_home=$(mktemp -d) &&
+XDG_DATA_HOME="$test_data_home" \
+LOCALAPPDATA="$test_data_home" \
+QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
+```
+
+### Live readiness and remaining limits
+
+- The developer verified WordPress, Facebook and Instagram account connections in the Linux desktop application, including after restarting. Instagram's existing manual configuration, saved-account label and masked publishing token were observed working. The discovery User-token input was empty because the developer had never supplied one; this is expected behavior and is not a failed credential restore.
+- Discovery, separate User-token persistence and restoration have automated coverage. A live discovery/selection/save/restart round-trip with an actual User token is not evidenced. The developer elected to proceed with the code/documentation checkpoint without requiring that live gate or a new live publication first.
+- Successful connection verification is read-only identity/access evidence, not proof of all publishing permissions or future token validity. Credential errors are surfaced during explicit verification, discovery or publishing; no background expiration scheduler, proactive days-before-expiry notification, automatic refresh or permanent-token guarantee is implemented.
+- Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
+- Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
+- The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.

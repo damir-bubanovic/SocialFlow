@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 18, 2026 (Documentation 026):** Account setup help, reusable notification feedback, Facebook credential persistence and pre-publication Page identity checks are implemented. Code checkpoint `dfc5f29` is synchronized with `origin/refactor/code-maintainability` according to the developer’s push/fetch evidence. **8,752 offline tests passed in 23.40s.** The developer confirmed WordPress/Facebook account connection and the latest desktop credential/notification behavior; live publication and Instagram verification remain open. The December 18 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -967,7 +967,7 @@ The UI initiative is closed as a visual feature. Runtime theme refresh was inten
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations, and verify remote state before retrying uncertain requests. Never expose tokens, application passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
 
-## 53. December 18, 2026 — User guidance, Facebook account persistence and notifications (Documentation 026)
+## 53. December 18, 2026 — User guidance, Facebook account persistence and notifications (Documentation 026) (Historical — superseded by December 19)
 
 ### Verified checkpoint
 
@@ -1016,3 +1016,40 @@ The persisted User token is intentionally recoverable as the exact stored token 
 | LT-8 | Fix confirmed defects incrementally, add regression tests, run bounded offline regression, record live outcomes and request integration approval. |
 
 Use designated test destinations and read-only checks first. Obtain explicit developer approval before creating remote content or destructive operations. Never expose tokens, passwords, signed media URLs or raw sensitive responses. Main integration requires a fresh remote ancestry audit and explicit approval; do not force-push, delete branches or claim main is live-verified.
+
+------------------------------------------------------------------------
+
+## 54. December 19, 2026 — Instagram account management, discovery and connection safety (Documentation 027)
+
+### Verified development checkpoint
+
+- Working branch: `refactor/code-maintainability`. The latest code and Documentation 027 are prepared for review and commit; no new commit SHA, push, clean working-tree state or remote synchronization is claimed.
+- Developer-reported final offline regression: **8,954 passed in 42.51s**, excluding `tests/wordpress_live_test/`, with isolated data directories and headless Qt. `git diff --check` returned no output. The account-view regression passed **1,639 tests in 10.24s** after the final validation fix.
+- Comparison: Documentation 026 recorded 8,752 collected passing cases; this checkpoint records 202 more. The pre-final-review milestone was 8,946 passed in 42.57s; the validation fix added eight cases.
+- Source evidence: the December 19 archive `SocialFlow_Python Pycharm(6).zip` (1,174,089 bytes; 827 entries; CRC clean) contained 820 Python files (372 under `src/`, 448 under `tests/`), including 404 `test_*.py` files (403 outside the local live-test tree), six root Markdown documents and `pyproject.toml`. All Python source in that archive parsed successfully. The final validation fix and its existing-test adjustment were made locally after this archive; their regression results are developer-reported. Archive counts are not Git tracked-file counts.
+- This update uses the reviewed source and developer-reported test and GUI evidence; it does not independently rerun the full suite, query the current remote branch, perform a remote mutation, or certify Windows/release packaging.
+
+### Implemented and offline-tested
+
+| Area | Behavior at this checkpoint |
+|---|---|
+| Account help | Instagram User token, Account selection, Instagram User ID, username and publishing Access token use the shared field-help controls. The help distinguishes the two token roles and documents optional discovery and persistence. Facebook instructions were also refined. |
+| Manual Instagram setup | Professional-account identity and publishing credential can be entered manually. A missing discovery User token is acceptable. Incomplete account metadata without a publishing token is still supported; verification requires a complete identity and a usable publishing credential. |
+| Account discovery | Use a Meta User token to obtain a bounded list of accessible Facebook Pages that have a linked Instagram account. Background discovery can populate ID, username and publishing token only after explicit selection. Results from an obsolete form context are ignored. |
+| Saved account display | Matching persisted Instagram metadata shows a disabled `Saved: <username>` (ID fallback) choice until new discovery results are available. Editing the identity/name removes the saved-label claim when no longer matching; a new account starts with a selection prompt. |
+| Publishing access token | Identity-bound keyring storage; actual value restored masked. Eye and copy controls use the shared enabled/revealed/nonblank policy. Replacing the Instagram ID invalidates a bound token; a replacement is required for identity changes. |
+| Optional discovery User token | Independent per-account keyring key, stored on explicit creation/update, restored masked. Blank or unchanged input retains a previously stored User token. Saving a new User token can warn independently of successful account/publishing-credential persistence. No token is fabricated for an older manual account. |
+| Verification | A read-only identity lookup checks the configured Instagram ID using its publishing access token; a successful reply must match the identity. Expired/invalid token or rejected permissions produce actionable renewal guidance. |
+| Publishing safety | Instagram adapter checks identity before hosted-media URL resolution and Instagram container creation. Existing bounded polling, final outcome uncertainty and dependency-aware retry rules remain. The User token is not substituted for the publishing token automatically. |
+| Credential lifecycle | Removal and conversion away from Instagram include legacy, identity-bound and discovery keys where applicable; normal composition journals cleanup before metadata mutations, preserving active credentials on recovery. Legacy fallback deletion is not crash-atomic. |
+| Final validation | Creation and conversion with a nonblank publishing token reject incomplete/invalid Instagram IDs before repository changes, token writes, or obsolete credential deletion. Existing Instagram updates still require a valid ID; identity replacement requires a new token. |
+| Protected tests | Each offline test receives its own temporary data home and fake in-memory keyring operations. Live tests are explicitly excluded. Eight final-review regression cases confirm rejected creation/conversion preserves the account and credentials. |
+
+### Developer-confirmed and deferred
+
+- The developer verified WordPress, Facebook and Instagram account connections in the Linux desktop application, including after restarting. Instagram's existing manual configuration, saved-account label and masked publishing token were observed working. The discovery User-token input was empty because the developer had never supplied one; this is expected behavior and is not a failed credential restore.
+- Discovery, separate User-token persistence and restoration have automated coverage. A live discovery/selection/save/restart round-trip with an actual User token is not evidenced. The developer elected to proceed with the code/documentation checkpoint without requiring that live gate or a new live publication first.
+- Successful connection verification is read-only identity/access evidence, not proof of all publishing permissions or future token validity. Credential errors are surfaced during explicit verification, discovery or publishing; no background expiration scheduler, proactive days-before-expiry notification, automatic refresh or permanent-token guarantee is implemented.
+- Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
+- Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
+- The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.
