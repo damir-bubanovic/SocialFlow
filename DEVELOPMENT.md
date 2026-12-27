@@ -1,6 +1,6 @@
 # SocialFlow --- Development Guide
 
-> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 28, 2026 (Documentation 028):** WordPress empty-tag/category handling, composer layout, rich-text publishing, persistent language appearance settings and offline destination previews are implemented. **9,811 offline tests passed in 48.03s** in the developer’s checkout. WordPress publishing with title, text, tags, category, image and rich formatting was live verified; Facebook and Instagram live publication remain pending. Code commit 4952758 is synchronized with origin on refactor/code-maintainability; this documentation update is pending commit/push. The December 28 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
 
 **Historical handoff (October 31, 2026):** See Section 38 for the current source snapshot, test commands, and remaining WordPress live verification. Earlier checkpoint counts are historical.
 
@@ -1929,7 +1929,7 @@ Use designated test destinations and read-only checks first. Obtain explicit dev
 
 ------------------------------------------------------------------------
 
-## 47. December 19, 2026 — Instagram account validation, protected testing and Git handoff (Documentation 027)
+## 47. December 19, 2026 — Instagram account validation, protected testing and Git handoff (Documentation 027) (Historical — superseded by December 28)
 
 ### Verified development checkpoint
 
@@ -1979,3 +1979,83 @@ For focused regressions, use the same environment prefix and explicitly name the
 - Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
 - Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
 - The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.
+
+------------------------------------------------------------------------
+
+## 48. December 28, 2026 — Rich-text and preview milestone development handoff (Documentation 028)
+
+### Environment and protected test procedure
+
+Linux Mint, Python 3.12.3, PySide6/Qt, project-local virtual environment. No new dependency or packaging requirement in this milestone. Start the regular desktop GUI with:
+
+~~~bash
+python -m socialflow
+~~~
+
+From the project root (with virtual environment active), run the offline suite with isolated data directories:
+
+~~~bash
+test_data_home=$(mktemp -d) &&
+XDG_DATA_HOME="$test_data_home" LOCALAPPDATA="$test_data_home" QT_QPA_PLATFORM=offscreen python -m pytest --ignore=tests/wordpress_live_test -q --tb=short
+~~~
+
+The test fixture isolates app paths and keyring; it is not a network sandbox. Keep live-test files and actual runtime data out of regular tests, shared archives and Git. Do not run uncontrolled provider writes. For focused tests, use the same environment variables and explicit offline paths.
+
+### Developer-reported verification milestones
+
+Counts are results of overlapping test selections, not additive case counts. The full suite is the authoritative collection count.
+
+| Checkpoint | Selected passing cases |
+|---|---:|
+| Empty WordPress tag/category responses | 131 |
+| Compact selectors and retry integration | 118 |
+| Startup/window behavior | 51 |
+| Rich-text model and storage | 49 |
+| Editor/language foundation | 75 |
+| Formatting toolbar plus icons (final toolbar checkpoint) | 757 |
+| HTML parser and model | 46 |
+| Formatting and parser | 127 |
+| Inline renderer and formatting | 138 |
+| HTML and inline renderer | 186 |
+| Gutenberg renderer and HTML renderer | 90 |
+| WordPress publisher integration | 200 |
+| Plain projection and parser | 151 |
+| Facebook adapter and plain renderer | 99 |
+| Instagram adapter and caption validator | 222 |
+| Facebook-assisted Instagram | 165 |
+| Editor capture/restore/history | 90 |
+| Rich editor and retry integration | 171 |
+| Language preferences and highlighter | 60 |
+| JSON preferences repository | 113 |
+| Settings integration | 71 |
+| Text font catalog and settings | 22 |
+| Language highlighter and rich editor regression | 152 |
+| Language appearance publication integration | 301 |
+| Full suite before RT6 previews | 9,744 |
+| Preview service and WordPress adapter | 201 |
+| Preview dialog and service | 37 |
+| Preview integration | 105 |
+| Local preview validation | 54 |
+| Shared thumbnail loader and selector | 102 |
+| Image gallery and related preview tests | 71 |
+| **Final full isolated offline regression** | **9,811** |
+
+The initial empty category test, Qt format lifetime assertion, manual font priority test and raw HTML block-state equality issue were corrected in their respective stages. Qt layout format ranges must remain alive while inspecting their formats; copy the character format or retain the owner. Establish the baseline after initial language detection when testing raw HTML equality, since Qt serializes its block user state. Test persistent manual styles separately from visual overlays. One stale Instagram mock lacked source text/rich_text; the fixture was brought into line with the actual projection contract. The full run is green.
+
+### Git and documentation workflow
+
+The code commit was pushed after the staged check and review. A first authentication attempt failed; the subsequent push succeeded. Never put tokens in commands, documentation, source, logs or chat. The post-push fetch confirmed matching local and origin hashes. The 89-file code commit is distinct from Documentation 028. Stage only the five public Markdown files for this documentation update; local agent instructions and live tests must remain untracked. Review git diff --cached --check, staged paths, status and tracking before committing; push the same feature branch and confirm matching hashes. Do not merge main without explicit approval.
+
+### Verified checkpoint
+
+- Code commit: 495275896ff4db70b59c8a5c014ad31016644690, branch refactor/code-maintainability. Developer-reported push advanced origin from d02a088 to 4952758; subsequent fetch and local/remote SHA comparison matched, with a clean working tree.
+- Full isolated offline regression: **9,811 passed in 48.03s**, versus 8,954 at Documentation 027 (+857) and 9,744 before destination previews (+67). The code commit contains 89 changed files (45 modified, 44 new), 12,230 insertions and 193 deletions. Staged whitespace check was clean and local-only files were not tracked. These are developer-reported command results, not an independently repeated suite or remote audit.
+- Documentation 028 is prepared against that source checkpoint. Its commit and push are not yet claimed. No merge to main, release, packaging or Windows-runtime validation is claimed.
+
+### Live evidence and remaining verification
+
+- Linux Mint desktop: developer reports improved maximized startup and composer layout, matching tag/category selection UX, tag creation reflected on WordPress, publication with title/content/tags/category and image, and visible rich formatting on the destination WordPress site. Settings changes persisted across restart; language-specific font highlighting and the destination preview (including warnings and selected images) were live verified in the desktop app.
+- A WordPress theme, installed fonts, editor version and server-side content sanitization can change final rendering. Preview is a local approximation, not a remote theme preview; successful formatted publication does not certify every style on every theme or editor. No new remote edit/Trash/Restore verification is asserted in this milestone.
+- Prior all-three account connection verification remains read-only evidence. Facebook and Instagram plain-text projection and assisted publishing have offline coverage; actual Facebook Page and Instagram publication, remote receipts and hosted-media availability remain to be tested. The separate Instagram discovery User-token round-trip remains unverified live.
+- Retain the existing identity-bound credential, unknown-outcome, independent result, dependency-aware retry and safe-shutdown contracts. No automatic token rotation, new provider, standalone Instagram hosting, carousel/video, new packaging framework or runtime theme refresh was introduced.
+- Next: controlled Facebook text/single-image/2–10-image album checks; then Facebook-assisted Instagram with one selected Facebook account and one image, followed by partial outcomes, history/restart and safe shutdown checks as appropriate. Confirm designated test destinations and obtain approval before remote writes. Never retry an unconfirmed outcome without verification. Main integration requires a fresh remote ancestry review and separate approval.

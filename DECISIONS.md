@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture Decisions
 
-> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 28, 2026 (Documentation 028):** WordPress empty-tag/category handling, composer layout, rich-text publishing, persistent language appearance settings and offline destination previews are implemented. **9,811 offline tests passed in 48.03s** in the developer’s checkout. WordPress publishing with title, text, tags, category, image and rich formatting was live verified; Facebook and Instagram live publication remain pending. Code commit 4952758 is synchronized with origin on refactor/code-maintainability; this documentation update is pending commit/push. The December 28 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
 
 **Historical decisions:** ADR-072 through ADR-076 record the October 31, 2026 WordPress scope and verification handoff.
 
@@ -2427,7 +2427,7 @@ Native expanded QTabBar separated icon and label; stylesheet text-align and cons
 
 ------------------------------------------------------------------------
 
-## December 19, 2026 — Instagram credential safety and protected test execution (Documentation 027)
+## December 19, 2026 — Instagram credential safety and protected test execution (Documentation 027) (Historical — superseded by December 28)
 
 ### Verified development checkpoint
 
@@ -2493,3 +2493,51 @@ Native expanded QTabBar separated icon and label; stylesheet text-align and cons
 - Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
 - Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
 - The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.
+
+------------------------------------------------------------------------
+
+## ADR-096 — Accept Valid Empty WordPress Collections and Bound Composer Growth
+
+**Status:** Accepted, implemented and tested.
+
+An empty first-page tag/category list with zero total pages is valid, not a remote retrieval failure. Continue to reject malformed, inconsistent and out-of-range pagination metadata. Compact checkable selectors share visual conventions while categories retain IDs and hierarchy. Maximized startup and a scrollable editing column address observed screen-size/monitor issues without forcing a larger application window. This supersedes the earlier open empty-catalog issue, not the existing provider pagination and remote lifecycle safety contracts.
+
+## ADR-097 — Preserve Rich Text Independently from Legacy Plain Text
+
+**Status:** Accepted, implemented and tested.
+
+Use optional, versioned rich-text documents with a matching plain-text representation in Post, persistent history and retry snapshots. No new dependency or database migration is needed. The composer uses Qt rich editing for explicit user formatting and does not automatically accept arbitrary formatted paste. Capture real document styles, restore through validated rendering and reject a text mismatch before replacing editor content. Legacy posts retain their established behavior. This avoids treating Qt HTML as a universal provider protocol.
+
+## ADR-098 — Render by Destination Rather Than Promise Identical Appearance
+
+**Status:** Accepted, implemented and tested.
+
+WordPress rich content uses constrained HTML and native Gutenberg blocks where supported, with Custom HTML fallback for structures not representable by native blocks. Shared validated plain-text projection for Facebook and Instagram preserves readable content, links and list markers, not visual font/color/size styles. Validate the Instagram converted caption against the existing 2,200-character bound before external writes. Use the same renderers for previews and publishers. Do not imply that different WordPress themes, fonts or editors will reproduce the local appearance exactly. This extends the destination-specific preparation decisions while preserving prior identity/access, retry and image contracts.
+
+## ADR-099 — Keep Language Identification Visual and Settings Private
+
+**Status:** Accepted, implemented and tested.
+
+Retain colored language underlines and add configurable English/Croatian visual fonts or both. Default behavior is colored underlines. Store validated preferences as versioned private JSON with atomic save and explicit user intent. Exclude icon-only fonts and handle unavailable saved families with generic fallback. Automatic formatting is a transient syntax-highlighter overlay, not a published text style; manual font/underline styles take precedence. Applying preferences is not a content edit and must not invalidate selective retry. This supersedes the earlier deferred Settings milestone only for editor appearance; runtime theme refresh remains deferred.
+
+## ADR-100 — Provide Offline Destination Previews as Advisory UI
+
+**Status:** Accepted, implemented and tested.
+
+The application-level builder reuses real destination text renderers and supplies immutable preview data to Posts via dependency injection. No account connection, remote read/write, or publication/image transformation is required. Preview displays WordPress title, rich or plain text, advisory content warnings, converted Instagram caption count and selected original local images. Block external resource loading and link navigation, use bounded shared thumbnail decoding and preserve the original draft and retry state. Do not represent previews as exact remote appearance, full validation or readiness certification.
+
+## December 28, 2026 — Decision and verification handoff (Documentation 028)
+
+### Verified checkpoint
+
+- Code commit: 495275896ff4db70b59c8a5c014ad31016644690, branch refactor/code-maintainability. Developer-reported push advanced origin from d02a088 to 4952758; subsequent fetch and local/remote SHA comparison matched, with a clean working tree.
+- Full isolated offline regression: **9,811 passed in 48.03s**, versus 8,954 at Documentation 027 (+857) and 9,744 before destination previews (+67). The code commit contains 89 changed files (45 modified, 44 new), 12,230 insertions and 193 deletions. Staged whitespace check was clean and local-only files were not tracked. These are developer-reported command results, not an independently repeated suite or remote audit.
+- Documentation 028 is prepared against that source checkpoint. Its commit and push are not yet claimed. No merge to main, release, packaging or Windows-runtime validation is claimed.
+
+### Live evidence and remaining verification
+
+- Linux Mint desktop: developer reports improved maximized startup and composer layout, matching tag/category selection UX, tag creation reflected on WordPress, publication with title/content/tags/category and image, and visible rich formatting on the destination WordPress site. Settings changes persisted across restart; language-specific font highlighting and the destination preview (including warnings and selected images) were live verified in the desktop app.
+- A WordPress theme, installed fonts, editor version and server-side content sanitization can change final rendering. Preview is a local approximation, not a remote theme preview; successful formatted publication does not certify every style on every theme or editor. No new remote edit/Trash/Restore verification is asserted in this milestone.
+- Prior all-three account connection verification remains read-only evidence. Facebook and Instagram plain-text projection and assisted publishing have offline coverage; actual Facebook Page and Instagram publication, remote receipts and hosted-media availability remain to be tested. The separate Instagram discovery User-token round-trip remains unverified live.
+- Retain the existing identity-bound credential, unknown-outcome, independent result, dependency-aware retry and safe-shutdown contracts. No automatic token rotation, new provider, standalone Instagram hosting, carousel/video, new packaging framework or runtime theme refresh was introduced.
+- Next: controlled Facebook text/single-image/2–10-image album checks; then Facebook-assisted Instagram with one selected Facebook account and one image, followed by partial outcomes, history/restart and safe shutdown checks as appropriate. Confirm designated test destinations and obtain approval before remote writes. Never retry an unconfirmed outcome without verification. Main integration requires a fresh remote ancestry review and separate approval.

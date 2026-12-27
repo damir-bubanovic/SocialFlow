@@ -1,6 +1,6 @@
 # SocialFlow --- Architecture
 
-> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 28, 2026 (Documentation 028):** WordPress empty-tag/category handling, composer layout, rich-text publishing, persistent language appearance settings and offline destination previews are implemented. **9,811 offline tests passed in 48.03s** in the developer’s checkout. WordPress publishing with title, text, tags, category, image and rich formatting was live verified; Facebook and Instagram live publication remain pending. Code commit 4952758 is synchronized with origin on refactor/code-maintainability; this documentation update is pending commit/push. The December 28 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
 
 **Historical implementation checkpoint:** See Section 42 for WordPress Categories, post lifecycle, and current asynchronous guards; earlier sections document historical evolution.
 
@@ -1994,7 +1994,7 @@ The shared icon provider supplies semantic `info`, `copy`, `close`, and `status-
 
 ------------------------------------------------------------------------
 
-## 54. December 19, 2026 — Instagram discovery, credential lifecycle and test isolation (Documentation 027)
+## 54. December 19, 2026 — Instagram discovery, credential lifecycle and test isolation (Documentation 027) (Historical — superseded by December 28)
 
 ### Verified development checkpoint
 
@@ -2043,3 +2043,52 @@ Removal and conversion use `account_cleanup_keys` to enumerate applicable legacy
 - Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
 - Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
 - The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.
+
+------------------------------------------------------------------------
+
+## 55. December 28, 2026 — Rich-text representation, editor appearance and offline destination preview architecture (Documentation 028)
+
+### WordPress selection and layout
+
+UrllibWordPressTagClient and UrllibWordPressCategoryClient recognize the valid empty first-page/zero-total case while preserving bounded and consistent pagination checks. Posts components TagSelector and RemoteCategorySelector present checkable compact menus and selected-name summaries; the category selector retains ID-based hierarchy. WordPressCategoryDialog and its coordinator handle prefilled creation and parent choice; keep remote API calls in the provider boundary. Selection-driven retry invalidation remains separate from programmatic restoration. The composer scroll area contains the left editing column; the publishing column remains separate. Startup uses showMaximized(), not hard-coded monitor coordinates.
+
+### Rich-text model and persistence
+
+- modules/posts/models/rich_text_document.py: immutable versioned RichTextDocument with plain text and HTML; Post.rich_text is optional, and its plain text must match Post.text. Keep Post.text as the canonical compatibility projection. Old publication records without rich text remain valid.
+- publication_serializer.py and json_publication_repository.py retain the optional nested rich-text field across persistence/reload. No new database or migration framework.
+- PostEditor uses QTextEdit, with RichTextToolbar for deliberate persistent edits and plain-text paste. rich_text_editor_document.py captures only actual document formatting (not syntax highlighting); unformatted text uses the legacy path. Restoration renders supported content, preflights a temporary document and checks text round-trip before replacing the editor. PostsPage reports invalid restoration without silently discarding user work.
+- Actual content/formatting changes invalidate retry eligibility where required; changing editor-only visual preferences does not. Do not mix syntax highlighter layout formats with persistent character formats.
+
+### Rendering services and destination boundary
+
+modules/posts/services/rich_text_html_parser.py parses the supported document body into a constrained tree, validates visible-text consistency, rejects unsupported/malformed structures and bounds nesting. rich_text_formatting.py interprets allowed formatting and link attributes; HTTP(S) links without credentials are supported. rich_text_inline_renderer.py and rich_text_html_renderer.py generate escaped, constrained semantic HTML and allowed style attributes. Do not transmit raw Qt rich HTML directly as newly formatted publish content.
+
+modules/wordpress/mappers/wordpress_rich_text_renderer.py generates native Gutenberg blocks for supported paragraph/heading/list structures and Custom HTML blocks for unsupported native alignment/structure combinations. The shared render_wordpress_post_content(post) helper validates rich text and returns the legacy text unchanged for plain posts. The WordPress publisher and preview use it; Posts never imports the WordPress implementation.
+
+rich_text_plain_renderer.py provides render_post_plain_text(post) for Facebook and Instagram. It retains original text when no projection is required, renders list markers/numbering, nesting and link targets when needed, and validates rich-text consistency. Both adapters use it before provider writes. instagram_caption_validator.py is reused by the adapter, Instagram publishing service and preview service; the 2,200-character bound applies to the actual converted caption. The original rich document remains available in local history, including Facebook-assisted Instagram operations. Do not use decorative Unicode alphabets as a rich-text substitute.
+
+### Editor appearance settings
+
+LanguageAppearancePreferences and LanguageIdentificationMode store validated mode and English/Croatian family names (defaults: colored underline; Sans Serif and Serif). JsonLanguageAppearanceRepository loads version-1 JSON, uses private storage and atomic replacement, supplies defaults when missing and rejects malformed/unsupported data. AppPaths.language_appearance_file identifies language_appearance.json. Malformed settings fall back with a user notification rather than silently overwrite on load; explicit successful save is the persistence boundary.
+
+ui/settings_page.py owns controls, preview and save-request signal; MainContent owns repository composition and preference propagation to PostEditor, and MainWindow forwards settings notifications through the shared notification manager. ui/text_font_catalog.py filters text-capable families using Latin coverage including Croatian letters. Previously saved unavailable families are shown as such and use generic fallbacks. ParagraphLanguageHighlighter uses QSyntaxHighlighter overlays per text fragment, preserves explicit manual font and underline choices and retains paragraph language states. Unknown language receives no automatic formatting. Applying appearance preferences blocks editor signals during rehighlight so it does not invalidate retry context. Raw Qt HTML can contain block-state metadata; safe renderers exclude it from the published output.
+
+### Offline preview composition
+
+application/destination_preview_service.py builds an immutable DestinationContentPreview (destination, content, title, HTML/conversion flags, caption limit/error, warning tuple and source image attachments). Application layer may call provider renderers; Posts UI receives an injected callable from MainContent. PostEditor.preview_requested emits the current Post; PostsPage builds the three previews, handles rendering errors with a safe notification, opens a modal DestinationPreviewDialog and preserves draft/retry state. No provider account, network access, image preparation/upload or publication call is needed.
+
+DestinationPreviewPanel uses OfflinePreviewBrowser (read-only, links not opened, resource loading blocked) and plain-text labels for title, notes and warnings. WordPress rich text uses HTML display; legacy text and the two plain-text destinations display literally. Instagram length/error is separate from local content warnings. These checks are advisory and not a replacement for publisher validation. DestinationPreviewImageGallery uses the shared image_thumbnail.load_image_thumbnail also used by ImageSelector: dimension/pixel limits, aspect-preserving decode, null pixmap on failure. The gallery is horizontal, bounded in height, displays selected originals with filenames, and hides when empty. It does not expose removal controls or fetch remotely hosted previews.
+
+### Verified checkpoint
+
+- Code commit: 495275896ff4db70b59c8a5c014ad31016644690, branch refactor/code-maintainability. Developer-reported push advanced origin from d02a088 to 4952758; subsequent fetch and local/remote SHA comparison matched, with a clean working tree.
+- Full isolated offline regression: **9,811 passed in 48.03s**, versus 8,954 at Documentation 027 (+857) and 9,744 before destination previews (+67). The code commit contains 89 changed files (45 modified, 44 new), 12,230 insertions and 193 deletions. Staged whitespace check was clean and local-only files were not tracked. These are developer-reported command results, not an independently repeated suite or remote audit.
+- Documentation 028 is prepared against that source checkpoint. Its commit and push are not yet claimed. No merge to main, release, packaging or Windows-runtime validation is claimed.
+
+### Live evidence and remaining verification
+
+- Linux Mint desktop: developer reports improved maximized startup and composer layout, matching tag/category selection UX, tag creation reflected on WordPress, publication with title/content/tags/category and image, and visible rich formatting on the destination WordPress site. Settings changes persisted across restart; language-specific font highlighting and the destination preview (including warnings and selected images) were live verified in the desktop app.
+- A WordPress theme, installed fonts, editor version and server-side content sanitization can change final rendering. Preview is a local approximation, not a remote theme preview; successful formatted publication does not certify every style on every theme or editor. No new remote edit/Trash/Restore verification is asserted in this milestone.
+- Prior all-three account connection verification remains read-only evidence. Facebook and Instagram plain-text projection and assisted publishing have offline coverage; actual Facebook Page and Instagram publication, remote receipts and hosted-media availability remain to be tested. The separate Instagram discovery User-token round-trip remains unverified live.
+- Retain the existing identity-bound credential, unknown-outcome, independent result, dependency-aware retry and safe-shutdown contracts. No automatic token rotation, new provider, standalone Instagram hosting, carousel/video, new packaging framework or runtime theme refresh was introduced.
+- Next: controlled Facebook text/single-image/2–10-image album checks; then Facebook-assisted Instagram with one selected Facebook account and one image, followed by partial outcomes, history/restart and safe shutdown checks as appropriate. Confirm designated test destinations and obtain approval before remote writes. Never retry an unconfirmed outcome without verification. Main integration requires a fresh remote ancestry review and separate approval.

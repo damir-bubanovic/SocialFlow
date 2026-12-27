@@ -1,6 +1,6 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 19, 2026 (Documentation 027):** Instagram account verification, guided setup, masked credential controls, discovery and separate User-token persistence, pre-publication identity checks, and isolated offline testing are implemented. **8,954 offline tests passed in 42.51s** in the developer’s checkout; the developer confirmed all three live account connections. Live Instagram discovery/token round-trip and live publishing are not evidenced at this checkpoint. Code and documentation commit/push are pending on `refactor/code-maintainability`. The December 19 section at the end of this document is authoritative; earlier dates, counts, branch references and roadmaps are historical.
+> **Current checkpoint — December 28, 2026 (Documentation 028):** WordPress empty-tag/category handling, composer layout, rich-text publishing, persistent language appearance settings and offline destination previews are implemented. **9,811 offline tests passed in 48.03s** in the developer’s checkout. WordPress publishing with title, text, tags, category, image and rich formatting was live verified; Facebook and Instagram live publication remain pending. Code commit 4952758 is synchronized with origin on refactor/code-maintainability; this documentation update is pending commit/push. The December 28 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
 
 **Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
 
@@ -28,7 +28,7 @@ The application will be developed in Python.
 
 ## 2. Development Status
 
-The project is developed incrementally. The dated historical checklists and original planning sections below record earlier milestones; the December 16 feature readiness table is authoritative for the current implementation and remaining validation.
+The project is developed incrementally. The dated historical checklists and original planning sections below record earlier milestones; the December 28 feature section (Section 55) is authoritative for the current implementation and remaining validation.
 
 Feature status will use the following markers:
 
@@ -1019,7 +1019,7 @@ Use designated test destinations and read-only checks first. Obtain explicit dev
 
 ------------------------------------------------------------------------
 
-## 54. December 19, 2026 — Instagram account management, discovery and connection safety (Documentation 027)
+## 54. December 19, 2026 — Instagram account management, discovery and connection safety (Documentation 027) (Historical — superseded by December 28)
 
 ### Verified development checkpoint
 
@@ -1053,3 +1053,38 @@ Use designated test destinations and read-only checks first. Obtain explicit dev
 - Current Instagram publishing is single-image, through the existing configured hosting boundary (Facebook-assisted in the current desktop composition). Confirm a successful Facebook receipt and hosted media before attempting assisted Instagram publication. No new live publication, edit or destructive provider operation is evidenced by this checkpoint.
 - Discovery is bounded to one response batch (default 25 Pages, configurable up to 100 through the service); pagination is not implemented. A discarded discovery request may leave a global progress notification visible until dismissed/replaced. Its late account results are rejected, and controls are restored when the worker finishes.
 - The previously reported WordPress tag retrieval issue remains open; reproduce with sanitized diagnostics before changes. Settings, runtime theme refresh, cross-platform runtime/DPI checks, packaging and license notices remain deferred. Do not equate this development checkpoint with release readiness or a merge to main.
+
+------------------------------------------------------------------------
+
+## 55. December 28, 2026 — Composer, rich-text publishing, language appearance and preview readiness (Documentation 028)
+
+### Implemented and tested
+
+- [x] Accept empty first-page WordPress tag/category collections, including a zero total-page header on an empty response. Preserve pagination validation on inconsistent or malformed nonempty responses.
+- [x] Compact checkable tag and hierarchical category selectors; selected-name summaries instead of redundant counts; clear actions; category name and parent creation workflow; consistent downward arrow and spacing. Selection changes continue to invalidate stale retry context as appropriate.
+- [x] Maximized startup and independently scrollable composer editing column; retain publishing controls. Linux desktop confirmation, not a cross-platform DPI certification.
+- [x] Rich-text composer with character formatting, font family/size, heading/paragraph styles, alignment, lists, text/highlight colors, links, undo/redo and clear formatting. Pasted rich formatting is not accepted automatically.
+- [x] Optional versioned rich-text document with matching plain text; backwards-compatible local history serialization, safe restoration and selective retry behavior.
+- [x] Allowlisted HTML parser/formatting and renderers; WordPress native Gutenberg paragraph, heading and list blocks when possible, Custom HTML fallback where needed. Preserve original plain-text behavior for legacy posts.
+- [x] Facebook and Instagram plain-text projections preserve readable text, links and list structure rather than send styled HTML. Instagram checks the converted caption against 2,200 characters before external write operations.
+- [x] Settings page: English/Croatian font preferences, underline/font/both modes, live preview, defaults and explicit save. Versioned private local storage, startup fallback and notification; unsuitable or unavailable fonts handled. Manual formatting takes precedence and automatic language overlays remain editor-only.
+- [x] Read-only all-destination preview, independent of account selection, disabled while publishing or when there is no content/title. WordPress title and converted text, plain-text conversion note, Instagram caption count and error; warnings for missing WordPress title/content, Facebook missing text/images or >10 images, and Instagram image count other than one.
+- [x] Bounded shared local thumbnail decoding; horizontal read-only gallery preserves attachment order and aspect ratio, hides for empty attachments and handles unreadable/missing images. All selected originals shown even when a destination's image-count validation warns. No image crop/encoding or actual upload preview.
+
+### Acceptance and follow-up
+
+Local preview checks content only, not remote authentication, publication permissions, hosted media availability, full publisher validation or final rendering. No change to prior platform integration limits. Facebook and Instagram cannot preserve the editor's visual rich formatting through the implemented plain-text publishing routes; do not promise cross-site font or theme fidelity. WordPress title remains destination-specific. The existing remote WordPress editor/lifecycle workflow has not been redesigned as part of this composer milestone.
+
+### Verified checkpoint
+
+- Code commit: 495275896ff4db70b59c8a5c014ad31016644690, branch refactor/code-maintainability. Developer-reported push advanced origin from d02a088 to 4952758; subsequent fetch and local/remote SHA comparison matched, with a clean working tree.
+- Full isolated offline regression: **9,811 passed in 48.03s**, versus 8,954 at Documentation 027 (+857) and 9,744 before destination previews (+67). The code commit contains 89 changed files (45 modified, 44 new), 12,230 insertions and 193 deletions. Staged whitespace check was clean and local-only files were not tracked. These are developer-reported command results, not an independently repeated suite or remote audit.
+- Documentation 028 is prepared against that source checkpoint. Its commit and push are not yet claimed. No merge to main, release, packaging or Windows-runtime validation is claimed.
+
+### Live evidence and remaining verification
+
+- Linux Mint desktop: developer reports improved maximized startup and composer layout, matching tag/category selection UX, tag creation reflected on WordPress, publication with title/content/tags/category and image, and visible rich formatting on the destination WordPress site. Settings changes persisted across restart; language-specific font highlighting and the destination preview (including warnings and selected images) were live verified in the desktop app.
+- A WordPress theme, installed fonts, editor version and server-side content sanitization can change final rendering. Preview is a local approximation, not a remote theme preview; successful formatted publication does not certify every style on every theme or editor. No new remote edit/Trash/Restore verification is asserted in this milestone.
+- Prior all-three account connection verification remains read-only evidence. Facebook and Instagram plain-text projection and assisted publishing have offline coverage; actual Facebook Page and Instagram publication, remote receipts and hosted-media availability remain to be tested. The separate Instagram discovery User-token round-trip remains unverified live.
+- Retain the existing identity-bound credential, unknown-outcome, independent result, dependency-aware retry and safe-shutdown contracts. No automatic token rotation, new provider, standalone Instagram hosting, carousel/video, new packaging framework or runtime theme refresh was introduced.
+- Next: controlled Facebook text/single-image/2–10-image album checks; then Facebook-assisted Instagram with one selected Facebook account and one image, followed by partial outcomes, history/restart and safe shutdown checks as appropriate. Confirm designated test destinations and obtain approval before remote writes. Never retry an unconfirmed outcome without verification. Main integration requires a fresh remote ancestry review and separate approval.
