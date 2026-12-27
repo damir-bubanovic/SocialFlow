@@ -24,6 +24,12 @@ from socialflow.modules.instagram.services.instagram_publishing_service import (
 )
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publisher import Publisher
+from socialflow.modules.posts.services.rich_text_plain_renderer import (
+    render_post_plain_text,
+)
+from socialflow.modules.instagram.services.instagram_caption_validator import (
+    validate_instagram_caption,
+)
 
 
 class InstagramPublisher(Publisher):
@@ -88,6 +94,12 @@ class InstagramPublisher(Publisher):
                     raise ValueError(
                         "Prepared image is not intended for Instagram."
                     )
+
+        caption = render_post_plain_text(
+            post.source
+        )
+
+        validate_instagram_caption(caption)
 
         token = self._credential_store.get(
 
@@ -164,5 +176,5 @@ class InstagramPublisher(Publisher):
             instagram_user_id=config.instagram_user_id.strip(),
             access_token=token,
             image_url=image_url,
-            caption=post.source.text,
+            caption=caption,
         )

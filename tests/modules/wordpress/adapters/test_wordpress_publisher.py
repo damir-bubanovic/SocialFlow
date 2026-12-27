@@ -15,6 +15,9 @@ from socialflow.modules.posts.services.errors import (
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
+)
 from socialflow.modules.wordpress.models.wordpress_media import (
     WordPressMedia,
 )
@@ -1236,4 +1239,179 @@ def test_publisher_rejects_unsafe_site_urls(
     credentials.get.assert_not_called()
     client.create_post.assert_not_called()
     client.upload_media.assert_not_called()
+    client.delete_media.assert_not_called()
+
+def test_publisher_sends_rich_text_content():
+    publisher, _, client = make_publisher()
+
+    document = RichTextDocument(
+        plain_text="Hello WordPress",
+        html=(
+            "<body>"
+            "<p>Hello <b>WordPress</b></p>"
+            "</body>"
+        ),
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            title="Rich Text Test",
+            rich_text=document,
+        ),
+    )
+
+    publisher.publish(post)
+
+    client.create_post.assert_called_once_with(
+        site_url="https://example.com",
+        username="admin",
+        application_password="secret",
+        content=(
+            "<!-- wp:paragraph -->\n"
+            "<p>Hello <strong>WordPress</strong></p>\n"
+            "<!-- /wp:paragraph -->"
+        ),
+        tags=(),
+        title="Rich Text Test",
+        categories=(),
+    )
+
+
+def test_publisher_preserves_rich_text_with_images_and_metadata():
+    publisher, _, client = make_publisher()
+
+    tag_client = Mock()
+    tag_client.list_tags.return_value = (
+        WordPressTag(id=12, name="Python"),
+    )
+
+    publisher._tag_client = tag_client
+
+    image = Mock()
+    image.path = Path("/tmp/photo.jpg")
+
+    client.upload_media.return_value = WordPressMedia(
+        media_id=55,
+        source_url="https://example.com/photo.jpg",
+    )
+
+    document = RichTextDocument(
+        plain_text="Hello WordPress",
+        html=(
+            "<body>"
+            "<p>Hello <strong>WordPress</strong></p>"
+            "</body>"
+        ),
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            title="Formatted post",
+            tags=(Tag(name="Python"),),
+            category_ids=(10, 20),
+            rich_text=document,
+        ),
+        images=(image,),
+    )
+
+    publisher.publish(post)
+
+    client.upload_media.assert_called_once()
+    client.create_post.assert_called_once()
+
+    kwargs = client.create_post.call_args.kwargs
+    content = kwargs["content"]
+
+    expected_text = (
+        "<!-- wp:paragraph -->\n"
+        "<p>Hello <strong>WordPress</strong></p>\n"
+        "<!-- /wp:paragraph -->"
+    )
+
+    assert content.startswith(expected_text)
+    assert '<!-- wp:image {"id":55} -->' in content
+    assert "https://example.com/photo.jpg" in content
+
+    assert kwargs["title"] == "Formatted post"
+    assert kwargs["tags"] == (12,)
+    assert kwargs["categories"] == (10, 20)
+
+    client.delete_media.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<body><p>Different text</p></body>",
+        "<body><p></p></body>",
+        "<body><p>Unclosed paragraph</body>",
+        "<body><script>alert(1)</script></body>",
+    ],
+)
+def test_publisher_rejects_invalid_rich_text_before_remote_operations(
+    html,
+):
+    publisher, credentials, client = make_publisher()
+
+    tag_client = Mock()
+    publisher._tag_client = tag_client
+
+    image = Mock()
+    image.path = Path("/tmp/photo.jpg")
+
+    document = RichTextDocument(
+        plain_text="Hello WordPress",
+        html=html,
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            title="Invalid rich text",
+            tags=(Tag(name="Python"),),
+            rich_text=document,
+        ),
+        images=(image,),
+    )
+
+    with pytest.raises(ValueError):
+        publisher.publish(post)
+
+    credentials.get.assert_not_called()
+    tag_client.list_tags.assert_not_called()
+    client.upload_media.assert_not_called()
+    client.create_post.assert_not_called()
+    client.delete_media.assert_not_called()
+
+
+def test_publisher_preserves_uncertain_outcome_for_rich_text():
+    publisher, _, client = make_publisher()
+
+    client.create_post.side_effect = TimeoutError(
+        "Request timed out."
+    )
+
+    document = RichTextDocument(
+        plain_text="Hello WordPress",
+        html="<body><p>Hello WordPress</p></body>",
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            title="Rich text timeout",
+            rich_text=document,
+        ),
+    )
+
+    with pytest.raises(PublicationOutcomeUnknownError):
+        publisher.publish(post)
+
+    client.create_post.assert_called_once()
     client.delete_media.assert_not_called()

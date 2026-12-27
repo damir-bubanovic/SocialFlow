@@ -164,3 +164,13 @@ def test_cancel_does_not_confirm(qtbot):
 
     assert dialog.is_confirmed() is False
     assert dialog.result() == QDialog.DialogCode.Rejected
+
+def test_dialog_accepts_initial_category_name(qtbot):
+    dialog = WordPressCategoryDialog(
+        initial_name="  Python  ",
+    )
+    qtbot.addWidget(dialog)
+
+    assert dialog.category_name() == "Python"
+    assert dialog.parent_category_id() == 0
+    assert not dialog.is_confirmed()

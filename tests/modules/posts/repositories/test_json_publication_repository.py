@@ -283,3 +283,44 @@ def test_repository_preserves_wordpress_metadata(
         assert images[0].path.read_bytes() == b"source image"
     else:
         assert restored.post.images == ()
+
+def test_repository_preserves_rich_text(tmp_path) -> None:
+    from dataclasses import replace
+    from socialflow.modules.posts.models.rich_text_document import (
+        RichTextDocument,
+    )
+
+    file_path = tmp_path / "publications.json"
+
+    account = Account(
+        name="Main WordPress",
+        destination=PublishingDestination.WORDPRESS,
+    )
+
+    publication = create_publication(
+        account,
+        "Formatted article",
+        datetime(2026, 12, 21, 12, 0),
+    )
+
+    document = RichTextDocument(
+        plain_text="Formatted article",
+        html="<p><strong>Formatted article</strong></p>",
+    )
+
+    publication = replace(
+        publication,
+        post=replace(
+            publication.post,
+            rich_text=document,
+        ),
+    )
+
+    repository = JsonPublicationRepository(file_path)
+    repository.add(publication)
+
+    restored_repository = JsonPublicationRepository(file_path)
+
+    assert restored_repository.recent_for_account(account) == (
+        publication,
+    )

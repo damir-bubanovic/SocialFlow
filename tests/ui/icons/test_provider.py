@@ -37,6 +37,22 @@ ICON_NAMES = (
     "status-error",
     "status-warning",
     "status-progress",
+    "bold",
+    "italic",
+    "underline",
+    "strikethrough",
+    "undo",
+    "redo",
+    "align-left",
+    "align-center",
+    "align-right",
+    "align-justify",
+    "list-bulleted",
+    "list-numbered",
+    "text-color",
+    "text-highlight",
+    "link",
+    "unlink",
 )
 
 

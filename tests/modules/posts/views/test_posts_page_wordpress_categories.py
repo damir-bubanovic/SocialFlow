@@ -195,11 +195,16 @@ def test_add_category_cancel_does_not_create(qtbot, monkeypatch):
     page._wordpress_category_creation_controller = controller
     page._selected_category_wordpress_account.return_value = "account-a"
     page._category_creation_shutting_down = False
+    page._remote_categories_generation = 5
     page._category_selector = selector
 
+    page._category_name_input = Mock()
+    page._category_name_input.text.return_value = "  Python  "
+
     class CancelledDialog:
-        def __init__(self, categories, parent):
+        def __init__(self, categories, parent, initial_name):
             assert len(categories) == 1
+            assert initial_name == "Python"
             _ = parent
 
         @staticmethod
@@ -214,6 +219,7 @@ def test_add_category_cancel_does_not_create(qtbot, monkeypatch):
     WordPressCategoryCoordinator.add_category(page)
 
     controller.start.assert_not_called()
+    page._category_name_input.clear.assert_not_called()
 
 
 def test_add_category_submits_name_and_parent(qtbot, monkeypatch):
@@ -244,9 +250,13 @@ def test_add_category_submits_name_and_parent(qtbot, monkeypatch):
     page._category_selector = selector
     page._add_category_button = button
 
+    page._category_name_input = Mock()
+    page._category_name_input.text.return_value = "  Python  "
+
     class ConfirmedDialog:
-        def __init__(self, categories, parent):
+        def __init__(self, categories, parent, initial_name):
             assert categories[0].remote_id == 10
+            assert initial_name == "Python"
             _ = parent
 
         @staticmethod
@@ -279,6 +289,7 @@ def test_add_category_submits_name_and_parent(qtbot, monkeypatch):
     )
     assert page._category_creation_generation == 5
     assert button.isEnabled() is False
+    page._category_name_input.clear.assert_called_once_with()
 
 
 def test_category_creation_error_preserves_selection(qtbot, monkeypatch):
@@ -1019,7 +1030,6 @@ def test_stale_post_loading_error_does_not_clear_new_account():
 
 def test_failed_post_update_resynchronizes_category_editing():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
     account = object()
@@ -1057,7 +1067,6 @@ def test_failed_post_update_resynchronizes_category_editing():
 
 def test_stale_post_update_does_not_restore_category_editing():
     from unittest.mock import Mock
-    from socialflow.modules.posts.views.posts_page import PostsPage
 
     page = Mock()
 

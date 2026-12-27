@@ -1,14 +1,21 @@
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QComboBox,
+    QHBoxLayout,
+    QLabel,
     QListWidget,
     QListWidgetItem,
+    QMenu,
+    QPushButton,
+    QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from socialflow.modules.posts.models.remote_category import RemoteCategory
+from socialflow.ui.icons import set_button_icon
 
 
 class RemoteCategorySelector(QWidget):
@@ -22,24 +29,84 @@ class RemoteCategorySelector(QWidget):
         self._available_categories: tuple[RemoteCategory, ...] = ()
         self._selected_ids: tuple[int, ...] = ()
 
-        self.category_dropdown = QComboBox(self)
-        self.category_dropdown.addItem("Select categories...")
+        self.category_dropdown = QToolButton(self)
+        self.category_dropdown.setText("Select categories...")
+        self.category_dropdown.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextOnly
+        )
+        self.category_dropdown.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+        self.category_dropdown.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
 
-        self.categories_list = QListWidget(self)
-        self.categories_list.setEnabled(True)
-        self.categories_list.setMaximumHeight(160)
+        self.category_dropdown.setStyleSheet("""
+            QToolButton::menu-indicator {
+                subcontrol-origin: padding;
+                subcontrol-position: center right;
+                right: 5px;
+            }
+        """)
+
+        self.categories_menu = QMenu(self.category_dropdown)
+
+        self.categories_list = QListWidget(
+            self.categories_menu
+        )
+        self.categories_list.setFixedHeight(160)
+        self.categories_list.setMinimumWidth(240)
         self.categories_list.itemChanged.connect(
             self._on_item_changed
         )
 
-        self.category_dropdown.setModel(
-            self.categories_list.model()
+        categories_action = QWidgetAction(
+            self.categories_menu
         )
-        self.category_dropdown.setView(self.categories_list)
+        categories_action.setDefaultWidget(
+            self.categories_list
+        )
+        self.categories_menu.addAction(categories_action)
+
+        self.category_dropdown.setMenu(self.categories_menu)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(self.category_dropdown)
+        layout.setSpacing(6)
+
+        self.selected_categories_label = QLabel(
+            "No categories selected.",
+            self,
+        )
+        self.selected_categories_label.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
+        self.selected_categories_label.setWordWrap(False)
+        self.selected_categories_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Fixed,
+        )
+
+        self.clear_button = QPushButton(
+            "Clear categories",
+            self,
+        )
+        set_button_icon(self.clear_button, "clear")
+        self.clear_button.clicked.connect(
+            self._clear_categories
+        )
+
+        status_layout = QHBoxLayout()
+        status_layout.setContentsMargins(0, 0, 0, 0)
+        status_layout.setSpacing(8)
+        status_layout.addWidget(
+            self.selected_categories_label, 1
+        )
+        status_layout.addWidget(self.clear_button)
+
+        layout.addLayout(status_layout)
 
         self._rebuild_items()
 
@@ -165,20 +232,43 @@ class RemoteCategorySelector(QWidget):
         self.categories_list.addItem(item)
 
     def _update_summary(self) -> None:
-        count = len(self._selected_ids)
+        """Display selected category names."""
+        self.category_dropdown.setText("Select categories...")
+        self.category_dropdown.setEnabled(
+            self.categories_list.count() > 0
+        )
 
-        if count == 0:
-            summary = "Select categories..."
-        elif count == 1:
-            summary = "1 category selected"
-        else:
-            summary = f"{count} categories selected"
+        names_by_id = {
+            category.remote_id: category.name
+            for category in self._available_categories
+        }
 
-        # The combo uses the list's model, so update its
-        # display text without inserting a selectable row.
-        self.category_dropdown.setEditable(True)
-        self.category_dropdown.lineEdit().setReadOnly(True)
-        self.category_dropdown.lineEdit().setText(summary)
+        names = [
+            names_by_id.get(
+                category_id,
+                f"Unknown WordPress category (ID {category_id})",
+            )
+            for category_id in self._selected_ids
+        ]
+
+        summary = (
+            ", ".join(names)
+            if names
+            else "No categories selected."
+        )
+
+        self.selected_categories_label.setText(summary)
+        self.selected_categories_label.setToolTip(
+            summary if names else ""
+        )
+
+    def _clear_categories(self) -> None:
+        """Clear the selection without deleting remote categories."""
+        if not self._selected_ids:
+            return
+
+        self.set_selected_ids(())
+        self.selection_changed.emit()
 
     def _on_item_changed(self, item: QListWidgetItem) -> None:
         category_id = item.data(Qt.ItemDataRole.UserRole)

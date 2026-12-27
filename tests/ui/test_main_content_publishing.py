@@ -79,10 +79,6 @@ from socialflow.modules.posts.services.publication_operation_snapshot import (
     PublicationOperationSnapshot,
 )
 
-from tests.ui.main_content_fixtures import (
-    isolate_socialflow_data as isolate_socialflow_data,
-)
-
 
 def test_main_content_instagram_publishing_remains_unconfigured(
     qtbot,
@@ -609,6 +605,8 @@ def test_main_content_instagram_publisher_rejects_missing_image_provider(
     )
 
     post = Mock()
+    post.source.text = "Test caption"
+    post.source.rich_text = None
     post.source.tags = ()
     post.source.images = (Mock(),)
     post.images = ()

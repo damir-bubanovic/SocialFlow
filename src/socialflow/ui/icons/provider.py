@@ -33,6 +33,22 @@ _ICON_NAMES: dict[str, str] = {
     "status-error": "fa6s.circle-xmark",
     "status-warning": "fa6s.triangle-exclamation",
     "status-progress": "fa6s.hourglass-half",
+    "bold": "fa6s.bold",
+    "italic": "fa6s.italic",
+    "underline": "fa6s.underline",
+    "strikethrough": "fa6s.strikethrough",
+    "undo": "fa6s.rotate-left",
+    "redo": "fa6s.rotate-right",
+    "align-left": "fa6s.align-left",
+    "align-center": "fa6s.align-center",
+    "align-right": "fa6s.align-right",
+    "align-justify": "fa6s.align-justify",
+    "list-bulleted": "fa6s.list-ul",
+    "list-numbered": "fa6s.list-ol",
+    "text-color": "fa6s.font",
+    "text-highlight": "fa6s.highlighter",
+    "link": "fa6s.link",
+    "unlink": "fa6s.link-slash",
 }
 
 

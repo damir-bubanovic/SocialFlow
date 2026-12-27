@@ -22,6 +22,8 @@ class WordPressCategoryDialog(QDialog):
         self,
         categories: tuple[RemoteCategory, ...] = (),
         parent: QWidget | None = None,
+        *,
+        initial_name: str = "",
     ) -> None:
         super().__init__(parent)
 
@@ -43,6 +45,7 @@ class WordPressCategoryDialog(QDialog):
 
         self.name_input = QLineEdit(self)
         self.name_input.setPlaceholderText("Category name")
+        self.name_input.setText(initial_name.strip())
         form.addRow("Name:", self.name_input)
 
         self.parent_dropdown = QComboBox(self)

@@ -52,6 +52,7 @@ def test_run_shows_main_window(monkeypatch, qtbot) -> None:
     exit_code = run(start_event_loop=False)
 
     assert window.isVisible()
+    assert window.isMaximized()
     assert exit_code == 0
 
 def test_create_application_continues_when_logging_fails(
@@ -170,7 +171,8 @@ def test_run_returns_nonzero_when_window_show_fails(
     """Window display failure must produce a nonzero exit code."""
 
     class FailingWindow:
-        def show(self):
+        # noinspection PyPep8Naming
+        def showMaximized(self):
             raise RuntimeError("Sensitive display details")
 
         def close(self):
@@ -198,7 +200,8 @@ def test_run_closes_window_when_show_fails(
         def __init__(self):
             self.close_called = False
 
-        def show(self):
+        # noinspection PyPep8Naming
+        def showMaximized(self):
             raise RuntimeError("Sensitive display details")
 
         def close(self):
@@ -226,7 +229,8 @@ def test_run_handles_window_cleanup_failure(
     """Cleanup failure must not mask the original startup failure."""
 
     class FailingWindow:
-        def show(self):
+        # noinspection PyPep8Naming
+        def showMaximized(self):
             raise RuntimeError("Sensitive display details")
 
         def close(self):

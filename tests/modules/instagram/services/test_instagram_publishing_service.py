@@ -457,3 +457,21 @@ def test_require_account_access_rejects_identity_mismatch() -> None:
 
     client.get.assert_called_once()
     client.post.assert_not_called()
+
+def test_create_image_container_rejects_oversized_caption():
+    client = Mock(spec=InstagramGraphClient)
+
+    service = InstagramPublishingService(client)
+
+    with pytest.raises(
+        ValueError,
+        match="maximum of 2200 characters",
+    ):
+        service.create_image_container(
+            instagram_user_id="123456789",
+            access_token="test-token",
+            image_url="https://example.com/photo.jpg",
+            caption="a" * 2201,
+        )
+
+    client.post.assert_not_called()

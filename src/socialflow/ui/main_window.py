@@ -47,6 +47,14 @@ class MainWindow(QMainWindow):
         self.main_content.posts_page.notification_requested.connect(
             self.notification_manager.publish
         )
+        self.main_content.settings_notification_requested.connect(
+            self.notification_manager.publish
+        )
+
+        if self.main_content.settings_startup_notification is not None:
+            self.notification_manager.publish(
+                self.main_content.settings_startup_notification
+            )
 
         self._close_pending = False
 

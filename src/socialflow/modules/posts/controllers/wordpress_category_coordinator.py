@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
 
 from socialflow.modules.posts.components.remote_category_selector import (
     RemoteCategorySelector,
@@ -33,6 +33,7 @@ class WordPressCategoryCoordinator(QObject):
         selected_accounts: Callable[[], tuple[Account, ...]],
         category_selector: RemoteCategorySelector,
         add_category_button: QPushButton,
+        category_name_input: QLineEdit,
         remote_posts_panel: RemotePostsPanel,
         get_loaded_remote_posts_account:
             Callable[[], Account | None],
@@ -50,6 +51,7 @@ class WordPressCategoryCoordinator(QObject):
         self._selected_accounts = selected_accounts
         self._category_selector = category_selector
         self._add_category_button = add_category_button
+        self._category_name_input = category_name_input
         self._remote_posts_panel = remote_posts_panel
         self._get_loaded_remote_posts_account = (
             get_loaded_remote_posts_account
@@ -314,9 +316,12 @@ class WordPressCategoryCoordinator(QObject):
         ):
             return
 
+        generation = self._remote_categories_generation
+
         dialog = WordPressCategoryDialog(
             categories=selector.available_categories(),
             parent=self._dialog_parent,
+            initial_name=self._category_name_input.text().strip(),
         )
 
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -325,10 +330,13 @@ class WordPressCategoryCoordinator(QObject):
         if not dialog.is_confirmed():
             return
 
-        # The account may have changed while the dialog was open.
+        # The context may have changed while the dialog was open.
         if (
-                account != self._selected_category_wordpress_account()
-                or not selector.isEnabled()
+            account != self._selected_category_wordpress_account()
+            or not selector.isEnabled()
+            or generation != self._remote_categories_generation
+            or controller.is_running
+            or self._category_creation_shutting_down
         ):
             return
 
@@ -344,6 +352,8 @@ class WordPressCategoryCoordinator(QObject):
             name=dialog.category_name(),
             parent_id=dialog.parent_category_id(),
         )
+
+        self._category_name_input.clear()
 
 
     def _is_current_category_creation(self) -> bool:

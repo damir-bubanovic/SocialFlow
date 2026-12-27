@@ -1,4 +1,4 @@
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
     QCheckBox,
     QLabel,
@@ -7,6 +7,11 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
     QHBoxLayout,
+    QMenu,
+    QScrollArea,
+    QSizePolicy,
+    QToolButton,
+    QWidgetAction,
 )
 
 from socialflow.modules.posts.models.tag import Tag
@@ -37,7 +42,14 @@ class TagSelector(QWidget):
 
         self.status_label = QLabel("No tags selected.", self)
         self.selected_tags_label = QLabel("", self)
-        self.selected_tags_label.setWordWrap(True)
+        self.selected_tags_label.setWordWrap(False)
+        self.selected_tags_label.setTextFormat(
+            Qt.TextFormat.PlainText
+        )
+        self.selected_tags_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored,
+            QSizePolicy.Policy.Fixed,
+        )
 
         input_layout = QHBoxLayout()
         input_layout.setContentsMargins(0, 0, 0, 0)
@@ -48,21 +60,73 @@ class TagSelector(QWidget):
         status_layout = QHBoxLayout()
         status_layout.setContentsMargins(0, 0, 0, 0)
         status_layout.setSpacing(8)
-        status_layout.addWidget(self.status_label)
-        status_layout.addStretch()
+        status_layout.addWidget(self.status_label, 1)
+        status_layout.addWidget(self.selected_tags_label, 1)
         status_layout.addWidget(self.clear_button)
+
+        self.selected_tags_label.hide()
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(6)
 
-        self.available_tags_layout = QVBoxLayout()
-        self.available_tags_layout.setSpacing(4)
+        self.tag_dropdown = QToolButton(self)
+        self.tag_dropdown.setText("Select tags...")
+        self.tag_dropdown.setToolButtonStyle(
+            Qt.ToolButtonStyle.ToolButtonTextOnly
+        )
+        self.tag_dropdown.setPopupMode(
+            QToolButton.ToolButtonPopupMode.InstantPopup
+        )
+        self.tag_dropdown.setSizePolicy(
+            QSizePolicy.Policy.Expanding,
+            QSizePolicy.Policy.Fixed,
+        )
+        self.tag_dropdown.setStyleSheet("""
+            QToolButton::menu-indicator {
+                subcontrol-origin: padding;
+                subcontrol-position: center right;
+                right: 5px;
+            }
+        """)
+        self.tag_dropdown.setEnabled(False)
 
-        layout.addLayout(self.available_tags_layout)
+        self.tags_menu = QMenu(self.tag_dropdown)
+
+        self.available_tags_scroll = QScrollArea(
+            self.tags_menu
+        )
+        self.available_tags_scroll.setWidgetResizable(True)
+        self.available_tags_scroll.setFixedHeight(160)
+        self.available_tags_scroll.setMinimumWidth(240)
+
+        self.available_tags_container = QWidget()
+        self.available_tags_layout = QVBoxLayout(
+            self.available_tags_container
+        )
+        self.available_tags_layout.setContentsMargins(
+            6, 6, 6, 6
+        )
+        self.available_tags_layout.setSpacing(4)
+        self.available_tags_layout.setAlignment(
+            Qt.AlignmentFlag.AlignTop
+        )
+
+        self.available_tags_scroll.setWidget(
+            self.available_tags_container
+        )
+
+        tags_action = QWidgetAction(self.tags_menu)
+        tags_action.setDefaultWidget(
+            self.available_tags_scroll
+        )
+        self.tags_menu.addAction(tags_action)
+
+        self.tag_dropdown.setMenu(self.tags_menu)
+
+        layout.addWidget(self.tag_dropdown)
         layout.addLayout(input_layout)
         layout.addLayout(status_layout)
-        layout.addWidget(self.selected_tags_label)
 
         self.setSizePolicy(
             self.sizePolicy().horizontalPolicy(),
@@ -111,7 +175,13 @@ class TagSelector(QWidget):
         self._tag_checkboxes.clear()
 
         for tag in self._available_tags:
-            checkbox = QCheckBox(tag.name, self)
+            checkbox = QCheckBox(
+                tag.name,
+                self.available_tags_container,
+            )
+            checkbox.setChecked(
+                tag in self._selected_tags
+            )
             checkbox.toggled.connect(
                 lambda checked, selected_tag=tag: (
                     self._set_tag_selected(
@@ -131,6 +201,7 @@ class TagSelector(QWidget):
         """Set the tags available for selection."""
         self._available_tags = tags
         self._refresh_available_tags()
+        self.tag_dropdown.setEnabled(bool(tags))
 
     def _set_tag_selected(
         self,
@@ -209,15 +280,22 @@ class TagSelector(QWidget):
 
     def _update_selection_display(self) -> None:
         """Refresh the selected-tag display and notify listeners."""
-        if not self._selected_tags:
+        has_selection = bool(self._selected_tags)
+
+        self.status_label.setVisible(not has_selection)
+        self.selected_tags_label.setVisible(has_selection)
+
+        if not has_selection:
             self.status_label.setText("No tags selected.")
             self.selected_tags_label.clear()
         else:
-            self.status_label.setText(
-                f"{len(self._selected_tags)} tag(s) selected."
-            )
+            self.status_label.clear()
             self.selected_tags_label.setText(
                 ", ".join(tag.name for tag in self._selected_tags)
             )
+
+        self.selected_tags_label.setToolTip(
+            self.selected_tags_label.text()
+        )
 
         self.selection_changed.emit()

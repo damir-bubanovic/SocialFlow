@@ -207,6 +207,27 @@ def test_tag_client_rejects_invalid_pagination(
             )
 
 
+@pytest.mark.parametrize("total_pages", [0, 1])
+def test_tag_client_accepts_empty_collection(
+    total_pages: int,
+) -> None:
+    opener = FakeOpener([], total_pages=total_pages)
+
+    with patch(
+        "socialflow.modules.wordpress.api."
+        "urllib_wordpress_tag_client.build_opener",
+        return_value=opener,
+    ):
+        tags = UrllibWordPressTagClient().list_tags(
+            "https://example.com",
+            "admin",
+            "secret",
+        )
+
+    assert tags == ()
+    assert len(opener.requests) == 1
+
+
 def test_tag_client_rejects_empty_intermediate_page() -> None:
     opener = FakeOpener([], total_pages=2)
 

@@ -17,6 +17,9 @@ from socialflow.modules.facebook.services.facebook_cdn_url_validator import (
 from socialflow.modules.instagram.api.instagram_api_error import (
     InstagramApiError,
 )
+from socialflow.modules.instagram.services.instagram_caption_validator import (
+    validate_instagram_caption,
+)
 from socialflow.modules.instagram.api.instagram_graph_client import (
     InstagramGraphClient,
 )
@@ -133,8 +136,7 @@ class InstagramPublishingService:
                 "Instagram image URL must use a public hostname."
             )
 
-        if not isinstance(caption, str):
-            raise ValueError("Instagram caption must be a string.")
+        validate_instagram_caption(caption)
 
         response = self._graph_client.post(
             path=f"{instagram_user_id.strip()}/media",

@@ -243,3 +243,45 @@ def test_publication_serializer_supports_legacy_wordpress_metadata() -> None:
     assert restored.post.title == ""
     assert restored.post.category_ids == ()
     assert restored == original
+
+def test_publication_serializer_preserves_rich_text() -> None:
+    from dataclasses import replace
+    from socialflow.modules.posts.models.rich_text_document import (
+        RichTextDocument,
+    )
+
+    original = create_publication()
+
+    document = RichTextDocument(
+        plain_text=original.post.text,
+        html="<p><strong>Hello from SocialFlow</strong></p>",
+    )
+
+    original = replace(
+        original,
+        post=replace(
+            original.post,
+            rich_text=document,
+        ),
+    )
+
+    serialized = PublicationSerializer.to_dict(original)
+    restored = PublicationSerializer.from_dict(serialized)
+
+    assert serialized["post"]["rich_text"] == {
+        "plain_text": document.plain_text,
+        "html": document.html,
+        "format_version": 1,
+    }
+    assert restored == original
+
+
+def test_publication_serializer_preserves_legacy_plain_text() -> None:
+    original = create_publication()
+
+    serialized = PublicationSerializer.to_dict(original)
+    restored = PublicationSerializer.from_dict(serialized)
+
+    assert "rich_text" not in serialized["post"]
+    assert restored.post.rich_text is None
+    assert restored == original

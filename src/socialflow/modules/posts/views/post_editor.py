@@ -1,10 +1,11 @@
 from collections.abc import Callable
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, Signal, QSignalBlocker
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QPushButton,
     QLabel,
-    QPlainTextEdit,
+    QTextEdit,
+    QScrollArea,
     QSplitter,
     QVBoxLayout,
     QWidget,
@@ -29,7 +30,17 @@ from socialflow.modules.posts.components.content_language_indicator import (
 )
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.language import Language
+from socialflow.modules.posts.models.language_appearance_preferences import (
+    LanguageAppearancePreferences,
+)
 from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.components.rich_text_editor_document import (
+    capture_rich_text_document,
+    restore_editor_document,
+)
+from socialflow.modules.posts.components.rich_text_toolbar import (
+    RichTextToolbar,
+)
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.components.destination_selector import DestinationSelector
 from socialflow.modules.posts.components.image_selector import ImageSelector
@@ -46,6 +57,7 @@ class PostEditor(QWidget):
     """Editor for composing post text."""
 
     publish_requested = Signal(PublishRequest)
+    preview_requested = Signal(Post)
     account_selection_changed = Signal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -73,10 +85,14 @@ class PostEditor(QWidget):
         )
         self.destination_selector = DestinationSelector(self)
 
-        self.text_editor = QPlainTextEdit(self)
+        self.text_editor = QTextEdit(self)
+        self.text_editor.setAcceptRichText(False)
         self.text_editor.setPlaceholderText("Write your post...")
         self.text_editor.setMinimumHeight(180)
-        self.text_editor.setMaximumHeight(280)
+        self.rich_text_toolbar = RichTextToolbar(
+            editor=self.text_editor,
+            parent=self,
+        )
         self._paragraph_highlighter = ParagraphLanguageHighlighter(
             self.text_editor.document(),
             self._language_detector,
@@ -92,6 +108,13 @@ class PostEditor(QWidget):
         self.category_selector = RemoteCategorySelector(self)
         self.category_selector.setEnabled(False)
 
+        self.category_name_input = QLineEdit(self)
+        self.category_name_input.setPlaceholderText(
+            "Enter a category"
+        )
+
+        self._category_input_account: Account | None = None
+
         self.add_category_button = QPushButton(
             "Add category...",
             self,
@@ -99,9 +122,29 @@ class PostEditor(QWidget):
         set_button_icon(self.add_category_button, "folder-plus")
         self.add_category_button.setEnabled(False)
         self.add_category_button.setToolTip(
-            "WordPress category loading and creation "
-            "will be enabled in the next integration batch."
+            "Create a WordPress category or subcategory."
         )
+
+        self.category_name_input.returnPressed.connect(
+            self.add_category_button.click
+        )
+
+        self.preview_button = QPushButton(
+            "Preview",
+            self,
+        )
+
+        set_button_icon(
+            self.preview_button,
+            "eye",
+        )
+
+        self.preview_button.setToolTip(
+            "Preview content for WordPress, Facebook "
+            "and Instagram before publishing."
+        )
+
+        self.preview_button.setEnabled(False)
 
         self.publish_button = PublishButton(self)
 
@@ -152,6 +195,7 @@ class PostEditor(QWidget):
         composer_layout.addWidget(self.title_editor)
 
         composer_layout.addWidget(self.content_heading)
+        composer_layout.addWidget(self.rich_text_toolbar)
         composer_layout.addWidget(self.text_editor)
 
         composer_layout.addWidget(self.images_heading)
@@ -162,12 +206,32 @@ class PostEditor(QWidget):
 
         self.categories_section = QWidget(self.composer_panel)
         categories_layout = QVBoxLayout(self.categories_section)
-        categories_layout.setContentsMargins(0, 0, 0, 0)
+        categories_layout.setContentsMargins(0, 20, 0, 0)
         categories_layout.setSpacing(6)
+
+        category_input_layout = QHBoxLayout()
+        category_input_layout.setContentsMargins(0, 0, 0, 0)
+        category_input_layout.setSpacing(8)
+        category_input_layout.addWidget(
+            self.category_name_input, 1
+        )
+        category_input_layout.addWidget(
+            self.add_category_button
+        )
+
+        category_selector_layout = self.category_selector.layout()
+
+        assert isinstance(
+            category_selector_layout,
+            QVBoxLayout,
+        )
+
+        category_selector_layout.insertLayout(
+            1, category_input_layout
+        )
 
         categories_layout.addWidget(self.categories_heading)
         categories_layout.addWidget(self.category_selector)
-        categories_layout.addWidget(self.add_category_button)
 
         self.categories_section.hide()
         composer_layout.addWidget(self.categories_section)
@@ -203,14 +267,23 @@ class PostEditor(QWidget):
         content_language_layout.addStretch()
 
         publishing_layout.addLayout(content_language_layout)
+        publishing_layout.addWidget(self.preview_button)
         publishing_layout.addWidget(self.publish_button)
         publishing_layout.addWidget(self.publishing_validation_label)
         publishing_layout.addStretch()
 
+        # Keep the composer accessible on smaller screens.
+        self.composer_scroll = QScrollArea(self)
+        self.composer_scroll.setWidgetResizable(True)
+        self.composer_scroll.setFrameShape(
+            QScrollArea.Shape.NoFrame
+        )
+        self.composer_scroll.setWidget(self.composer_panel)
+
         # Resizable two-column desktop layout.
         self.editor_splitter = QSplitter(Qt.Orientation.Horizontal, self)
         self.editor_splitter.setChildrenCollapsible(False)
-        self.editor_splitter.addWidget(self.composer_panel)
+        self.editor_splitter.addWidget(self.composer_scroll)
         self.editor_splitter.addWidget(self.publishing_panel)
         self.editor_splitter.setStretchFactor(0, 7)
         self.editor_splitter.setStretchFactor(1, 3)
@@ -235,14 +308,31 @@ class PostEditor(QWidget):
         self.image_selector.selection_changed.connect(
             self._update_publish_button
         )
+        self.preview_button.clicked.connect(
+            self._request_preview
+        )
         self.publish_button.clicked.connect(
             self._request_publish
         )
 
         self._update_tag_creation()
 
+    def set_language_appearance_preferences(
+        self,
+        preferences: LanguageAppearancePreferences,
+    ) -> None:
+        """Apply visual preferences without changing the draft."""
+        with QSignalBlocker(self.text_editor):
+            self._paragraph_highlighter.set_preferences(
+                preferences
+            )
+
+        self.text_editor.viewport().update()
+
     def set_accounts(self, accounts: tuple[Account, ...]) -> None:
         """Set the accounts available for publishing."""
+        self.category_name_input.clear()
+        self._category_input_account = None
         self.destination_selector.set_accounts(accounts)
 
         self.destination_selector.connect_selection_changed(
@@ -281,6 +371,9 @@ class PostEditor(QWidget):
         """Return the post currently represented by the editor."""
         return Post(
             text=self.text_editor.toPlainText(),
+            rich_text=capture_rich_text_document(
+                self.text_editor.document(),
+            ),
             language=self.language_controls.selected_language(),
             images=self.image_selector.selected_images(),
             tags=self.tag_selector.selected_tags(),
@@ -304,6 +397,7 @@ class PostEditor(QWidget):
         self.image_selector.set_selected_images(())
         self.tag_selector.set_selected_tags(())
         self.category_selector.set_selected_ids(())
+        self.category_name_input.clear()
 
         self.language_controls.set_detected_language(
             Language.CROATIAN
@@ -313,12 +407,18 @@ class PostEditor(QWidget):
 
     def load_post(self, post: Post) -> None:
         """Load an existing post into the editor."""
+        restore_editor_document(
+            editor=self.text_editor,
+            plain_text=post.text,
+            rich_text=post.rich_text,
+        )
+
         self.title_editor.setText(post.title)
-        self.text_editor.setPlainText(post.text)
         self.language_controls.set_language(post.language)
         self.image_selector.set_selected_images(post.images)
         self.tag_selector.set_selected_tags(post.tags)
         self.category_selector.set_selected_ids(post.category_ids)
+        self.category_name_input.clear()
 
     def publish_request(self) -> PublishRequest:
         """Return the current publishing request."""
@@ -337,15 +437,24 @@ class PostEditor(QWidget):
 
         self.tag_selector.set_creation_enabled(bool(accounts))
 
-        has_wordpress = any(
-            account.destination == PublishingDestination.WORDPRESS
+        wordpress_accounts = tuple(
+            account
             for account in accounts
+            if account.destination == PublishingDestination.WORDPRESS
         )
 
-        wordpress_count = sum(
-            account.destination == PublishingDestination.WORDPRESS
-            for account in accounts
+        wordpress_count = len(wordpress_accounts)
+        has_wordpress = wordpress_count > 0
+
+        category_account = (
+            wordpress_accounts[0]
+            if wordpress_count == 1
+            else None
         )
+
+        if category_account != self._category_input_account:
+            self.category_name_input.clear()
+            self._category_input_account = category_account
 
         self.categories_section.setVisible(has_wordpress)
         self.category_selector.setEnabled(wordpress_count == 1)
@@ -383,7 +492,7 @@ class PostEditor(QWidget):
 
         self.text_editor.setStyleSheet(
             f"""
-            QPlainTextEdit {{
+            QTextEdit {{
                 border: 1px solid palette(mid);
                 border-left: 4px solid {border_color};
                 border-radius: 4px;
@@ -502,6 +611,14 @@ class PostEditor(QWidget):
 
         request = self.publish_request()
 
+        self.preview_button.setEnabled(
+            not self._publishing_busy
+            and (
+                request.post.has_content()
+                or bool(request.post.title.strip())
+            )
+        )
+
         validation_message = (
             self._facebook_assisted_instagram_validation_message(
                 request
@@ -524,6 +641,16 @@ class PostEditor(QWidget):
         """Notify listeners that the selected accounts changed."""
         self._update_tag_creation()
         self.account_selection_changed.emit()
+
+    def _request_preview(self) -> None:
+        """Request an offline preview of the current draft."""
+        if self._publishing_busy:
+            return
+
+        post = self.post()
+
+        if post.has_content() or post.title.strip():
+            self.preview_requested.emit(post)
 
     def _request_publish(self) -> None:
         """Emit the current publishing request."""

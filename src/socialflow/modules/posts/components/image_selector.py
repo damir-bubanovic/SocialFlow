@@ -1,8 +1,7 @@
 from pathlib import Path
 
-from PIL import Image
-from PySide6.QtCore import QEvent, Qt, Signal, QSize
-from PySide6.QtGui import QImageReader, QPixmap
+from PySide6.QtCore import QEvent, Qt, Signal
+from PySide6.QtGui import QPixmap
 
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -16,6 +15,9 @@ from PySide6.QtWidgets import (
 
 from socialflow.modules.posts.services.image_validator import ImageValidator
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
+from socialflow.modules.posts.components.image_thumbnail import (
+    load_image_thumbnail,
+)
 from socialflow.ui.icons import set_button_icon
 
 
@@ -222,46 +224,8 @@ class ImageSelector(QWidget):
 
     @staticmethod
     def _load_thumbnail(path: Path) -> QPixmap:
-        """Decode an image at bounded thumbnail dimensions."""
-        reader = QImageReader(str(path))
-        source_size = reader.size()
-
-        if not source_size.isValid():
-            return QPixmap()
-
-        width = source_size.width()
-        height = source_size.height()
-
-        if width <= 0 or height <= 0:
-            return QPixmap()
-
-        maximum_pixels = Image.MAX_IMAGE_PIXELS
-
-        if (
-                maximum_pixels is not None
-                and width * height > maximum_pixels
-        ):
-            return QPixmap()
-
-        maximum_dimension = 120
-        scale = min(
-            1.0,
-            maximum_dimension / max(width, height),
-        )
-
-        thumbnail_size = QSize(
-            max(1, round(width * scale)),
-            max(1, round(height * scale)),
-        )
-
-        reader.setScaledSize(thumbnail_size)
-
-        image = reader.read()
-
-        if image.isNull():
-            return QPixmap()
-
-        return QPixmap.fromImage(image)
+        """Load a thumbnail for the image selector."""
+        return load_image_thumbnail(path)
 
     def _refresh_previews(self) -> None:
         """Display thumbnail previews for the selected images."""

@@ -184,10 +184,18 @@ def test_rejects_empty_name():
         )
 
 
-@pytest.mark.parametrize("total_pages", [0, -1, 1001, "bad"])
-def test_rejects_invalid_pagination(total_pages):
+@pytest.mark.parametrize(
+    ("payload", "total_pages"),
+    [
+        ([{"id": 10, "name": "Technology", "parent": 0}], 0),
+        ([], -1),
+        ([], 1001),
+        ([], "bad"),
+    ],
+)
+def test_rejects_invalid_pagination(payload, total_pages):
     opener = FakeOpener([
-        FakeResponse([], total_pages=total_pages)
+        FakeResponse(payload, total_pages=total_pages)
     ])
 
     with patched_client(opener):
@@ -195,6 +203,23 @@ def test_rejects_invalid_pagination(total_pages):
             UrllibWordPressCategoryClient().list_categories(
                 "https://example.com", "admin", "secret"
             )
+
+
+@pytest.mark.parametrize("total_pages", [0, 1])
+def test_accepts_empty_category_collection(
+    total_pages: int,
+) -> None:
+    opener = FakeOpener([
+        FakeResponse([], total_pages=total_pages)
+    ])
+
+    with patched_client(opener):
+        categories = UrllibWordPressCategoryClient().list_categories(
+            "https://example.com", "admin", "secret"
+        )
+
+    assert categories == ()
+    assert len(opener.requests) == 1
 
 
 def test_rejects_incomplete_collection():

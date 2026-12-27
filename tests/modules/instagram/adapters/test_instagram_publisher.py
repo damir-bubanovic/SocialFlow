@@ -14,6 +14,17 @@ from socialflow.modules.accounts.services.instagram_credential_keys import (
 from socialflow.modules.posts.services.errors import (
     PublisherNotConfiguredError,
 )
+from socialflow.modules.posts.models.image_attachment import (
+    ImageAttachment,
+)
+from socialflow.modules.posts.models.language import Language
+from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
+)
+from socialflow.modules.posts.services.prepared_post import (
+    PreparedPost,
+)
 from socialflow.modules.instagram.adapters.instagram_publisher import (
     InstagramPublisher,
 )
@@ -181,7 +192,12 @@ def test_instagram_publisher_rejects_missing_access_token(
         publishing_service=publishing_service,
     )
 
-    post = Mock()
+    post = Mock(
+        source=Mock(
+            rich_text=None,
+            text="",
+        )
+    )
     post.source.tags = ()
     post.source.images = (Mock(),)
     post.images = ()
@@ -211,7 +227,7 @@ def test_instagram_publisher_retrieves_account_access_token() -> None:
         publishing_service=publishing_service,
     )
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (Mock(),)
     post.images = ()
@@ -239,7 +255,7 @@ def test_instagram_publisher_rejects_text_only_post_before_credentials() -> None
         publishing_service=publishing_service,
     )
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = ()
     post.images = ()
@@ -262,7 +278,7 @@ def test_instagram_publisher_rejects_multiple_images_before_credentials() -> Non
         publishing_service=publishing_service,
     )
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (Mock(), Mock())
     post.images = ()
@@ -285,7 +301,7 @@ def test_instagram_publisher_rejects_tags_before_credentials() -> None:
         publishing_service=publishing_service,
     )
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.images = (Mock(),)
     post.source.tags = (Mock(),)
     post.images = ()
@@ -310,7 +326,7 @@ def test_instagram_publisher_rejects_prepared_image_count_mismatch() -> None:
 
     source_image = Mock()
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = (Mock(), Mock())
@@ -338,7 +354,7 @@ def test_instagram_publisher_rejects_inconsistent_prepared_image() -> None:
     prepared_image.source = Mock()
     prepared_image.destination = PublishingDestination.INSTAGRAM
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = (prepared_image,)
@@ -366,7 +382,7 @@ def test_instagram_publisher_rejects_prepared_image_for_other_destination() -> N
     prepared_image.source = source_image
     prepared_image.destination = PublishingDestination.FACEBOOK
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = (prepared_image,)
@@ -447,7 +463,7 @@ def test_instagram_publisher_rejects_missing_image_url_provider() -> None:
     )
 
     source_image = Mock()
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = ()
@@ -481,7 +497,7 @@ def test_instagram_publisher_resolves_source_image_path() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = ()
@@ -514,7 +530,7 @@ def test_instagram_publisher_propagates_image_url_provider_failure() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = ()
@@ -578,7 +594,7 @@ def test_instagram_publisher_rejects_invalid_public_image_url(
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = ()
@@ -616,7 +632,7 @@ def test_instagram_publisher_accepts_valid_public_https_url() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.tags = ()
     post.source.images = (source_image,)
     post.images = ()
@@ -653,7 +669,7 @@ def test_instagram_publisher_delegates_image_to_publishing_service() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Instagram test caption"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -703,7 +719,7 @@ def test_instagram_publisher_propagates_publishing_service_failure() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Instagram test caption"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -755,7 +771,7 @@ def test_instagram_publisher_uses_prepared_image_path() -> None:
     prepared_image.destination = PublishingDestination.INSTAGRAM
     prepared_image.path = Path("/tmp/prepared-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Prepared Instagram photo"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -803,7 +819,7 @@ def test_instagram_publisher_does_not_fallback_after_prepared_image_failure() ->
     prepared_image.destination = PublishingDestination.INSTAGRAM
     prepared_image.path = Path("/tmp/prepared-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Prepared Instagram photo"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -868,7 +884,7 @@ def test_failed_preflight_prevents_instagram_publication(
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Instagram test caption"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -919,7 +935,7 @@ def test_instagram_preflight_runs_before_hosting_and_publication() -> None:
     source_image = Mock()
     source_image.path = Path("/tmp/instagram-photo.jpg")
 
-    post = Mock()
+    post = Mock(source=Mock(rich_text=None, text=""))
     post.source.text = "Instagram test caption"
     post.source.tags = ()
     post.source.images = (source_image,)
@@ -945,3 +961,199 @@ def test_instagram_preflight_runs_before_hosting_and_publication() -> None:
             caption="Instagram test caption",
         ),
     ]
+
+def test_instagram_publisher_converts_rich_text(tmp_path):
+    account = make_instagram_account()
+
+    credentials = Mock()
+    credentials.get.return_value = "test-token"
+
+    service = Mock()
+
+    provider = Mock()
+    provider.get_public_url.return_value = (
+        "https://example.com/photo.jpg"
+    )
+
+    publisher = InstagramPublisher(
+        account=account,
+        credential_store=credentials,
+        publishing_service=service,
+        image_url_provider=provider,
+    )
+
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"image-data")
+
+    document = RichTextDocument(
+        plain_text="First\nSecond\nWebsite",
+        html=(
+            "<body>"
+            "<ul><li>First</li><li>Second</li></ul>"
+            '<p><a href="https://example.com">'
+            "Website</a></p>"
+            "</body>"
+        ),
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            images=(ImageAttachment(path=path),),
+            rich_text=document,
+        ),
+    )
+
+    publisher.publish(post)
+
+    service.publish_image.assert_called_once_with(
+        instagram_user_id="17841400000000000",
+        access_token="test-token",
+        image_url="https://example.com/photo.jpg",
+        caption=(
+            "• First\n"
+            "• Second\n"
+            "Website (https://example.com)"
+        ),
+    )
+
+
+@pytest.mark.parametrize(
+    "text_length",
+    [2199, 2200],
+)
+def test_reject_caption_that_exceeds_limit_after_conversion(
+    tmp_path,
+    text_length,
+):
+    credentials = Mock()
+    service = Mock()
+    provider = Mock()
+
+    publisher = InstagramPublisher(
+        account=make_instagram_account(),
+        credential_store=credentials,
+        publishing_service=service,
+        image_url_provider=provider,
+    )
+
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"image-data")
+
+    text = "a" * text_length
+
+    document = RichTextDocument(
+        plain_text=text,
+        html=f"<body><ul><li>{text}</li></ul></body>",
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=text,
+            language=Language.ENGLISH,
+            images=(ImageAttachment(path=path),),
+            rich_text=document,
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="maximum of 2200 characters",
+    ):
+        publisher.publish(post)
+
+    credentials.get.assert_not_called()
+    service.require_account_access.assert_not_called()
+    provider.get_public_url.assert_not_called()
+    service.publish_image.assert_not_called()
+
+
+def test_accept_converted_caption_at_exact_limit(tmp_path):
+    credentials = Mock()
+    credentials.get.return_value = "test-token"
+
+    service = Mock()
+
+    provider = Mock()
+    provider.get_public_url.return_value = (
+        "https://example.com/photo.jpg"
+    )
+
+    publisher = InstagramPublisher(
+        account=make_instagram_account(),
+        credential_store=credentials,
+        publishing_service=service,
+        image_url_provider=provider,
+    )
+
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"image-data")
+
+    text = "a" * 2198
+
+    document = RichTextDocument(
+        plain_text=text,
+        html=f"<body><ul><li>{text}</li></ul></body>",
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=text,
+            language=Language.ENGLISH,
+            images=(ImageAttachment(path=path),),
+            rich_text=document,
+        ),
+    )
+
+    publisher.publish(post)
+
+    caption = service.publish_image.call_args.kwargs[
+        "caption"
+    ]
+
+    assert caption == f"• {text}"
+    assert len(caption) == 2200
+
+
+def test_reject_invalid_rich_text_before_instagram_operations(
+    tmp_path,
+):
+    credentials = Mock()
+    service = Mock()
+    provider = Mock()
+
+    publisher = InstagramPublisher(
+        account=make_instagram_account(),
+        credential_store=credentials,
+        publishing_service=service,
+        image_url_provider=provider,
+    )
+
+    path = tmp_path / "photo.jpg"
+    path.write_bytes(b"image-data")
+
+    document = RichTextDocument(
+        plain_text="Original caption",
+        html="<body><p>Different caption</p></body>",
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            images=(ImageAttachment(path=path),),
+            rich_text=document,
+        ),
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="does not match",
+    ):
+        publisher.publish(post)
+
+    credentials.get.assert_not_called()
+    service.require_account_access.assert_not_called()
+    provider.get_public_url.assert_not_called()
+    service.publish_image.assert_not_called()

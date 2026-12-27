@@ -14,6 +14,9 @@ from socialflow.modules.facebook.models.facebook_photo_publication_receipt impor
 )
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.publisher import Publisher
+from socialflow.modules.posts.services.rich_text_plain_renderer import (
+    render_post_plain_text,
+)
 from socialflow.modules.posts.services.errors import (
     PublisherNotConfiguredError,
 )
@@ -93,7 +96,11 @@ class FacebookPublisher(Publisher):
         else:
             attachments = post.source.images
 
-        if not attachments and not post.source.text.strip():
+        message = render_post_plain_text(
+            post.source
+        )
+
+        if not attachments and not message.strip():
             raise ValueError("Facebook post text is required.")
 
         if len(attachments) > 10:
@@ -120,7 +127,7 @@ class FacebookPublisher(Publisher):
                 page_id=config.page_id,
                 access_token=token,
                 attachments=attachments,
-                message=post.source.text,
+                message=message,
             )
             return None
 
@@ -129,7 +136,7 @@ class FacebookPublisher(Publisher):
                 page_id=config.page_id,
                 access_token=token,
                 attachment=attachments[0],
-                caption=post.source.text,
+                caption=message,
             )
 
             return FacebookPhotoPublicationReceipt(
@@ -141,7 +148,7 @@ class FacebookPublisher(Publisher):
         self._publishing_service.publish_text(
             page_id=config.page_id,
             access_token=token,
-            message=post.source.text,
+            message=message,
         )
 
         return None

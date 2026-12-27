@@ -1,7 +1,8 @@
 """PostEditor basic tests."""
 
 from PySide6.QtCore import QSize
-from PySide6.QtWidgets import QPlainTextEdit, QWidget
+from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtWidgets import QTextEdit, QWidget
 
 from socialflow.ui.icons import get_icon
 from socialflow.modules.accounts.models.account import Account
@@ -16,6 +17,9 @@ from socialflow.modules.posts.components.publish_button import PublishButton
 from tests.modules.posts.views.post_editor_helpers import (
     create_facebook_account,
 )
+from socialflow.modules.posts.components.rich_text_toolbar import (
+    RichTextToolbar,
+)
 
 
 def test_post_editor_is_widget(qtbot) -> None:
@@ -29,7 +33,7 @@ def test_post_editor_contains_text_editor(qtbot) -> None:
     editor = PostEditor()
     qtbot.addWidget(editor)
 
-    assert isinstance(editor.text_editor, QPlainTextEdit)
+    assert isinstance(editor.text_editor, QTextEdit)
 
 
 def test_post_editor_has_placeholder(qtbot) -> None:
@@ -265,3 +269,172 @@ def test_post_editor_add_category_button_icon(qtbot) -> None:
         button.icon().pixmap(size).toImage()
         == get_icon("folder-plus").pixmap(size).toImage()
     )
+
+def test_post_editor_preserves_plain_text_mode(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "First paragraph.\n\nSecond paragraph."
+    )
+
+    assert not editor.text_editor.acceptRichText()
+
+    assert editor.post().text == (
+        "First paragraph.\n\nSecond paragraph."
+    )
+    assert editor.post().rich_text is None
+
+def test_post_editor_contains_rich_text_toolbar(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    assert isinstance(
+        editor.rich_text_toolbar,
+        RichTextToolbar,
+    )
+
+    layout = editor.composer_panel.layout()
+
+    assert layout is not None
+
+    assert (
+        layout.indexOf(editor.rich_text_toolbar)
+        == layout.indexOf(editor.text_editor) - 1
+    )
+
+
+def test_toolbar_formatting_is_included_in_publish_request(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.set_accounts((create_facebook_account(),))
+    editor.destination_selector._checkboxes[0].setChecked(True)
+
+    editor.text_editor.setPlainText(
+        "Formatted SocialFlow post"
+    )
+
+    cursor = editor.text_editor.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+    editor.text_editor.setTextCursor(cursor)
+
+    editor.rich_text_toolbar.bold_action.trigger()
+
+    assert (
+        cursor.charFormat().fontWeight()
+        == QFont.Weight.Bold.value
+    )
+
+    request = editor.publish_request()
+
+    assert request.post.text == "Formatted SocialFlow post"
+    assert request.post.rich_text is not None
+    assert request.post.rich_text.plain_text == request.post.text
+    assert editor.publish_button.isEnabled()
+
+
+def test_toolbar_clear_formatting_restores_plain_post(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText("SocialFlow post")
+
+    cursor = editor.text_editor.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+    editor.text_editor.setTextCursor(cursor)
+
+    editor.rich_text_toolbar.bold_action.trigger()
+
+    assert editor.post().rich_text is not None
+
+    editor.rich_text_toolbar.clear_formatting_action.trigger()
+
+    assert editor.post().text == "SocialFlow post"
+    assert editor.post().rich_text is None
+
+def test_preview_is_disabled_for_empty_draft(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    assert not editor.preview_button.isEnabled()
+
+
+def test_preview_is_available_without_selected_accounts(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "SocialFlow preview"
+    )
+
+    assert editor.selected_accounts() == ()
+    assert editor.preview_button.isEnabled()
+    assert not editor.publish_button.isEnabled()
+
+
+def test_preview_emits_current_post(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "Preview content"
+    )
+
+    with qtbot.waitSignal(
+        editor.preview_requested,
+        timeout=1000,
+    ) as blocker:
+        editor.preview_button.click()
+
+    assert blocker.args == [editor.post()]
+
+
+def test_preview_is_disabled_during_publishing(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "Preview content"
+    )
+
+    assert editor.preview_button.isEnabled()
+
+    editor.set_publishing_busy(True)
+
+    assert not editor.preview_button.isEnabled()
+
+    editor.set_publishing_busy(False)
+
+    assert editor.preview_button.isEnabled()
+
+
+def test_new_post_disables_preview(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "Existing draft"
+    )
+
+    assert editor.preview_button.isEnabled()
+
+    editor.new_post()
+
+    assert not editor.preview_button.isEnabled()

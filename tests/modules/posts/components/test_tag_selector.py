@@ -50,7 +50,7 @@ def test_tag_selector_adds_entered_tag(qtbot) -> None:
     assert selector.selected_tags() == (
         Tag(name="SocialFlow"),
     )
-    assert selector.status_label.text() == "1 tag(s) selected."
+    assert selector.status_label.text() == ""
     assert selector.selected_tags_label.text() == "SocialFlow"
     assert selector.tag_input.text() == ""
 
@@ -79,7 +79,7 @@ def test_tag_selector_does_not_add_duplicate_tag(qtbot) -> None:
     assert selector.selected_tags() == (
         Tag(name="SocialFlow"),
     )
-    assert selector.status_label.text() == "1 tag(s) selected."
+    assert selector.status_label.text() == ""
 
 def test_tag_selector_displays_available_tags(qtbot) -> None:
     selector = TagSelector()
@@ -121,7 +121,7 @@ def test_tag_selector_selects_available_tag(qtbot) -> None:
     assert selector.selected_tags() == (
         Tag(name="SocialFlow"),
     )
-    assert selector.status_label.text() == "1 tag(s) selected."
+    assert selector.status_label.text() == ""
     assert selector.selected_tags_label.text() == "SocialFlow"
 
 def test_tag_selector_deselects_available_tag(qtbot) -> None:
@@ -210,7 +210,7 @@ def test_entering_already_selected_available_tag_does_not_duplicate_it(
         Tag(name="SocialFlow"),
     )
     assert selector._tag_checkboxes[0].isChecked()
-    assert selector.status_label.text() == "1 tag(s) selected."
+    assert selector.status_label.text() == ""
 
 def test_tag_selector_can_remove_manually_entered_tag(qtbot) -> None:
     selector = TagSelector()
@@ -349,7 +349,7 @@ def test_tag_selector_set_selected_tags_updates_display(
         )
     )
 
-    assert selector.status_label.text() == "2 tag(s) selected."
+    assert selector.status_label.text() == ""
     assert (
         selector.selected_tags_label.text()
         == "Python, SocialFlow"
@@ -381,3 +381,60 @@ def test_tag_selector_action_button_icons(
         button.icon().pixmap(size).toImage()
         == get_icon(icon_name).pixmap(size).toImage()
     )
+
+def test_tag_selector_large_collection_uses_bounded_dropdown(
+    qtbot,
+) -> None:
+    selector = TagSelector()
+    qtbot.addWidget(selector)
+
+    initial_height = selector.sizeHint().height()
+
+    tags = tuple(
+        Tag(name=f"Tag {index}")
+        for index in range(200)
+    )
+
+    selector.set_available_tags(tags)
+
+    assert len(selector._tag_checkboxes) == 200
+    assert selector.tag_dropdown.isEnabled()
+    assert selector.tag_dropdown.menu() is selector.tags_menu
+    assert selector.available_tags_scroll.maximumHeight() == 160
+    assert selector.sizeHint().height() == initial_height
+
+
+def test_tag_selector_preserves_checked_tags_after_refresh(
+    qtbot,
+) -> None:
+    selector = TagSelector()
+    qtbot.addWidget(selector)
+
+    python_tag = Tag(name="Python")
+    socialflow_tag = Tag(name="SocialFlow")
+
+    selector.set_available_tags((python_tag,))
+    selector.set_selected_tags((python_tag,))
+
+    selector.set_available_tags(
+        (python_tag, socialflow_tag)
+    )
+
+    assert selector.selected_tags() == (python_tag,)
+    assert selector._tag_checkboxes[0].isChecked()
+    assert not selector._tag_checkboxes[1].isChecked()
+
+
+def test_tag_selector_disables_empty_dropdown(qtbot) -> None:
+    selector = TagSelector()
+    qtbot.addWidget(selector)
+
+    assert not selector.tag_dropdown.isEnabled()
+
+    selector.set_available_tags((Tag(name="Python"),))
+
+    assert selector.tag_dropdown.isEnabled()
+
+    selector.set_available_tags(())
+
+    assert not selector.tag_dropdown.isEnabled()

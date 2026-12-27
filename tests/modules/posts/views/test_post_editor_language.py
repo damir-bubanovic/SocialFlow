@@ -304,7 +304,7 @@ def test_content_language_indicator_updates_during_editing(qtbot) -> None:
     assert editor.content_language_indicator.text() == "EN"
     assert "#16a34a" in editor.content_language_indicator.styleSheet()
 
-    editor.text_editor.appendPlainText(
+    editor.text_editor.append(
         "Danas objavljujemo novu vijest."
     )
 

@@ -17,6 +17,9 @@ from socialflow.modules.facebook.models.facebook_photo_publication_receipt impor
 )
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
+)
 from socialflow.modules.posts.services.prepared_post import PreparedPost
 from socialflow.modules.posts.services.errors import (
     PublisherNotConfiguredError,
@@ -940,3 +943,153 @@ def test_failed_preflight_prevents_all_publication(
     service.publish_text.assert_not_called()
     service.publish_photo.assert_not_called()
     service.publish_multiple_photos.assert_not_called()
+
+@pytest.mark.parametrize(
+    "image_count",
+    [0, 1, 2],
+)
+def test_publishes_rich_text_as_plain_text(
+    tmp_path,
+    image_count,
+):
+    publisher, _, service = make_publisher()
+
+    attachments = []
+
+    for index in range(image_count):
+        path = tmp_path / f"photo-{index}.jpg"
+        path.write_bytes(b"image-data")
+
+        attachments.append(
+            ImageAttachment(path=path)
+        )
+
+    service.publish_photo.return_value = "987654321"
+
+    document = RichTextDocument(
+        plain_text="First\nSecond\nWebsite",
+        html=(
+            "<body>"
+            "<ul><li><b>First</b></li>"
+            "<li>Second</li></ul>"
+            '<p><a href="https://example.com">'
+            "Website</a></p>"
+            "</body>"
+        ),
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            images=tuple(attachments),
+            rich_text=document,
+        ),
+    )
+
+    publisher.publish(post)
+
+    expected = (
+        "• First\n"
+        "• Second\n"
+        "Website (https://example.com)"
+    )
+
+    service.require_page_access.assert_called_once()
+
+    if image_count == 0:
+        service.publish_text.assert_called_once_with(
+            page_id="123456789",
+            access_token="page-secret-token",
+            message=expected,
+        )
+
+        service.publish_photo.assert_not_called()
+        service.publish_multiple_photos.assert_not_called()
+
+    elif image_count == 1:
+        service.publish_photo.assert_called_once_with(
+            page_id="123456789",
+            access_token="page-secret-token",
+            attachment=attachments[0],
+            caption=expected,
+        )
+
+        service.publish_text.assert_not_called()
+        service.publish_multiple_photos.assert_not_called()
+
+    else:
+        service.publish_multiple_photos.assert_called_once_with(
+            page_id="123456789",
+            access_token="page-secret-token",
+            attachments=tuple(attachments),
+            message=expected,
+        )
+
+        service.publish_photo.assert_not_called()
+        service.publish_text.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<body><p>Different text</p></body>",
+        "<body><p>Unclosed paragraph</body>",
+        "<body><script>alert(1)</script></body>",
+    ],
+)
+def test_rejects_invalid_rich_text_before_publication(html):
+    publisher, credentials, service = make_publisher()
+
+    document = RichTextDocument(
+        plain_text="Hello Facebook!",
+        html=html,
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text=document.plain_text,
+            language=Language.ENGLISH,
+            rich_text=document,
+        ),
+    )
+
+    with pytest.raises(ValueError):
+        publisher.publish(post)
+
+    credentials.get.assert_not_called()
+    service.require_page_access.assert_not_called()
+    service.publish_text.assert_not_called()
+    service.publish_photo.assert_not_called()
+    service.publish_multiple_photos.assert_not_called()
+
+
+def test_preserve_empty_rich_text_photo_caption(tmp_path):
+    publisher, _, service = make_publisher()
+
+    attachment = make_image_attachment(tmp_path)
+
+    service.publish_photo.return_value = "987654321"
+
+    document = RichTextDocument(
+        plain_text="",
+        html="<body><p><br /></p></body>",
+    )
+
+    post = PreparedPost(
+        source=Post(
+            text="",
+            language=Language.ENGLISH,
+            images=(attachment,),
+            rich_text=document,
+        ),
+    )
+
+    publisher.publish(post)
+
+    service.publish_photo.assert_called_once_with(
+        page_id="123456789",
+        access_token="page-secret-token",
+        attachment=attachment,
+        caption="",
+    )

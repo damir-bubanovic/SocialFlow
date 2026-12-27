@@ -1,6 +1,10 @@
 from typing import cast
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QStackedWidget, QVBoxLayout, QWidget
 
+from socialflow.application.destination_preview_service import (
+    build_destination_content_preview,
+)
 from socialflow.application.composition.account_composition import (
     build_account_composition,
 )
@@ -37,6 +41,17 @@ from socialflow.infrastructure.storage.app_paths import AppPaths
 from socialflow.infrastructure.storage.data_directory import data_directory
 from socialflow.modules.accounts.views.accounts_page import AccountsPage
 from socialflow.ui.navigation import Navigation
+from socialflow.ui.settings_page import SettingsPage
+from socialflow.application.notifications.notification import (
+    Notification,
+    NotificationSeverity,
+)
+from socialflow.modules.posts.models.language_appearance_preferences import (
+    LanguageAppearancePreferences,
+)
+from socialflow.modules.posts.repositories.json_language_appearance_repository import (
+    JsonLanguageAppearanceRepository,
+)
 from socialflow.modules.posts.views.posts_page import PostsPage
 from socialflow.modules.posts.controllers.wordpress_tag_preparation_controller import (
     WordPressTagPreparationController,
@@ -64,6 +79,7 @@ from socialflow.modules.accounts.repositories.json_pending_credential_cleanup_re
 
 class MainContent(QWidget):
     """Primary content area of the SocialFlow main window."""
+    settings_notification_requested = Signal(Notification)
 
     def _resolve_instagram_image_provider(
             self,
@@ -245,6 +261,9 @@ class MainContent(QWidget):
                 )
             ),
             list_remote_media=list_remote_media,
+            destination_preview_builder=(
+                build_destination_content_preview
+            ),
         )
 
         # Accounts page with WordPress and Facebook credential management.
@@ -295,13 +314,111 @@ class MainContent(QWidget):
             self.posts_page.refresh_accounts
         )
 
+        # Persistent editor appearance preferences.
+        self._language_appearance_repository = (
+            JsonLanguageAppearanceRepository(
+                paths.language_appearance_file
+            )
+        )
+
+        self.settings_page = SettingsPage(self)
+
+        self.settings_startup_notification = (
+            self._load_language_appearance_preferences()
+        )
+
+        self.settings_page.save_requested.connect(
+            self._save_language_appearance_preferences
+        )
+
         self._initialize_page_navigation()
+
+    def _load_language_appearance_preferences(
+            self,
+    ) -> Notification | None:
+        """Load stored preferences without blocking application startup."""
+        notification = None
+
+        try:
+            preferences = (
+                self._language_appearance_repository.load()
+            )
+
+        except (ValueError, OSError):
+            preferences = (
+                LanguageAppearancePreferences()
+            )
+
+            notification = Notification(
+                severity=NotificationSeverity.WARNING,
+                title="Settings could not be loaded",
+                message=(
+                    "Default language appearance settings are in use. "
+                    "Saving new preferences will replace the previous "
+                    "settings file."
+                ),
+                source="settings",
+            )
+
+        self.settings_page.set_preferences(
+            preferences
+        )
+
+        self.posts_page.post_editor.set_language_appearance_preferences(
+            preferences
+        )
+
+        return notification
+
+    def _save_language_appearance_preferences(
+        self,
+        preferences: LanguageAppearancePreferences,
+    ) -> None:
+        """Persist the selected language appearance preferences."""
+        try:
+            self._language_appearance_repository.save(
+                preferences
+            )
+
+        except (ValueError, OSError):
+            self.settings_notification_requested.emit(
+                Notification(
+                    severity=NotificationSeverity.ERROR,
+                    title="Settings could not be saved",
+                    message=(
+                        "Language appearance preferences could not "
+                        "be saved. Please try again."
+                    ),
+                    source="settings",
+                )
+            )
+            return
+
+        self.settings_page.set_preferences(
+            preferences
+        )
+
+        self.posts_page.post_editor.set_language_appearance_preferences(
+            preferences
+        )
+
+        self.settings_notification_requested.emit(
+            Notification(
+                severity=NotificationSeverity.SUCCESS,
+                title="Settings saved",
+                message=(
+                    "Language appearance preferences have been saved."
+                ),
+                source="settings",
+            )
+        )
 
     def _initialize_page_navigation(self) -> None:
         """Configure the application page stack and navigation."""
         self.pages = QStackedWidget(self)
         self.pages.addWidget(self.posts_page)
         self.pages.addWidget(self.accounts_page)
+        self.pages.addWidget(self.settings_page)
 
         layout = QVBoxLayout()
         layout.addWidget(self.navigation)
@@ -317,5 +434,9 @@ class MainContent(QWidget):
         """Display the page selected in the primary navigation."""
         if index == Navigation.POSTS_INDEX:
             self.pages.setCurrentWidget(self.posts_page)
+
         elif index == Navigation.ACCOUNTS_INDEX:
             self.pages.setCurrentWidget(self.accounts_page)
+
+        elif index == Navigation.SETTINGS_INDEX:
+            self.pages.setCurrentWidget(self.settings_page)

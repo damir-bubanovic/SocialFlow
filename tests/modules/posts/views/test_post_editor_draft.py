@@ -1,6 +1,11 @@
 """PostEditor draft tests."""
 
 from pathlib import Path
+from PySide6.QtGui import (
+    QFont,
+    QTextCharFormat,
+    QTextCursor,
+)
 from PySide6.QtWidgets import QFileDialog, QPushButton
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.modules.posts.models.language import Language
@@ -10,6 +15,9 @@ from socialflow.modules.posts.models.tag import Tag
 
 from tests.modules.posts.views.post_editor_helpers import (
     create_facebook_account,
+)
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
 )
 
 
@@ -255,3 +263,135 @@ def test_image_selector_is_disabled_during_publishing(
 
     assert selector.selected_images() == ()
     assert image_path.is_file()
+
+def test_plain_post_has_no_rich_text(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "Hello from SocialFlow.\nOvo je hrvatski tekst."
+    )
+
+    editor._paragraph_highlighter.rehighlight()
+
+    assert editor.post().rich_text is None
+
+
+def test_publish_request_contains_rich_text(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText(
+        "Formatted SocialFlow post"
+    )
+
+    cursor = editor.text_editor.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+
+    text_format = QTextCharFormat()
+    text_format.setFontWeight(
+        QFont.Weight.Bold.value
+    )
+    cursor.mergeCharFormat(text_format)
+
+    request = editor.publish_request()
+
+    assert request.post.rich_text is not None
+    assert request.post.text == "Formatted SocialFlow post"
+    assert request.post.rich_text.plain_text == request.post.text
+
+
+def test_new_post_removes_rich_text(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.text_editor.setPlainText("Formatted post")
+
+    cursor = editor.text_editor.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+
+    text_format = QTextCharFormat()
+    text_format.setFontItalic(True)
+    cursor.mergeCharFormat(text_format)
+
+    assert editor.post().rich_text is not None
+
+    editor.new_post()
+
+    assert editor.post().text == ""
+    assert editor.post().rich_text is None
+
+    editor.text_editor.insertPlainText("New post")
+
+    assert editor.post().rich_text is None
+
+def test_post_editor_restores_rich_text(qtbot) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    document = RichTextDocument(
+        plain_text="Formatted historical post",
+        html=(
+            "<html><body>"
+            "<p><strong>Formatted historical post</strong></p>"
+            "</body></html>"
+        ),
+    )
+
+    post = Post(
+        text=document.plain_text,
+        language=Language.ENGLISH,
+        title="Historical title",
+        rich_text=document,
+    )
+
+    editor.load_post(post)
+
+    assert editor.post_text() == post.text
+    assert editor.title_editor.text() == post.title
+
+    cursor = editor.text_editor.textCursor()
+    cursor.movePosition(QTextCursor.MoveOperation.Start)
+    cursor.movePosition(QTextCursor.MoveOperation.NextCharacter)
+
+    assert cursor.charFormat().fontWeight() == QFont.Weight.Bold.value
+
+    restored = editor.publish_request().post
+
+    assert restored.text == post.text
+    assert restored.rich_text is not None
+    assert restored.rich_text.plain_text == post.text
+
+
+def test_loading_plain_post_after_formatted_post(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    formatted = Post(
+        text="Formatted post",
+        language=Language.ENGLISH,
+        rich_text=RichTextDocument(
+            plain_text="Formatted post",
+            html=(
+                "<html><body>"
+                "<p><strong>Formatted post</strong></p>"
+                "</body></html>"
+            ),
+        ),
+    )
+
+    plain = Post(
+        text="Plain post",
+        language=Language.ENGLISH,
+    )
+
+    editor.load_post(formatted)
+
+    assert editor.post().rich_text is not None
+
+    editor.load_post(plain)
+
+    assert editor.post_text() == plain.text
+    assert editor.post().rich_text is None

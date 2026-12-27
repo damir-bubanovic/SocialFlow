@@ -71,6 +71,9 @@ from socialflow.modules.posts.models.image_attachment import (
 )
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
+)
 from socialflow.modules.posts.models.publish_request import PublishRequest
 from socialflow.modules.posts.repositories.json_publication_repository import (
     JsonPublicationRepository,
@@ -100,29 +103,31 @@ from socialflow.modules.posts.services.uuid_publication_id_generator import (
 
 
 @pytest.mark.parametrize(
-    "failure_stage",
+    ("failure_stage", "use_rich_text"),
     [
-        None,
-        "facebook-upload",
-        "instagram-preflight-expired",
-        "instagram-preflight-mismatch",
-        "facebook-cdn-api",
-        "facebook-cdn-untrusted",
-        "facebook-cdn-empty",
-        "instagram-container-create",
-        "instagram-container-error",
-        "instagram-container-expired",
-        "instagram-media-publish",
-        "facebook-persistence",
-        "instagram-persistence",
-        "facebook-cleanup",
-        "instagram-cleanup",
-        "instagram-ready-after-one-delay",
-        "instagram-ready-after-two-delays",
-        "instagram-polling-exhausted",
+        (None, False),
+        (None, True),
+        ("facebook-upload", False),
+        ("instagram-preflight-expired", False),
+        ("instagram-preflight-mismatch", False),
+        ("facebook-cdn-api", False),
+        ("facebook-cdn-untrusted", False),
+        ("facebook-cdn-empty", False),
+        ("instagram-container-create", False),
+        ("instagram-container-error", False),
+        ("instagram-container-expired", False),
+        ("instagram-media-publish", False),
+        ("facebook-persistence", False),
+        ("instagram-persistence", False),
+        ("facebook-cleanup", False),
+        ("instagram-cleanup", False),
+        ("instagram-ready-after-one-delay", False),
+        ("instagram-ready-after-two-delays", False),
+        ("instagram-polling-exhausted", False),
     ],
     ids=[
         "successful-publishing",
+        "rich-text-successful-publishing",
         "facebook-upload-failure",
         "instagram-preflight-expired-token",
         "instagram-preflight-identity-mismatch",
@@ -145,6 +150,7 @@ from socialflow.modules.posts.services.uuid_publication_id_generator import (
 def test_facebook_assisted_instagram_publishing_pipeline(
     tmp_path: Path,
     failure_stage: str | None,
+    use_rich_text: bool,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     source_path = tmp_path / "holiday photo.png"
@@ -620,12 +626,46 @@ def test_facebook_assisted_instagram_publishing_pipeline(
         ),
     )
 
-    caption = "Facebook and Instagram integration test"
+    plain_text = "Facebook and Instagram integration test"
+    caption = plain_text
+
+    rich_text: RichTextDocument | None = None
+
+    if use_rich_text:
+        plain_text = (
+            "Čćžšđ\n"
+            "First item\n"
+            "Second item\n"
+            "Visit our website"
+        )
+
+        rich_text = RichTextDocument(
+            plain_text=plain_text,
+            html=(
+                "<body>"
+                "<h2>Čćžšđ</h2>"
+                "<ul>"
+                "<li><strong>First item</strong></li>"
+                "<li><em>Second item</em></li>"
+                "</ul>"
+                '<p>Visit <a href="https://example.com">'
+                "our website</a></p>"
+                "</body>"
+            ),
+        )
+
+        caption = (
+            "Čćžšđ\n"
+            "• First item\n"
+            "• Second item\n"
+            "Visit our website (https://example.com)"
+        )
 
     post = Post(
-        text=caption,
+        text=plain_text,
         language=Language.ENGLISH,
         images=(ImageAttachment(path=source_path),),
+        rich_text=rich_text,
     )
 
     progress = Mock()
@@ -723,7 +763,8 @@ def test_facebook_assisted_instagram_publishing_pipeline(
 
     for publication in stored_publications:
         assert publication.published_at == published_at
-        assert publication.post.text == caption
+        assert publication.post.text == plain_text
+        assert publication.post.rich_text == rich_text
         assert publication.post.language == Language.ENGLISH
         assert len(publication.post.images) == 1
 

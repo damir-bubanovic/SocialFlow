@@ -310,3 +310,36 @@ def test_mixed_facebook_wordpress_requires_title(qtbot) -> None:
 
     assert editor.title_editor.isHidden()
     assert editor.publish_button.isEnabled()
+
+def test_wordpress_selection_does_not_expand_editor_height(
+    qtbot,
+) -> None:
+    editor = PostEditor()
+    qtbot.addWidget(editor)
+
+    editor.set_accounts((
+        Account(
+            name="WordPress Test",
+            destination=PublishingDestination.WORDPRESS,
+        ),
+    ))
+
+    editor.resize(1100, 420)
+    editor.show()
+
+    scroll_bar = editor.composer_scroll.verticalScrollBar()
+
+    qtbot.waitUntil(lambda: scroll_bar.maximum() > 0)
+
+    initial_height = editor.height()
+    initial_scroll_maximum = scroll_bar.maximum()
+
+    editor.destination_selector._checkboxes[0].setChecked(True)
+
+    qtbot.waitUntil(
+        lambda: scroll_bar.maximum() > initial_scroll_maximum
+    )
+
+    assert editor.height() == initial_height
+    assert editor.categories_section.isVisible()
+    assert editor.composer_scroll.widget() is editor.composer_panel

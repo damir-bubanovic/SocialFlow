@@ -5,6 +5,9 @@ from pathlib import Path
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.modules.posts.models.language import Language
 from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.rich_text_document import (
+    RichTextDocument,
+)
 from socialflow.modules.posts.models.tag import Tag
 from socialflow.modules.posts.models.publication import Publication
 from socialflow.modules.posts.models.publication_id import PublicationId
@@ -17,7 +20,7 @@ class PublicationSerializer:
     @staticmethod
     def to_dict(publication: Publication) -> dict:
         """Convert a publication to JSON-compatible data."""
-        return {
+        data = {
             "id": str(publication.id),
             "account": AccountSerializer.to_dict(publication.account),
             "post": {
@@ -34,9 +37,35 @@ class PublicationSerializer:
             "published_at": publication.published_at.isoformat(),
         }
 
+        document = publication.post.rich_text
+
+        if document is not None:
+            data["post"]["rich_text"] = {
+                "plain_text": document.plain_text,
+                "html": document.html,
+                "format_version": document.format_version,
+            }
+
+        return data
+
     @staticmethod
     def from_dict(data: dict) -> Publication:
         """Create a publication from serialized data."""
+        document_data = data["post"].get("rich_text")
+        document = None
+
+        if document_data is not None:
+            if not isinstance(document_data, dict):
+                raise ValueError(
+                    "Invalid stored rich-text document."
+                )
+
+            document = RichTextDocument(
+                plain_text=document_data.get("plain_text"),
+                html=document_data.get("html"),
+                format_version=document_data.get("format_version"),
+            )
+
         return Publication(
             id=PublicationId(
                 UUID(data["id"])
@@ -45,6 +74,7 @@ class PublicationSerializer:
             post=Post(
                 text=data["post"]["text"],
                 language=Language(data["post"]["language"]),
+                rich_text=document,
                 title=data["post"].get("title", ""),
                 category_ids=tuple(
                     data["post"].get("category_ids", [])

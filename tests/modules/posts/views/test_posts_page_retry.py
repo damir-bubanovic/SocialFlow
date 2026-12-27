@@ -5,6 +5,7 @@ from socialflow.application.notifications.notification import (
     NotificationSeverity,
 )
 import pytest
+from PySide6.QtGui import QTextCursor
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.modules.accounts.services.list_accounts import ListAccounts
 from socialflow.modules.posts.services.errors import PublishingError
@@ -12,6 +13,10 @@ from socialflow.modules.posts.services.publish_post import PublishPost
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.language import Language
+from socialflow.modules.posts.models.language_appearance_preferences import (
+    LanguageAppearancePreferences,
+    LanguageIdentificationMode,
+)
 from socialflow.modules.posts.models.post import Post
 from socialflow.modules.posts.models.tag import Tag
 from socialflow.core.destination import PublishingDestination
@@ -1386,5 +1391,138 @@ def test_posts_page_uncertain_instagram_retry_restriction(
         else:
             assert retry_request is not None
             assert retry_request.accounts == (wordpress,)
+    finally:
+        page.shutdown()
+
+@pytest.mark.parametrize(
+    "action_name",
+    [
+        "bold_action",
+        "italic_action",
+        "align_center_action",
+        "bulleted_list_action",
+    ],
+)
+def test_changing_rich_text_formatting_invalidates_retry(
+    qtbot,
+    action_name,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    editor = page.post_editor
+
+    editor.text_editor.setPlainText("Original text")
+    editor.destination_selector._checkboxes[0].setChecked(True)
+
+    cursor = editor.text_editor.textCursor()
+    cursor.select(QTextCursor.SelectionType.Document)
+    editor.text_editor.setTextCursor(cursor)
+
+    request = editor.publish_request()
+    account = request.accounts[0]
+
+    page._publishing._last_publish_request = request
+
+    page._publishing._last_publish_results = (
+        PublishResult(
+            account=account,
+            succeeded=False,
+            error=PublishingError("Publishing failed."),
+        ),
+    )
+
+    page.retry_failed_button.setEnabled(True)
+
+    action = getattr(
+        editor.rich_text_toolbar,
+        action_name,
+    )
+
+    action.trigger()
+
+    assert editor.post_text() == "Original text"
+    assert editor.post().rich_text is not None
+
+    assert page._publishing._last_publish_request is None
+    assert page._publishing._last_publish_results == ()
+    assert not page.retry_failed_button.isEnabled()
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        LanguageIdentificationMode.FONT,
+        LanguageIdentificationMode.BOTH,
+    ],
+)
+def test_language_appearance_change_preserves_retry(
+    qtbot,
+    mode: LanguageIdentificationMode,
+) -> None:
+    page = create_posts_page()
+    qtbot.addWidget(page)
+
+    try:
+        editor = page.post_editor
+
+        editor.text_editor.setPlainText(
+            "Today we are publishing important news."
+        )
+
+        editor.destination_selector._checkboxes[0].setChecked(
+            True
+        )
+
+        request = editor.publish_request()
+        account = request.accounts[0]
+
+        results = (
+            PublishResult(
+                account=account,
+                succeeded=False,
+                error=PublishingError(
+                    "Publishing failed."
+                ),
+            ),
+        )
+
+        page._publishing._last_publish_request = (
+            request
+        )
+
+        page._publishing._last_publish_results = (
+            results
+        )
+
+        page.retry_failed_button.setEnabled(True)
+
+        editor.set_language_appearance_preferences(
+            LanguageAppearancePreferences(
+                mode=mode,
+            )
+        )
+
+        assert editor.publish_request() == request
+
+        assert (
+            page._publishing._last_publish_request
+            == request
+        )
+
+        assert (
+            page._publishing._last_publish_results
+            == results
+        )
+
+        assert page.retry_failed_button.isEnabled()
+
+        retry_request = (
+            page._publishing.build_failed_retry_request()
+        )
+
+        assert retry_request is not None
+        assert retry_request.post == request.post
+        assert retry_request.accounts == (account,)
+
     finally:
         page.shutdown()

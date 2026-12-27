@@ -15,6 +15,7 @@ from socialflow.modules.posts.controllers.wordpress_category_coordinator import 
 )
 
 from PySide6.QtCore import Qt, Signal
+from collections.abc import Callable
 
 from socialflow.application.notifications.notification import (
     Notification,
@@ -46,6 +47,13 @@ from socialflow.modules.posts.services.create_tag import CreateTag
 from socialflow.modules.posts.services.list_tags import ListTags
 from socialflow.modules.accounts.models.account import Account
 from socialflow.modules.posts.models.publication import Publication
+from socialflow.modules.posts.models.post import Post
+from socialflow.modules.posts.models.destination_content_preview import (
+    DestinationContentPreview,
+)
+from socialflow.modules.posts.components.destination_preview_dialog import (
+    DestinationPreviewDialog,
+)
 from socialflow.modules.posts.views.post_editor import PostEditor
 from socialflow.modules.posts.components.publish_status import PublishStatus
 from socialflow.modules.posts.components.recent_posts_panel import RecentPostsPanel
@@ -125,13 +133,19 @@ class PostsPage(QWidget):
         wordpress_category_creation_controller: (
             WordPressCategoryCreationController | None
         ) = None,
+        destination_preview_builder: Callable[
+             [Post, PublishingDestination],
+             DestinationContentPreview,
+        ] | None = None,
     ) -> None:
         super().__init__(parent)
 
 
         self._list_accounts = list_accounts
         self._list_recent_publications = list_recent_publications
-
+        self._destination_preview_builder = (
+            destination_preview_builder
+        )
 
         self._initialize_composer(
             publish_post=publish_post,
@@ -202,6 +216,9 @@ class PostsPage(QWidget):
         self.post_editor.publish_requested.connect(
             self._publishing.publish
         )
+        self.post_editor.preview_requested.connect(
+            self._show_destination_preview
+        )
 
         self.post_editor.account_selection_changed.connect(
             self._available_tags.refresh
@@ -255,6 +272,9 @@ class PostsPage(QWidget):
         self.post_editor.tag_selector.selection_changed.connect(
             self._publishing.invalidate_retry
         )
+        self.post_editor.category_selector.selection_changed.connect(
+            self._publishing.invalidate_retry
+        )
 
         self.new_post_button.clicked.connect(
             self._publishing.invalidate_retry
@@ -272,7 +292,8 @@ class PostsPage(QWidget):
         self.trash_view = TrashView(self)
 
         self.create_post_view.content_layout.addWidget(
-            self.post_editor
+            self.post_editor,
+            1,
         )
 
         # Place New Post at the top-right of the composer.
@@ -335,6 +356,9 @@ class PostsPage(QWidget):
     ) -> None:
         """Initialize the composer, available tags and publishing controls."""
         self.post_editor = PostEditor(self)
+        self.post_editor.preview_button.setVisible(
+            self._destination_preview_builder is not None
+        )
         self._available_tags = AvailableTagsCoordinator(
             list_tags=list_tags,
             create_tag=create_tag,
@@ -468,6 +492,7 @@ class PostsPage(QWidget):
             ),
             category_selector=self.post_editor.category_selector,
             add_category_button=self.post_editor.add_category_button,
+            category_name_input=self.post_editor.category_name_input,
             remote_posts_panel=self.remote_posts_panel,
             get_loaded_remote_posts_account=(
                 lambda: self._remote_posts.loaded_account
@@ -613,13 +638,65 @@ class PostsPage(QWidget):
 
         self.recent_posts_panel.set_account(accounts[0])
 
+    def _show_destination_preview(
+        self,
+        post: Post,
+    ) -> None:
+        """Display offline previews of the current post."""
+        builder = self._destination_preview_builder
+
+        if builder is None:
+            return
+
+        try:
+            previews = tuple(
+                builder(post, destination)
+                for destination in (
+                    PublishingDestination.WORDPRESS,
+                    PublishingDestination.FACEBOOK,
+                    PublishingDestination.INSTAGRAM,
+                )
+            )
+
+        except ValueError:
+            self._notify_post_operation(
+                severity=NotificationSeverity.ERROR,
+                title="Preview unavailable",
+                message=(
+                    "The post content could not be "
+                    "prepared for preview."
+                ),
+            )
+            return
+
+        dialog = DestinationPreviewDialog(
+            previews=previews,
+            parent=self,
+        )
+
+        try:
+            dialog.exec()
+
+        finally:
+            dialog.deleteLater()
 
     def _load_publication(
             self,
             publication: Publication,
     ) -> None:
         """Load a historical publication into the post editor."""
-        self.post_editor.load_post(publication.post)
+        try:
+            self.post_editor.load_post(publication.post)
+
+        except ValueError:
+            self._notify_post_operation(
+                severity=NotificationSeverity.ERROR,
+                title="Post restoration failed",
+                message=(
+                    "The saved post could not be restored safely. "
+                    "Your current draft has not been changed."
+                ),
+            )
 
 
     def _notify_post_operation(

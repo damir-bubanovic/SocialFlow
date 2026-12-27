@@ -21,6 +21,9 @@ from socialflow.modules.wordpress.api.wordpress_tag_client import (
 from socialflow.modules.wordpress.adapters.wordpress_tag_resolver import (
     WordPressTagResolver,
 )
+from socialflow.modules.wordpress.mappers.wordpress_rich_text_renderer import (
+    render_wordpress_post_content,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -73,6 +76,10 @@ class WordPressPublisher(Publisher):
         if not post.source.title.strip():
             raise ValueError("WordPress post title is required.")
 
+        content = render_wordpress_post_content(
+            post.source
+        )
+
         password = self._credential_store.get(
             WordPressCredentialKeys.application_password(self._account)
         )
@@ -95,7 +102,6 @@ class WordPressPublisher(Publisher):
                 selected_tags=post.source.tags,
                 remote_tags=remote_tags,
             )
-        content = post.source.text
         uploaded_media_ids: list[int] = []
 
         try:

@@ -47,7 +47,7 @@ def run(*, start_event_loop: bool = True) -> int:
 
     try:
         window = create_application()
-        window.show()
+        window.showMaximized()
     except Exception as error:
         if window is not None:
             try:

@@ -91,6 +91,7 @@ class JsonPublicationRepository(PublicationRepository):
                 tags=publication.post.tags,
                 title=publication.post.title,
                 category_ids=publication.post.category_ids,
+                rich_text=publication.post.rich_text,
             )
 
             stored_publication = Publication(

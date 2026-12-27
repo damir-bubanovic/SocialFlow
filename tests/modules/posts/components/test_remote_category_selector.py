@@ -185,3 +185,100 @@ def test_categories_are_sorted_hierarchically(qtbot):
         "Alpha",
         "Zebra",
     ]
+
+def test_category_selector_uses_bounded_dropdown(qtbot):
+    selector = RemoteCategorySelector()
+    qtbot.addWidget(selector)
+
+    initial_height = selector.sizeHint().height()
+
+    categories = tuple(
+        RemoteCategory(
+            index + 1,
+            f"Category {index}",
+        )
+        for index in range(200)
+    )
+
+    selector.set_available_categories(categories)
+
+    assert selector.categories_list.count() == 200
+    assert selector.category_dropdown.isEnabled()
+    assert (
+        selector.category_dropdown.menu()
+        is selector.categories_menu
+    )
+    assert selector.categories_list.maximumHeight() == 160
+    assert selector.sizeHint().height() == initial_height
+
+
+def test_category_selector_disables_empty_dropdown(qtbot):
+    selector = RemoteCategorySelector()
+    qtbot.addWidget(selector)
+
+    assert not selector.category_dropdown.isEnabled()
+
+    selector.set_available_categories(sample_categories())
+
+    assert selector.category_dropdown.isEnabled()
+
+    selector.set_available_categories(())
+
+    assert not selector.category_dropdown.isEnabled()
+
+
+def test_category_selector_preserves_unknown_selected_category(
+    qtbot,
+):
+    selector = RemoteCategorySelector()
+    qtbot.addWidget(selector)
+
+    selector.set_selected_ids((999,))
+
+    assert selector.category_dropdown.isEnabled()
+    assert selector.selected_ids() == (999,)
+    assert selector.categories_list.count() == 1
+
+def test_category_selector_displays_selected_names(qtbot):
+    selector = RemoteCategorySelector()
+    qtbot.addWidget(selector)
+
+    selector.set_available_categories(sample_categories())
+    selector.set_selected_ids((10, 20))
+
+    assert (
+        selector.selected_categories_label.text()
+        == "Technology, Python"
+    )
+
+
+def test_clear_categories_preserves_available_categories(qtbot):
+    selector = RemoteCategorySelector()
+    qtbot.addWidget(selector)
+
+    categories = sample_categories()
+
+    selector.set_available_categories(categories)
+    selector.set_selected_ids((10, 20))
+
+    emitted = []
+    selector.selection_changed.connect(
+        lambda: emitted.append(True)
+    )
+
+    selector.clear_button.click()
+
+    assert selector.selected_ids() == ()
+    assert selector.available_categories() == categories
+    assert selector.categories_list.count() == len(categories)
+    assert (
+        selector.selected_categories_label.text()
+        == "No categories selected."
+    )
+    assert emitted == [True]
+
+    for index in range(selector.categories_list.count()):
+        assert (
+            selector.categories_list.item(index).checkState()
+            == Qt.CheckState.Unchecked
+        )

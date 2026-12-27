@@ -107,6 +107,14 @@ class UrllibWordPressCategoryClient(WordPressCategoryClient):
                         "Invalid WordPress pagination header."
                     ) from error
 
+                if (
+                    response_total_pages == 0
+                    and page == 1
+                    and isinstance(payload, list)
+                    and not payload
+                ):
+                    return ()
+
                 if not 1 <= response_total_pages <= 1000:
                     raise ValueError(
                         "Invalid WordPress pagination page count."

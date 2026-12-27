@@ -23,6 +23,11 @@ class AppPaths:
         return self._data_directory / "publications.json"
 
     @property
+    def language_appearance_file(self) -> Path:
+        """Return the path to language appearance preferences."""
+        return self._data_directory / "language_appearance.json"
+
+    @property
     def prepared_images_directory(self) -> Path:
         """Return the directory for destination-prepared images."""
         return self._data_directory / "prepared_images"
