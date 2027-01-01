@@ -140,8 +140,9 @@ class WordPressTagPreparationCoordinator(QObject):
             return
 
         if controller is None:
-            self._publish_status.setText(
-                "WordPress tag preparation is unavailable."
+            self._publish_status.set_text(
+                "WordPress tag preparation is unavailable.",
+                severity=NotificationSeverity.ERROR,
             )
             self._notify(
                 NotificationSeverity.ERROR,
@@ -156,7 +157,7 @@ class WordPressTagPreparationCoordinator(QObject):
         self._set_publishing_busy(True)
         self._retry_failed_button.setEnabled(False)
 
-        self._publish_status.setText(
+        self._publish_status.set_text(
             "Checking WordPress tags before publishing..."
         )
 
@@ -211,15 +212,17 @@ class WordPressTagPreparationCoordinator(QObject):
         )
 
         if dialog.exec() != QDialog.DialogCode.Accepted:
-            self._publish_status.setText(
-                "Publishing cancelled. WordPress tags were not approved."
+            self._publish_status.set_text(
+                "Publishing cancelled. WordPress tags were not approved.",
+                severity=NotificationSeverity.WARNING,
             )
             self._cancel_wordpress_tag_preparation()
             return
 
         if self._wordpress_tag_creation_controller is None:
-            self._publish_status.setText(
-                "WordPress tag creation is unavailable."
+            self._publish_status.set_text(
+                "WordPress tag creation is unavailable.",
+                severity=NotificationSeverity.ERROR,
             )
             self._cancel_wordpress_tag_preparation()
             self._notify(
@@ -231,7 +234,7 @@ class WordPressTagPreparationCoordinator(QObject):
 
         self._approved_wordpress_tag_plans[account.id] = plan
 
-        self._publish_status.setText(
+        self._publish_status.set_text(
             f"WordPress tag creation approved for {account.name}."
         )
 
@@ -240,8 +243,9 @@ class WordPressTagPreparationCoordinator(QObject):
         if self._wordpress_preparation_shutting_down:
             return
 
-        self._publish_status.setText(
-            "WordPress tags could not be prepared."
+        self._publish_status.set_text(
+            "WordPress tags could not be prepared.",
+            severity=NotificationSeverity.ERROR,
         )
         self._cancel_wordpress_tag_preparation()
         self._notify(
@@ -283,7 +287,7 @@ class WordPressTagPreparationCoordinator(QObject):
                 self._wordpress_tag_creation_failed = False
                 self._wordpress_tag_creation_completed = False
 
-                self._publish_status.setText(
+                self._publish_status.set_text(
                     f"Creating approved WordPress tags for {account.name}..."
                 )
 
@@ -341,8 +345,9 @@ class WordPressTagPreparationCoordinator(QObject):
 
         self._wordpress_tag_creation_failed = True
 
-        self._publish_status.setText(
-            "WordPress tags could not be created."
+        self._publish_status.set_text(
+            "WordPress tags could not be created.",
+            severity=NotificationSeverity.ERROR,
         )
 
         self._cancel_wordpress_tag_preparation()

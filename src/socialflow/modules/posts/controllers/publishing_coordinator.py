@@ -205,7 +205,7 @@ class PublishingCoordinator(QObject):
         self._set_publishing_busy(True)
         self._retry_failed_button.setEnabled(False)
 
-        self._publish_status.setText(
+        self._publish_status.set_text(
             f"Publishing 0 of {self._publishing_total} accounts..."
         )
 
@@ -295,7 +295,7 @@ class PublishingCoordinator(QObject):
         else:
             outcome = "Failed"
 
-        self._publish_status.setText(
+        self._publish_status.set_text(
             f"Publishing {self._publishing_completed} "
             f"of {self._publishing_total} accounts...\n"
             f"{result.account.name} — {outcome}"
@@ -339,10 +339,11 @@ class PublishingCoordinator(QObject):
             )
 
             if instagram_retry_blocked:
-                self._publish_status.setText(
+                self._publish_status.set_text(
                     f"{self._publish_status.text()}\n\n"
                     "Instagram cannot be retried without an eligible "
-                    "Facebook photo publication."
+                    "Facebook photo publication.",
+                    severity=NotificationSeverity.ERROR,
                 )
 
         self._notify_publishing_results(results)

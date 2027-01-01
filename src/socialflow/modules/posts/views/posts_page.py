@@ -276,10 +276,6 @@ class PostsPage(QWidget):
             self._publishing.invalidate_retry
         )
 
-        self.new_post_button.clicked.connect(
-            self._publishing.invalidate_retry
-        )
-
         self.post_editor.account_selection_changed.connect(
             self._publishing.invalidate_retry
         )
@@ -375,7 +371,7 @@ class PostsPage(QWidget):
         self.new_post_button = QPushButton("New Post", self)
         set_button_icon(self.new_post_button, "plus")
         self.new_post_button.clicked.connect(
-            self.post_editor.new_post
+            self._start_new_post
         )
 
         self.retry_failed_button = QPushButton("Retry Failed", self)
@@ -679,6 +675,15 @@ class PostsPage(QWidget):
 
         finally:
             dialog.deleteLater()
+
+    def _start_new_post(self) -> None:
+        """Reset the draft and clear previous publishing feedback."""
+        if self._publishing.is_busy():
+            return
+
+        self.post_editor.new_post()
+        self._publishing.invalidate_retry()
+        self.publish_status.clear_status()
 
     def _load_publication(
             self,

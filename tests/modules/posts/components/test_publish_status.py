@@ -350,3 +350,153 @@ def test_confirmed_failure_takes_precedence_over_uncertain_warning(
     assert "Main Facebook — Unconfirmed" in status.text()
     assert "Main WordPress — Failed" in status.text()
     assert status.property("status") == "error"
+
+
+
+def test_successful_results_are_automatically_cleared(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal."
+        "get_notification_timeout_ms",
+        lambda _severity: 25,
+    )
+
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    with qtbot.waitSignal(
+        status._dismissal_timer.expired,
+        timeout=1000,
+    ):
+        status.show_results((
+            PublishResult(account=account, succeeded=True),
+        ))
+
+    assert status.text() == ""
+    assert status.property("status") == ""
+
+
+def test_new_progress_cancels_previous_dismissal(
+    qtbot,
+    monkeypatch,
+) -> None:
+    monkeypatch.setattr(
+        "socialflow.ui.notification_dismissal."
+        "get_notification_timeout_ms",
+        lambda _severity: 25,
+    )
+
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    status.show_success()
+    assert status._dismissal_timer.is_active
+
+    status.set_text("Publishing 0 of 2 accounts...")
+
+    qtbot.wait(75)
+
+    assert status.text() == "Publishing 0 of 2 accounts..."
+    assert not status._dismissal_timer.is_active
+
+
+def test_failed_results_are_not_automatically_cleared(
+    qtbot,
+) -> None:
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    account = Account(
+        name="Main Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    status.show_results((
+        PublishResult(
+            account=account,
+            succeeded=False,
+            error=RuntimeError("Publishing failed."),
+        ),
+    ))
+
+    assert "Failed" in status.text()
+    assert not status._dismissal_timer.is_active
+
+
+
+def test_publish_status_uses_success_appearance_and_dismissal(
+    qtbot,
+) -> None:
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    facebook = Account(
+        name="Facebook",
+        destination=PublishingDestination.FACEBOOK,
+    )
+
+    instagram = Account(
+        name="Instagram",
+        destination=PublishingDestination.INSTAGRAM,
+    )
+
+    status.show_results((
+        PublishResult(account=facebook, succeeded=True),
+        PublishResult(account=instagram, succeeded=True),
+    ))
+
+    assert status.text() == (
+        "Facebook — Published\n"
+        "Instagram — Published"
+    )
+    assert "#dcfce7" in status.styleSheet()
+    assert not status.isHidden()
+    assert not status.dismiss_button.isHidden()
+    assert not status.dismiss_button.icon().isNull()
+
+    status.dismiss_button.click()
+
+    assert status.text() == ""
+    assert status.property("status") == ""
+    assert status.isHidden()
+    assert not status._dismissal_timer.is_active
+
+
+def test_publish_status_uses_progress_appearance(qtbot) -> None:
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    status.show_success()
+    status.set_text("Publishing 0 of 2 accounts...")
+
+    assert status.property("status") == "progress"
+    assert "#f3f4f6" in status.styleSheet()
+    assert not status.isHidden()
+    assert status.dismiss_button.isHidden()
+    assert not status._dismissal_timer.is_active
+
+
+def test_publish_status_uses_persistent_error_appearance(
+    qtbot,
+) -> None:
+    status = PublishStatus()
+    qtbot.addWidget(status)
+
+    status.show_error()
+
+    assert status.property("status") == "error"
+    assert "#fee2e2" in status.styleSheet()
+    assert not status.dismiss_button.isHidden()
+    assert not status._dismissal_timer.is_active
+
+    status.dismiss_button.click()
+
+    assert status.text() == ""
+    assert status.isHidden()

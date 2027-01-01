@@ -123,6 +123,12 @@ def test_posts_page_shows_status_after_publish(qtbot) -> None:
     assert all(item.source == "publishing" for item in received)
     assert all(item.technical_details is None for item in received)
 
+    page.new_post_button.click()
+
+    assert page.publish_status.text() == ""
+    assert page.publish_status.property("status") == ""
+    assert not page.publish_status._dismissal_timer.is_active
+
 
 def test_posts_page_shows_error_when_publish_fails(qtbot) -> None:
     repository = InMemoryAccountRepository()

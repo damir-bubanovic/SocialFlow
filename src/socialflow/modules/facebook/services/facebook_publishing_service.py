@@ -1,4 +1,5 @@
 import json
+import logging
 from http.client import HTTPException
 
 from socialflow.core.graph_publication_outcome import (
@@ -31,6 +32,9 @@ from socialflow.modules.facebook.auth.facebook_page_access import (
 )
 
 
+logger = logging.getLogger(__name__)
+
+
 class FacebookPublishingService:
     """Publish text posts and photos to a Facebook Page."""
 
@@ -46,17 +50,27 @@ class FacebookPublishingService:
         self._client = client
 
     def require_page_access(
-        self,
-        *,
-        page_id: str,
-        access_token: str,
+            self,
+            *,
+            page_id: str,
+            access_token: str,
     ) -> None:
         """Verify access before starting publication."""
-        require_facebook_page_access(
-            self._client,
-            page_id=page_id,
-            access_token=access_token,
-        )
+        try:
+            require_facebook_page_access(
+                self._client,
+                page_id=page_id,
+                access_token=access_token,
+            )
+        except FacebookApiError as error:
+            logger.warning(
+                "Facebook diagnostic: GET /me failed. "
+                "HTTP=%s, code=%s, subcode=%s",
+                error.status_code,
+                error.code,
+                error.subcode,
+            )
+            raise
 
     @staticmethod
     def _is_publication_outcome_unknown(
@@ -175,6 +189,14 @@ class FacebookPublishingService:
                 image_data=image_data,
             )
         except FacebookApiError as error:
+            logger.warning(
+                "Facebook diagnostic: POST /PAGE_ID/photos failed. "
+                "HTTP=%s, code=%s, subcode=%s",
+                error.status_code,
+                error.code,
+                error.subcode,
+            )
+
             if (
                 published
                 and self._is_publication_outcome_unknown(error)
