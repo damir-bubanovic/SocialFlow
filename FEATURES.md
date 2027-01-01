@@ -1,8 +1,8 @@
 # SocialFlow --- Features
 
-> **Current checkpoint — December 28, 2026 (Documentation 028):** WordPress empty-tag/category handling, composer layout, rich-text publishing, persistent language appearance settings and offline destination previews are implemented. **9,811 offline tests passed in 48.03s** in the developer’s checkout. WordPress publishing with title, text, tags, category, image and rich formatting was live verified; Facebook and Instagram live publication remain pending. Code commit 4952758 is synchronized with origin on refactor/code-maintainability; this documentation update is pending commit/push. The December 28 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
+> **Current checkpoint — January 1, 2027 (Documentation 029):** WordPress publishing (including rich formatting), Facebook Page text/single-image/multiple-image publishing and Facebook-assisted single-image Instagram publishing are live verified in the developer's Linux Mint checkout. Missing Facebook publishing permission was resolved by renewing the authorized token; sanitized publishing diagnostics and styled, dismissible per-account publishing feedback are implemented. **9,817 offline tests passed in 48.56s.** Code commit 0d5e962 is synchronized with origin on refactor/code-maintainability; Documentation 029 is prepared and its commit/push is pending. The January 1 section at the end of this document is authoritative; older dated checkpoints and original planning sections are historical.
 
-**Historical status (October 31, 2026):** See Section 28 for the latest completed WordPress features and remaining live verification. Earlier unchecked items are retained as historical phase snapshots.
+**Historical status (October 31, 2026):** Section 28 records the earlier WordPress feature milestone; see Section 56 for current live verification. Earlier unchecked items are retained as historical phase snapshots.
 
 
 ## 1. Project Goal
@@ -28,7 +28,7 @@ The application will be developed in Python.
 
 ## 2. Development Status
 
-The project is developed incrementally. The dated historical checklists and original planning sections below record earlier milestones; the December 28 feature section (Section 55) is authoritative for the current implementation and remaining validation.
+The project is developed incrementally. The dated historical checklists and original planning sections below record earlier milestones; the January 1 feature section (Section 56) is authoritative for the current implementation and remaining validation.
 
 Feature status will use the following markers:
 
@@ -1056,7 +1056,7 @@ Use designated test destinations and read-only checks first. Obtain explicit dev
 
 ------------------------------------------------------------------------
 
-## 55. December 28, 2026 — Composer, rich-text publishing, language appearance and preview readiness (Documentation 028)
+## 55. December 28, 2026 — Composer, rich-text publishing, language appearance and preview readiness (Documentation 028) (Historical — superseded by January 1, 2027)
 
 ### Implemented and tested
 
@@ -1088,3 +1088,46 @@ Local preview checks content only, not remote authentication, publication permis
 - Prior all-three account connection verification remains read-only evidence. Facebook and Instagram plain-text projection and assisted publishing have offline coverage; actual Facebook Page and Instagram publication, remote receipts and hosted-media availability remain to be tested. The separate Instagram discovery User-token round-trip remains unverified live.
 - Retain the existing identity-bound credential, unknown-outcome, independent result, dependency-aware retry and safe-shutdown contracts. No automatic token rotation, new provider, standalone Instagram hosting, carousel/video, new packaging framework or runtime theme refresh was introduced.
 - Next: controlled Facebook text/single-image/2–10-image album checks; then Facebook-assisted Instagram with one selected Facebook account and one image, followed by partial outcomes, history/restart and safe shutdown checks as appropriate. Confirm designated test destinations and obtain approval before remote writes. Never retry an unconfirmed outcome without verification. Main integration requires a fresh remote ancestry review and separate approval.
+
+------------------------------------------------------------------------
+
+## 56. January 1, 2027 — Live publication verification and publishing notification lifecycle (Documentation 029)
+
+### Completed scope
+
+- [x] Reauthorize the Facebook Page with the necessary publishing scope through the existing discovery/save flow; verify the connection and publish text, a single image with caption, and multiple images.
+- [x] Publish one image and caption via the existing Facebook-assisted Instagram flow with Facebook and Instagram both selected; verify both destinations.
+- [x] Distinguish the intentionally unsupported Instagram-only selection from provider failure; no independent hosting implementation.
+- [x] Add sanitized Facebook pre-publication identity and photo-upload error diagnostics; preserve error/outcome semantics and existing credential handling.
+- [x] Reuse shared notification styling, icons and dismissal controls for per-account publication results, with one result box and one dismiss button.
+- [x] Cancel stale dismissal when a new message replaces the old one; hide empty/dismissed result widgets and clear results on New Post when idle.
+- [x] Give WordPress preparation cancellation warning severity; give unavailable/preparation/creation failures and blocked Instagram retry guidance error severity. Keep progress non-dismissible; preserve the retry outcome contract.
+- [x] Use the Python-style `set_text()` method for PublishStatus and its callers; do not rename other Qt `setText()` methods.
+- [x] Maintain safe plain-text display, including warning text for successful remote publication with failed local history/cleanup.
+- [x] Add six regression test cases and extend the existing PostsPage success/reset test.
+
+| Publishing feedback | Appearance and lifetime |
+|---|---|
+| In progress | Shared neutral/grey progress appearance; no X button and no automatic dismissal |
+| All accounts succeed without warnings | Shared green success appearance; one X dismisses the whole result; automatically cleared using the existing 10-second success policy |
+| Confirmed failure (including mixed results) | Red error appearance; persists until explicitly dismissed or reset |
+| Unconfirmed outcome, local history failure or resource-cleanup warning without a confirmed failure | Amber warning appearance; persists until explicitly dismissed or reset |
+
+Each completed request displays a single styled box with one line per account (not a separate timer or X for each account). The result widget and the separate aggregate application notification retain their own lifecycle. Dismissing feedback changes its presentation only: it does not delete publication history, reinterpret an outcome or invalidate retry eligibility. New Post, when the workflow is idle, clears the draft and status and explicitly discards the previous retry context while retaining the existing account selection. A busy guard prevents New Post from clearing active publishing or WordPress tag-preparation work. Replacing a message cancels the previous dismissal timer, so a stale success timer cannot erase new progress or warnings.
+
+### Verified checkpoint
+
+- Branch: `refactor/code-maintainability`. The previous documentation commit `60d6c74` (`docs: update project documentation 028`) was confirmed at HEAD and origin before this milestone's code commit.
+- Code commit: `0d5e96217a511ea6460034d17169afb76667b673` (`fix: improve publishing diagnostics and notification lifecycle`). The developer reported a successful push advancing origin from `60d6c74` to `0d5e962`, followed by fetch, matching local/origin full SHA values and a clean branch status.
+- Full protected offline regression: **9,817 passed in 48.56s**, versus 9,811 in 48.03s at Documentation 028 (+6). Focused developer-reported runs were 500 passed in 0.59s (Facebook diagnostics), 380 passed in 4.17s (status dismissal/reset), 445 passed in 4.83s (styled notifications), and 445 passed in 5.06s after the lowercase method rename.
+- Code commit: seven modified Python files, 292 insertions and 51 deletions; six new component tests and an extended existing PostsPage test. The developer reported a clean staged whitespace check, no staged Markdown and no tracking of the private agent instructions or local live-test tree. These test, live and Git results are developer-reported; the supplied source archive was independently inspected and syntax-checked, but the live calls, test suite and remote Git operations were not independently repeated.
+- Documentation 029 is prepared against that verified source checkpoint; its own commit and push are not yet claimed. No merge to main, release, packaging or Windows-runtime validation is claimed.
+
+### Live evidence and remaining verification
+
+- Linux Mint, previously verified: WordPress publication with title, text, selected tags/category, image and rich formatting; improved composer layout, language appearance preference persistence and offline previews (advisory rather than exact remote appearance).
+- Facebook: connection verification initially succeeded while a single-image-with-text publication failed with the application's insufficient-permissions message. The permission selection omitted `pages_manage_posts`. After obtaining an appropriately authorized User token, reselecting/saving the same Page and verifying the connection, the developer reported successful text with one image, text-only and multiple-image publication. The precise Graph error code/subcode from the original failure was not captured; the missing permission and successful credential renewal are the observed resolution. The exact number of images in the successful multiple-image test was not specified; the supported 2–10 image range is not a claim that every count was live tested.
+- Instagram: the developer reported successful single-image publication with Facebook and Instagram selected together. Selecting Instagram alone was rejected before publication because the current desktop Facebook-assisted route requires exactly one selected Facebook Page. This is an intentional current dependency, not a general requirement that Instagram content must also be posted on Facebook. Independent image hosting is a deferred enhancement.
+- Publishing feedback: the developer reported that stale success messages disappeared after the dismissal/reset fix and confirmed the styled notification worked in the desktop app. The focused and full offline suites cover the implemented timing, visual state, manual dismissal, reset and severity behavior. No live failure or unconfirmed-outcome dismissal test is claimed.
+- Still pending: a deliberate all-three-destinations simultaneous test, partial success/safe retry (including Facebook-assisted dependencies and uncertain outcomes), local history/restart/shutdown checks, additional WordPress remote edit/Trash/Restore verification and the separate Instagram discovery User-token round-trip. No automatic credential rotation, independent hosting, Instagram carousel/video, runtime theme refresh, Windows/DPI certification, release packaging or main merge was introduced.
+- Continue user-led live testing with designated test destinations and read-only checks first; obtain approval before remote writes or destructive operations. Never retry a potentially completed remote operation without verifying its outcome. Main integration requires a fresh remote ancestry review and separate approval.
