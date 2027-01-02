@@ -8,6 +8,9 @@ import logging
 from PIL import Image
 
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
+from socialflow.infrastructure.diagnostic_formatter import (
+    DiagnosticFormatter,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -364,7 +367,7 @@ class ImageProcessor:
                 except OSError as error:
                     logger.error(
                         "Failed to remove staged image output: %s",
-                        type(error).__name__,
+                        DiagnosticFormatter.format(error),
                     )
 
     @staticmethod

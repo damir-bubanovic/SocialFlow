@@ -850,8 +850,12 @@ def test_persistence_error_is_preserved_when_cleanup_also_fails(
     assert "Publication history persistence failed" in caplog.text
     assert "Failed to clean up prepared images" in caplog.text
 
-    assert "OSError" in caplog.text
-    assert "PermissionError" in caplog.text
+    assert "exception=OSError" in caplog.text
+    assert "exception=PermissionError" in caplog.text
+    assert "source=test_publish_post_images.py:" in caplog.text
+
+    assert "category=" not in caplog.text
+    assert "reason=" not in caplog.text
 
     assert "Publication history storage failed." not in caplog.text
     assert "Cleanup failed." not in caplog.text
@@ -1106,7 +1110,11 @@ def test_publish_post_preserves_interruption_during_cleanup(
         )
 
         assert str(cleanup_error) not in caplog.text
-        assert type(cleanup_error).__name__ in caplog.text
+        assert (
+                f"exception={type(cleanup_error).__name__}"
+                in caplog.text
+        )
+        assert "source=" in caplog.text
         assert "Traceback" not in caplog.text
 
         assert all(

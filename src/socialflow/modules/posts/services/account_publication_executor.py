@@ -31,6 +31,12 @@ from socialflow.modules.posts.services.publication_receipt_tracker import (
 )
 from socialflow.modules.posts.services.publish_result import PublishResult
 from socialflow.modules.posts.services.publisher_router import PublisherRouter
+from socialflow.modules.posts.services.publishing_diagnostic_formatter import (
+    PublishingDiagnosticFormatter,
+)
+from socialflow.infrastructure.diagnostic_formatter import (
+    DiagnosticFormatter,
+)
 
 
 class AccountPublicationExecutor:
@@ -175,12 +181,14 @@ class AccountPublicationExecutor:
                 persistence_error=persistence_error,
             )
 
+
         except Exception as error:
             logger.error(
                 "Publishing failed for destination %s: %s",
                 account.destination,
-                type(error).__name__,
+                PublishingDiagnosticFormatter.format(error),
             )
+
             result = PublishResult(
                 account=account,
                 succeeded=False,
@@ -202,7 +210,7 @@ class AccountPublicationExecutor:
                         "Failed to clean up prepared images "
                         "for destination %s: %s",
                         account.destination,
-                        type(cleanup_error).__name__,
+                        DiagnosticFormatter.format(cleanup_error),
                     )
 
                     if result is not None:

@@ -163,15 +163,25 @@ def test_persistence_failure_returns_original_exception(
             else:
                 operations[name].assert_not_called()
 
-    dependencies["logger"].error.assert_called_once_with(
+    logger = dependencies["logger"]
+    logger.error.assert_called_once()
+
+    message, destination, diagnostic = logger.error.call_args.args
+
+    assert message == (
         "Publication history persistence failed "
-        "for destination %s: %s",
-        dependencies["account"].destination,
-        error_type.__name__,
+        "for destination %s: %s"
     )
+    assert destination == dependencies["account"].destination
+
+    assert diagnostic.startswith(
+        f"exception={error_type.__name__} | source="
+    )
+    assert "category=" not in diagnostic
+    assert "reason=" not in diagnostic
 
     assert "private persistence information" not in repr(
-        dependencies["logger"].mock_calls
+        logger.mock_calls
     )
 
 
@@ -197,12 +207,25 @@ def test_failure_logging_preserves_destination(
 
     assert result is error
 
-    dependencies["logger"].error.assert_called_once_with(
-        "Publication history persistence failed "
-        "for destination %s: %s",
-        destination,
-        "OSError",
+    logger = dependencies["logger"]
+    logger.error.assert_called_once()
+
+    message, logged_destination, diagnostic = (
+        logger.error.call_args.args
     )
+
+    assert message == (
+        "Publication history persistence failed "
+        "for destination %s: %s"
+    )
+    assert logged_destination == destination
+
+    assert diagnostic.startswith(
+        "exception=OSError | source="
+    )
+    assert "private storage path" not in diagnostic
+    assert "category=" not in diagnostic
+    assert "reason=" not in diagnostic
 
 
 @pytest.mark.parametrize("error_type", [

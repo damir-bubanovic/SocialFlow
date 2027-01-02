@@ -12,6 +12,9 @@ from socialflow.modules.posts.repositories.publication_repository import (
 from socialflow.modules.posts.services.publication_id_generator import (
     PublicationIdGenerator,
 )
+from socialflow.infrastructure.diagnostic_formatter import (
+    DiagnosticFormatter,
+)
 
 
 class PublicationHistoryRecorder:
@@ -50,7 +53,7 @@ class PublicationHistoryRecorder:
                     "Publication history persistence failed "
                     "for destination %s: %s",
                     account.destination,
-                    type(error).__name__,
+                    DiagnosticFormatter.format(error),
                 )
 
         return persistence_error

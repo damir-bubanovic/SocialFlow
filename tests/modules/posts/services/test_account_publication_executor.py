@@ -25,6 +25,9 @@ from socialflow.modules.posts.services.prepared_image import PreparedImage
 from socialflow.modules.posts.services.publication_receipt_tracker import (
     PublicationReceiptTracker,
 )
+from socialflow.modules.facebook.api.facebook_api_error import (
+    FacebookApiError,
+)
 
 
 @pytest.fixture
@@ -321,16 +324,18 @@ def assisted_execution(image_execution):
         photo_id="facebook-photo",
     )
 
-    request = execution.arguments["request"]
+    original_request = execution.arguments["request"]
 
     execution.arguments.update(
-        account=instagram_account,
-        request=PublishRequest(
-            post=request.post,
-            accounts=(facebook_account, instagram_account),
-        ),
-        assisted_publishing=True,
-        facebook_account=facebook_account,
+        {
+            "account": instagram_account,
+            "request": PublishRequest(
+                post=original_request.post,
+                accounts=(facebook_account, instagram_account),
+            ),
+            "assisted_publishing": True,
+            "facebook_account": facebook_account,
+        }
     )
 
     execution.account = instagram_account
@@ -646,3 +651,122 @@ def test_execute_cleans_images_after_context_routing_failure(
     assert tracker.get_facebook_receipt(
         execution.facebook_account.id
     ) is execution.receipt
+
+
+def test_execute_logs_structured_publishing_failure(
+    execution,
+    caplog,
+):
+    error = ConnectionError("Confidential connection details")
+    execution.publisher.publish.side_effect = error
+
+    with caplog.at_level(logging.ERROR):
+        result = execution.executor.execute(
+            **execution.arguments
+        )
+
+    assert result.succeeded is False
+    assert result.error is error
+
+    assert "Publishing failed for destination" in caplog.text
+    assert "exception=ConnectionError" in caplog.text
+    assert "category=transient" in caplog.text
+    assert "reason=A publishing connection failed." in caplog.text
+
+    assert "Confidential connection details" not in caplog.text
+    assert execution.account.name not in caplog.text
+
+    assert all(
+        record.exc_info is None
+        for record in caplog.records
+    )
+
+
+def test_execute_logs_structured_api_failure(
+    execution,
+    caplog,
+):
+    error = FacebookApiError(
+        message="Confidential API response",
+        status_code=403,
+        code=200,
+        subcode=123,
+        is_transient=False,
+    )
+
+    execution.publisher.publish.side_effect = error
+
+    with caplog.at_level(logging.ERROR):
+        result = execution.executor.execute(
+            **execution.arguments
+        )
+
+    assert result.succeeded is False
+    assert result.error is error
+
+    assert "exception=FacebookApiError" in caplog.text
+    assert "http_status=403" in caplog.text
+    assert "api_code=200" in caplog.text
+    assert "api_subcode=123" in caplog.text
+    assert "transient=false" in caplog.text
+    assert "category=permanent" in caplog.text
+    assert "reason=Insufficient platform permissions." in caplog.text
+
+    assert "Confidential API response" not in caplog.text
+
+
+def test_execute_diagnostic_logs_do_not_expose_secrets(
+    execution,
+    caplog,
+):
+    error = FacebookApiError(
+        message=(
+            "access_token=secret-token "
+            "password=secret-password "
+            "https://private.example.com"
+        ),
+        code=190,
+        error_type="Confidential API error type",
+    )
+
+    execution.publisher.publish.side_effect = error
+
+    with caplog.at_level(logging.ERROR):
+        result = execution.executor.execute(
+            **execution.arguments
+        )
+
+    assert result.succeeded is False
+    assert result.error is error
+
+    assert "api_code=190" in caplog.text
+    assert "reason=Access token expired or invalid." in caplog.text
+
+    assert "secret-token" not in caplog.text
+    assert "secret-password" not in caplog.text
+    assert "private.example.com" not in caplog.text
+    assert "Confidential API error type" not in caplog.text
+    assert execution.account.name not in caplog.text
+    assert str(execution.account.id) not in caplog.text
+
+
+def test_execute_logs_unknown_error_safely(
+    execution,
+    caplog,
+):
+    error = ValueError("Confidential validation details")
+    execution.publisher.publish.side_effect = error
+
+    with caplog.at_level(logging.ERROR):
+        result = execution.executor.execute(
+            **execution.arguments
+        )
+
+    assert result.succeeded is False
+    assert result.error is error
+
+    assert "exception=ValueError" in caplog.text
+    assert "category=unknown" in caplog.text
+    assert "reason=Publishing encountered an invalid value." in caplog.text
+
+    assert "Confidential validation details" not in caplog.text

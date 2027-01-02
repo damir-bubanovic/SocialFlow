@@ -32,6 +32,9 @@ from socialflow.modules.posts.services.publication_execution_planner import (
 from socialflow.modules.posts.services.publication_receipt_tracker import (
     PublicationReceiptTracker,
 )
+from socialflow.infrastructure.diagnostic_formatter import (
+    DiagnosticFormatter,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +168,7 @@ class PublishPost:
                     logger.warning(
                         "Progress callback failed for destination %s: %s",
                         account.destination,
-                        type(error).__name__,
+                        DiagnosticFormatter.format(error),
                     )
 
         if assisted_publishing and facebook_account is not None:

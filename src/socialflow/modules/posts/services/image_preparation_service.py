@@ -17,6 +17,9 @@ from socialflow.modules.posts.services.image_profile_provider import (
 from socialflow.modules.posts.services.prepared_image import PreparedImage
 from socialflow.modules.posts.models.image_attachment import ImageAttachment
 from socialflow.core.destination import PublishingDestination
+from socialflow.infrastructure.diagnostic_formatter import (
+    DiagnosticFormatter,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -168,7 +171,7 @@ class ImagePreparationService:
                 except OSError as error:
                     logger.error(
                         "Failed to remove partially prepared image: %s",
-                        type(error).__name__,
+                        DiagnosticFormatter.format(error),
                     )
 
             for staged_path in staging_paths:
@@ -189,7 +192,7 @@ class ImagePreparationService:
                 except OSError as error:
                     logger.error(
                         "Failed to remove partially prepared image: %s",
-                        type(error).__name__,
+                        DiagnosticFormatter.format(error),
                     )
 
             for staging_directory in staging_directories:
@@ -198,7 +201,7 @@ class ImagePreparationService:
                 except OSError as error:
                     logger.error(
                         "Failed to remove image staging directory: %s",
-                        type(error).__name__,
+                        DiagnosticFormatter.format(error),
                     )
 
             raise
@@ -277,7 +280,7 @@ class ImagePreparationService:
 
                 logger.error(
                     "Failed to remove prepared image: %s",
-                    type(error).__name__,
+                    DiagnosticFormatter.format(error),
                 )
 
         if first_error is not None:
