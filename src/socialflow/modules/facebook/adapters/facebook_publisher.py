@@ -58,12 +58,6 @@ class FacebookPublisher(Publisher):
 
         config = config.normalized()
 
-        if post.source.tags:
-            raise ValueError(
-                "Facebook tag publishing is not supported yet."
-            )
-
-
         attachments: tuple[ImageAttachment, ...]
 
         if post.images:

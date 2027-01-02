@@ -34,6 +34,7 @@ from socialflow.modules.instagram.api.instagram_api_error import (
 from socialflow.modules.instagram.auth.instagram_account_access import (
     InstagramAccountAccessError,
 )
+from socialflow.modules.posts.models.tag import Tag
 
 
 def make_instagram_account() -> Account:
@@ -290,27 +291,73 @@ def test_instagram_publisher_rejects_multiple_images_before_credentials() -> Non
     publishing_service.publish_image.assert_not_called()
 
 
-def test_instagram_publisher_rejects_tags_before_credentials() -> None:
+def test_instagram_publisher_ignores_wordpress_tags(
+    tmp_path,
+) -> None:
     account = make_instagram_account()
+
     credentials = Mock()
+    credentials.get.return_value = "valid-access-token"
+
     publishing_service = Mock()
+
+    image_url_provider = Mock()
+    image_url_provider.get_public_url.return_value = (
+        "https://images.example.com/photo.jpg"
+    )
 
     publisher = InstagramPublisher(
         account=account,
         credential_store=credentials,
         publishing_service=publishing_service,
+        image_url_provider=image_url_provider,
     )
 
-    post = Mock(source=Mock(rich_text=None, text=""))
-    post.source.images = (Mock(),)
-    post.source.tags = (Mock(),)
-    post.images = ()
+    image_path = tmp_path / "photo.jpg"
+    image_path.write_bytes(b"image-data")
 
-    with pytest.raises(ValueError, match="tag"):
-        publisher.publish(post)
+    tags = (
+        Tag(name="TestTag"),
+        Tag(name="Nova Tag"),
+    )
 
-    credentials.get.assert_not_called()
-    publishing_service.publish_image.assert_not_called()
+    post = PreparedPost(
+        source=Post(
+            text="Instagram test caption",
+            language=Language.ENGLISH,
+            images=(
+                ImageAttachment(path=image_path),
+            ),
+            tags=tags,
+        )
+    )
+
+    publisher.publish(post)
+
+    credentials.get.assert_called_once_with(
+        InstagramCredentialKeys.identity_bound_access_token(
+            account
+        )
+    )
+
+    image_url_provider.get_public_url.assert_called_once_with(
+        image_path
+    )
+
+    assert publishing_service.method_calls == [
+        call.require_account_access(
+            instagram_user_id="17841400000000000",
+            access_token="valid-access-token",
+        ),
+        call.publish_image(
+            instagram_user_id="17841400000000000",
+            access_token="valid-access-token",
+            image_url="https://images.example.com/photo.jpg",
+            caption="Instagram test caption",
+        ),
+    ]
+
+    assert post.source.tags == tags
 
 
 def test_instagram_publisher_rejects_prepared_image_count_mismatch() -> None:

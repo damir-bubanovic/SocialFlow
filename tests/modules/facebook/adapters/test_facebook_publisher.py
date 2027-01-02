@@ -38,6 +38,7 @@ from socialflow.modules.facebook.api.facebook_api_error import (
 from socialflow.modules.facebook.auth.facebook_page_access import (
     FacebookPageAccessError,
 )
+from socialflow.modules.posts.models.tag import Tag
 
 
 TEST_ACCOUNT_ID = AccountId(
@@ -480,26 +481,43 @@ def test_photo_publishing_error_propagates(tmp_path: Path) -> None:
     service.publish_photo.assert_called_once()
 
 
-
-def test_rejects_facebook_tags() -> None:
+def test_facebook_publisher_ignores_wordpress_tags() -> None:
     publisher, credentials, service = make_publisher()
+
+    tags = (
+        Tag(name="TestTag"),
+        Tag(name="Nova Tag"),
+    )
 
     post = PreparedPost(
         source=Post(
             text="Hello Facebook!",
             language=Language.ENGLISH,
-            tags=(Mock(),),
+            tags=tags,
         )
     )
 
-    with pytest.raises(
-        ValueError,
-        match="Facebook tag publishing is not supported yet",
-    ):
-        publisher.publish(post)
+    publisher.publish(post)
 
-    credentials.get.assert_not_called()
-    service.publish_text.assert_not_called()
+    credentials.get.assert_called_once_with(
+        FacebookCredentialKeys.page_access_token(
+            publisher._account
+        )
+    )
+
+    assert service.method_calls == [
+        call.require_page_access(
+            page_id="123456789",
+            access_token="page-secret-token",
+        ),
+        call.publish_text(
+            page_id="123456789",
+            access_token="page-secret-token",
+            message="Hello Facebook!",
+        ),
+    ]
+
+    assert post.source.tags == tags
 
 @pytest.mark.parametrize("text", ["", " ", "   \t\n"])
 def test_rejects_empty_facebook_post_text(text: str) -> None:

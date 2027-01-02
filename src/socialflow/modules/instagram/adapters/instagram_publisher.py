@@ -61,12 +61,6 @@ class InstagramPublisher(Publisher):
                 "Instagram account connection settings are incomplete."
             )
 
-        if post.source.tags:
-            raise ValueError(
-                "Instagram tag publishing is not supported yet."
-            )
-
-
         if len(post.source.images) != 1:
             raise ValueError(
                 "Instagram publishing requires exactly one image."
